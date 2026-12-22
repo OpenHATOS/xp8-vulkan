@@ -137,7 +137,13 @@ a5vk: device lost stage=graphics detail=fence 42 wait failed: Connection timed o
 a5vk: devcoredump path=/sys/class/devcoredump/devcd0/data size=1234567 (copy within 5 min; echo 1 > data releases it)
 ```
 
-After that, `vkQueueSubmit`, `vkQueuePresentKHR`, `vkDeviceWaitIdle`, and
+After a GPU hang the kernel stops the work and completes its fence, so the wait
+has no error. The driver therefore reads the kernel's fault count for its queue
+after each wait. A higher count is also a lost device
+(`fence 42 completed after 1 GPU fault(s)`). Faults of other programs are not
+in this count.
+
+After a lost device, `vkQueueSubmit`, `vkQueuePresentKHR`, `vkDeviceWaitIdle`, and
 `vkQueueWaitIdle` return `VK_ERROR_DEVICE_LOST`; create a new device to recover.
 The report includes the stage (`graphics`, `compute`, `barrier`) and
 the kernel error. `A5VK_DEBUG=1` additionally traces shader entry points,

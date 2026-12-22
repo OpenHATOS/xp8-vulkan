@@ -139,6 +139,8 @@ struct DeviceState {
     draw_batch: DrawBatch,
     hazards: HazardTracker,
     lost_reason: Option<String>,
+    /// The kernel's fault count for this device after the last wait.
+    gpu_faults: u32,
     next_id: u64,
 }
 
@@ -3192,6 +3194,7 @@ unsafe extern "system" fn vkCreateDevice(
         draw_batch: DrawBatch::default(),
         hazards: HazardTracker::new(),
         lost_reason: None,
+        gpu_faults: 0,
         next_id: 1,
     };
     let queue = Box::new(Queue {
@@ -7572,6 +7575,15 @@ fn resolve_buffer_descriptor(
     })
 }
 
+/// Faults since the last check. The kernel completes the fence of a submit
+/// that it stopped after a hang, so the wait has no error. A kernel without
+/// the query gives no information, which is not a fault.
+fn new_gpu_faults(known: &mut u32, count: std::io::Result<u32>) -> Option<u32> {
+    let count = count.ok()?;
+    let new = count.wrapping_sub(std::mem::replace(known, count));
+    (new != 0).then_some(new)
+}
+
 fn submit_and_wait(
     state: &mut DeviceState,
     stage: &str,
@@ -7599,6 +7611,9 @@ fn submit_and_wait(
     let _wait_span = trace::span(wait_name);
     if let Err(err) = msm.wait_fence(fence, 5000) {
         return Err(state.mark_device_lost(stage, &format!("fence {fence} wait failed: {err}")));
+    }
+    if let Some(faults) = new_gpu_faults(&mut state.gpu_faults, msm.queue_faults()) {
+        return Err(state.mark_device_lost(stage, &format!("fence {fence} completed after {faults} GPU fault(s)")));
     }
     if let Some(start) = wait_start {
         diagnostics::record_submit(submit_nanos, start.elapsed().as_nanos() as u64);
@@ -12842,6 +12857,17 @@ mod tests {
             .buffer_features.contains(vk::FormatFeatureFlags::UNIFORM_TEXEL_BUFFER));
         assert!(format_properties(vk::Format::A2B10G10R10_UINT_PACK32)
             .buffer_features.contains(vk::FormatFeatureFlags::STORAGE_TEXEL_BUFFER));
+    }
+
+    #[test]
+    fn a_fault_during_a_submit_is_found_once() {
+        let mut known = 0;
+        assert_eq!(new_gpu_faults(&mut known, Ok(0)), None);
+        assert_eq!(new_gpu_faults(&mut known, Ok(2)), Some(2));
+        assert_eq!(new_gpu_faults(&mut known, Ok(2)), None);
+        // An error keeps the count, so a later fault is still found.
+        assert_eq!(new_gpu_faults(&mut known, Err(std::io::ErrorKind::InvalidInput.into())), None);
+        assert_eq!(new_gpu_faults(&mut known, Ok(3)), Some(1));
     }
 
     #[test]
