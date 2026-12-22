@@ -6,7 +6,7 @@ license = "MIT OR Apache-2.0"
 description = "wgpu compute smoke test through the private a5vk Vulkan ICD"
 
 [dependencies]
-wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+wgpu = { version = "31.0.0", default-features = false, features = ["std", "vulkan", "wgsl"] }
 pollster = "0.4.0"
 
 [profile.release]

@@ -6,7 +6,7 @@ license = "MIT OR Apache-2.0"
 description = "Probe wgpu's Vulkan adapter requirements on the XP8"
 
 [dependencies]
-wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+wgpu = { version = "31.0.0", default-features = false, features = ["std", "vulkan", "wgsl"] }
 
 [profile.release]
 opt-level = "s"
