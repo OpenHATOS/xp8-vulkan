@@ -996,3 +996,20 @@ fn a_dynamic_texture_index_is_an_error() {
     // The driver does not report shaderSampledImageArrayDynamicIndexing.
     assert!(compile_spirv(include_bytes!("fixtures/descriptor-arrays-dynamic.frag.spv"), Stage::Fragment, &map).is_err());
 }
+
+#[test]
+fn a_fragment_shader_reads_storage_images_as_textures() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let maps = |kind| -> Vec<_> {
+        (0..4).map(|slot| RawBindingMap { set: 0, binding: slot, flat_slot: slot, kind, sampler_slot: 0 }).collect()
+    };
+    let (sampled, storage) = (2, 3);
+    let reads = compile_spirv(include_bytes!("fixtures/storage-reads.frag.spv"), Stage::Fragment, &maps(storage)).unwrap();
+    let fetches = compile_spirv(include_bytes!("fixtures/storage-reads-expected.frag.spv"), Stage::Fragment, &maps(sampled)).unwrap();
+    assert_eq!(reads.code, fetches.code);
+    assert_eq!((reads.num_textures, reads.num_samplers), (4, 0));
+    // The driver does not report fragmentStoresAndAtomics.
+    assert!(compile_spirv(include_bytes!("fixtures/storage-write.frag.spv"), Stage::Fragment, &maps(storage)).is_err());
+}

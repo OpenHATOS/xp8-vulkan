@@ -6687,7 +6687,9 @@ fn graphics_binding_kind(ty: vk::DescriptorType) -> Option<BindingKind> {
         vk::DescriptorType::SAMPLED_IMAGE
         | vk::DescriptorType::INPUT_ATTACHMENT
         | vk::DescriptorType::UNIFORM_TEXEL_BUFFER => Some(BindingKind::SampledImage),
-        vk::DescriptorType::STORAGE_IMAGE => Some(BindingKind::StorageImage),
+        // Graphics stages only read these, also with a texel fetch.
+        vk::DescriptorType::STORAGE_IMAGE
+        | vk::DescriptorType::STORAGE_TEXEL_BUFFER => Some(BindingKind::StorageImage),
         vk::DescriptorType::SAMPLER => Some(BindingKind::Sampler),
         vk::DescriptorType::COMBINED_IMAGE_SAMPLER => Some(BindingKind::CombinedImageSampler),
         _ => None,
@@ -8796,15 +8798,23 @@ fn resolve_stage_textures(
     }
     for DescriptorBinding { map, array_element } in bindings {
         let bound_image = |map: &RawBindingMap| resolve_image_binding(state, bound_sets, map, *array_element);
-        if map.kind == BindingKind::SampledImage as u32
+        // The kinds that can also be a texel buffer, with the usage of its buffer.
+        let texel_usage = if map.kind == BindingKind::SampledImage as u32 {
+            Some(vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER)
+        } else if map.kind == BindingKind::StorageImage as u32 {
+            Some(vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER)
+        } else {
+            None
+        };
+        if texel_usage.is_some()
             || map.kind == BindingKind::CombinedImageSampler as u32
         {
             let slot = map.flat_slot as usize;
             if slot >= result.textures.len() {
                 continue;
             }
-            if map.kind == BindingKind::SampledImage as u32 {
-                if let Some(view) = resolve_texel_view(state, bound_sets, map, *array_element, vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER)? {
+            if let Some(usage) = texel_usage {
+                if let Some(view) = resolve_texel_view(state, bound_sets, map, *array_element, usage)? {
                     result.textures[slot] = pack_texel_buffer_descriptor(&view)?;
                     result.memory_ids.push(view.buffer.memory_id);
                     continue;
@@ -8843,10 +8853,6 @@ fn resolve_stage_textures(
                 .get(&binding.sampler)
                 .ok_or(vk::Result::ERROR_UNKNOWN)?;
             result.samplers[slot] = pack_sampler_descriptor(sampler);
-        } else if map.kind == BindingKind::StorageImage as u32 {
-            if (map.flat_slot as usize) < result.textures.len() {
-                return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-            }
         }
     }
     Ok(result)
@@ -12877,12 +12883,17 @@ mod tests {
             assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
             assert!(compute_binding_maps(&over, true).is_err());
         }
-        // Only compute shaders can use storage images.
         let images = l.max_per_stage_descriptor_storage_images;
         assert_eq!(l.max_descriptor_set_storage_images, 3 * images);
         let storage = vk::DescriptorType::STORAGE_IMAGE;
         assert!(compute_binding_maps(&layout_with_each_stage(storage, images), true).is_ok());
         assert!(compute_binding_maps(&layout_with_each_stage(storage, images + 1), true).is_err());
+        // Graphics stages read them, and also storage texel buffers, as textures.
+        for ty in [storage, vk::DescriptorType::STORAGE_TEXEL_BUFFER] {
+            let (maps, _) = graphics_binding_maps(&layout_with_each_stage(ty, images), vk::ShaderStageFlags::FRAGMENT, true).unwrap();
+            assert_eq!(maps.len() as u32, images);
+            assert!(maps.iter().all(|map| map.kind == BindingKind::StorageImage as u32));
+        }
     }
 
     #[test]
