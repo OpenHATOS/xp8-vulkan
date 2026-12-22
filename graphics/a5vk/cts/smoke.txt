@@ -1,6 +1,6 @@
-# Initial bounded Vulkan CTS baseline. Exact names from the mustpass lists
-# in VK-GL-CTS bd3cef040530c66b56a7ad0dbb4d853e44588d5b.
-# Results may include failures and NotSupported; this is a diagnostic subset.
+# Quick smoke list: exact names from the must-pass lists in VK-GL-CTS
+# bd3cef040530c66b56a7ad0dbb4d853e44588d5b. The regression check is the full
+# must-pass list; use this list to test a new stage first.
 dEQP-VK.info.build
 dEQP-VK.info.device
 dEQP-VK.info.device_extensions

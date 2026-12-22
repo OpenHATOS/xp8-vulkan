@@ -90,8 +90,10 @@ jobs:
         run: |
           # The older scripts have known warnings; check the release path.
           shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh \
-            graphics/a5vk/install-phone.sh graphics/a5vk/test-install-phone.sh
+            graphics/a5vk/install-phone.sh graphics/a5vk/test-install-phone.sh \
+            graphics/a5vk/cts/*.sh
           sh graphics/a5vk/test-runtime.sh
+          python3 graphics/a5vk/test-cts-suite.py
 
       - name: Installer tests under BusyBox
         # The phone runs the installer with BusyBox tools, not GNU ones.

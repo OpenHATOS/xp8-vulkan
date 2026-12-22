@@ -1,0 +1,21 @@
+# deqp-runner suite. cts-suite.py replaces @STAGE@ (the staged runtime and
+# these files) and @CTS@ (the directory with deqp-vk and its data).
+[[deqp]]
+deqp = "@STAGE@/deqp-wrapper.sh"
+caselists = ["@STAGE@/cases.txt"]
+baseline = "@STAGE@/a5vk-fails.txt"
+flakes = ["@STAGE@/a5vk-flakes.txt"]
+skips = ["@STAGE@/a5vk-skips.txt"]
+renderer_check = "Adreno 508 \\(a5vk"
+timeout = 120.0
+tests_per_group = 1000
+deqp_args = [
+    "--deqp-archive-dir=@CTS@",
+    "--deqp-log-images=disable",
+    "--deqp-log-shader-sources=disable",
+]
+[deqp.env]
+A5VK_DEQP_VK = "@CTS@/deqp-vk"
+A5VK_COMPILER_LIB = "@STAGE@/runtime/liba5vk_compiler.so"
+VK_DRIVER_FILES = "@STAGE@/runtime/icd.json"
+VK_ICD_FILENAMES = "@STAGE@/runtime/icd.json"
