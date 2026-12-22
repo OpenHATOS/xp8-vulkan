@@ -5177,6 +5177,21 @@ fn pack_sampler_descriptor(sampler: &Sampler) -> [u32; 4] {
     [words0, words1, bcolor_index << 7, 0]
 }
 
+/// The sampler for a compute shader, with clamp-to-edge for clamp-to-border.
+/// Compute shaders do not use the border color table of the driver: they read
+/// from an address that the driver did not set, which is a GPU fault. The edge
+/// color is wrong, but the read stays in the image.
+fn compute_sampler_descriptor(mut words: [u32; 4]) -> [u32; 4] {
+    let border = sampler_wrap(vk::SamplerAddressMode::CLAMP_TO_BORDER);
+    let edge = sampler_wrap(vk::SamplerAddressMode::CLAMP_TO_EDGE);
+    for shift in [5, 8, 11] {
+        if (words[0] >> shift) & 7 == border {
+            words[0] = (words[0] & !(7 << shift)) | (edge << shift);
+        }
+    }
+    words
+}
+
 fn standard_border_color_index(border_color: vk::BorderColor) -> Option<u32> {
     match border_color {
         vk::BorderColor::FLOAT_TRANSPARENT_BLACK => Some(0),
@@ -8145,6 +8160,7 @@ fn execute_dispatch(
     let private = allocate_shader_private_memory(state, shader.pvtmem_size)?;
     let private_addr = private.as_ref().map_or(0, |(_, addr)| *addr);
     let border_addr = state.border_color.as_ref().map_or(0, |(_, addr)| *addr);
+    let samplers: Vec<_> = texture_state.samplers.iter().copied().map(compute_sampler_descriptor).collect();
     let stream = emit_compute_with_descriptors_and_border(&ComputeJob {
         shader,
         code_addr: code_iova,
@@ -8155,7 +8171,7 @@ fn execute_dispatch(
         control_addr: control_iova,
         seqno,
         gpu_id: 508,
-    }, base, private_addr, &storage_images, &texture_state.textures, &texture_state.samplers, border_addr)
+    }, base, private_addr, &storage_images, &texture_state.textures, &samplers, border_addr)
     .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
     diagnostics::dump_command_stream("compute", &stream.dwords);
     let cmd_size = (stream.dwords.len() as u64).saturating_mul(4).max(4);
@@ -14192,6 +14208,20 @@ mod tests {
         assert_eq!(descriptor[2] & 0xf, 2);
         assert_eq!((descriptor[2] >> 7) & 0x3f_ffff, 512);
         assert_eq!(descriptor[4] as u64, 0x1000 + image.size / 2 + 768 * 19);
+    }
+
+    #[test]
+    fn compute_samplers_do_not_read_border_colors() {
+        let wrap = |modes: [vk::SamplerAddressMode; 3]| {
+            modes.iter().zip([5, 8, 11]).fold(0xfff8_c01f, |word, (mode, shift)| word | sampler_wrap(*mode) << shift)
+        };
+        let (border, edge, repeat) = (
+            vk::SamplerAddressMode::CLAMP_TO_BORDER,
+            vk::SamplerAddressMode::CLAMP_TO_EDGE,
+            vk::SamplerAddressMode::MIRRORED_REPEAT,
+        );
+        assert_eq!(compute_sampler_descriptor([wrap([border, repeat, border]), 1, 2, 3]), [wrap([edge, repeat, edge]), 1, 2, 3]);
+        assert_eq!(compute_sampler_descriptor([wrap([repeat; 3]), 1, 2, 3]), [wrap([repeat; 3]), 1, 2, 3]);
     }
 
     #[test]
