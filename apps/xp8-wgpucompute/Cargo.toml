@@ -7,7 +7,7 @@ description = "wgpu compute smoke test through the private a5vk Vulkan ICD"
 
 [dependencies]
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
-pollster = "0.4.0"
+pollster = "1.0.0"
 
 [profile.release]
 opt-level = "s"
