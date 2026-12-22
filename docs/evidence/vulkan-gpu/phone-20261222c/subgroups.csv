@@ -1,0 +1,12 @@
+dEQP-VK.subgroups.basic.compute.subgroupbarrier,Pass
+dEQP-VK.subgroups.basic.compute.subgroupbarrier_requiredsubgroupsize,Skip
+dEQP-VK.subgroups.basic.compute.subgroupelect,Pass
+dEQP-VK.subgroups.basic.compute.subgroupelect_requiredsubgroupsize,Skip
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrier,Pass
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrier_requiredsubgroupsize,Skip
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrierbuffer,Pass
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrierbuffer_requiredsubgroupsize,Skip
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrierimage,Pass
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarrierimage_requiredsubgroupsize,Skip
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarriershared,Pass
+dEQP-VK.subgroups.basic.compute.subgroupmemorybarriershared_requiredsubgroupsize,Skip

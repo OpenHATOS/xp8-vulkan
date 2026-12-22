@@ -1,0 +1,3 @@
+dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail
+dEQP-VK.binding_model.descriptor_copy.compute.sampler_array0,Fail
+dEQP-VK.binding_model.descriptor_copy.compute.sampler_array1,Fail
