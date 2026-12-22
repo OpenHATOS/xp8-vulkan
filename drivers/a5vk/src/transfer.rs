@@ -531,6 +531,9 @@ pub struct HazardTracker {
     cache_dirty: bool,
     uche_stale: bool,
     color_invalidate_needed: bool,
+    /// A deferred barrier needs the dirty color lines in memory before the
+    /// next draw, also when that draw has the same target.
+    color_flush_pending: bool,
 }
 
 impl Default for HazardTracker {
@@ -548,6 +551,7 @@ impl HazardTracker {
             cache_dirty: false,
             uche_stale: false,
             color_invalidate_needed: true,
+            color_flush_pending: false,
         }
     }
 
@@ -573,7 +577,9 @@ impl HazardTracker {
             || self.color_target_memory != target_memory;
         let reads_target_color =
             self.color_dirty && read_memories.contains(&self.color_target_memory);
-        let flush_color = self.color_dirty && (target_changed || reads_target_color);
+        let flush_color = self.color_dirty
+            && (target_changed || reads_target_color || self.color_flush_pending);
+        self.color_flush_pending = false;
         if flush_color {
             action.flush_color = true;
             action.clean_cache = true;
@@ -620,6 +626,7 @@ impl HazardTracker {
     /// the host or to an external consumer, and clear those pending bits.
     pub fn pending_visible(&mut self) -> CacheAction {
         let mut action = CacheAction::default();
+        self.color_flush_pending = false;
         if self.color_dirty {
             action.flush_color = true;
             action.clean_cache = true;
@@ -646,6 +653,26 @@ impl HazardTracker {
         action
     }
 
+    /// Record an application barrier without a submit.
+    ///
+    /// The tracker knows which writes are still in a cache, so only dirty
+    /// color needs a note here. The other work of a barrier is already in the
+    /// streams:
+    /// - Each draw and dispatch starts with a UCHE invalidation. It comes
+    ///   after the flush that `before_draw` asks for, so the order is always
+    ///   flush, then invalidate.
+    /// - Each dispatch ends with a cache flush. `cache_dirty` covers the other
+    ///   GPU writes.
+    /// - CPU operations and the end of a submission call `pending_visible`.
+    pub fn defer_barrier(&mut self, action: CacheAction) {
+        if self.color_dirty {
+            self.color_flush_pending |= action.flush_color || action.invalidate_uche;
+        } else {
+            // Another client can have written the target.
+            self.color_invalidate_needed = true;
+        }
+    }
+
     /// Consume pending state covered by an application-issued cache barrier.
     pub fn note_barrier(&mut self, action: CacheAction) {
         if action.flush_color {
@@ -653,6 +680,7 @@ impl HazardTracker {
             self.color_target_addr = None;
             self.color_target_memory = 0;
             self.color_invalidate_needed = true;
+            self.color_flush_pending = false;
         }
         if action.clean_cache {
             self.cache_dirty = false;
@@ -3148,6 +3176,64 @@ mod tests {
         let after_flush = hazards.before_draw(0x3000, 3, &[]);
         assert!(after_flush.action.is_empty());
         assert!(after_flush.invalidate_color);
+    }
+
+    fn sample_after_render() -> CacheAction {
+        CacheAction { flush_color: true, invalidate_uche: true, clean_cache: false }
+    }
+
+    #[test]
+    fn deferred_barrier_flushes_dirty_color_in_the_next_draw() {
+        let mut hazards = HazardTracker::new();
+        hazards.before_draw(0x1000, 1, &[]);
+        hazards.record_color_write(0x1000, 1);
+        hazards.defer_barrier(sample_after_render());
+        // The color is still dirty: the barrier itself did nothing.
+        assert!(hazards.color_dirty());
+        let next = hazards.before_draw(0x1000, 1, &[]);
+        assert!(next.action.flush_color && next.action.clean_cache);
+        assert!(next.invalidate_color);
+        // One barrier gives one flush.
+        hazards.record_color_write(0x1000, 1);
+        let after = hazards.before_draw(0x1000, 1, &[]);
+        assert!(after.action.is_empty() && !after.invalidate_color);
+    }
+
+    #[test]
+    fn deferred_barrier_with_clean_caches_adds_no_flush() {
+        let mut hazards = HazardTracker::new();
+        hazards.before_draw(0x1000, 1, &[]);
+        // As after a draw whose stream ends with all flushes.
+        hazards.note_barrier(CacheAction { flush_color: true, clean_cache: true, invalidate_uche: false });
+        hazards.defer_barrier(sample_after_render());
+        let next = hazards.before_draw(0x1000, 1, &[1]);
+        assert!(next.action.is_empty());
+        assert!(next.invalidate_color);
+    }
+
+    #[test]
+    fn cpu_access_after_a_deferred_barrier_sees_flushed_data() {
+        for write in [false, true] {
+            let mut hazards = HazardTracker::new();
+            hazards.record_color_write(0x1000, 1);
+            hazards.record_gpu_write();
+            hazards.defer_barrier(sample_after_render());
+            let action = hazards.before_cpu_access(write);
+            assert!(action.flush_color && action.clean_cache);
+            assert!(!hazards.color_dirty() && !hazards.cache_dirty());
+            // The flush answered the barrier. It does not come back later.
+            hazards.record_color_write(0x1000, 1);
+            assert!(!hazards.before_draw(0x1000, 1, &[]).action.flush_color);
+        }
+    }
+
+    #[test]
+    fn a_deferred_barrier_never_loses_a_gpu_write() {
+        let mut hazards = HazardTracker::new();
+        hazards.record_gpu_write();
+        hazards.defer_barrier(sample_after_render());
+        assert!(hazards.cache_dirty());
+        assert!(hazards.pending_visible().clean_cache);
     }
 
     #[test]

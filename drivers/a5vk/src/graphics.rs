@@ -1815,6 +1815,16 @@ fn emit_lrz_reset(b: &mut Pm4Builder) -> Result<(), Pm4Error> {
     b.emit_pkt4(REG_A5XX_GRAS_LRZ_FAST_CLEAR_BUFFER_BASE, &[0, 0])
 }
 
+/// First value that a completion writes. The prelude of a draw uses 1.
+pub(crate) const COMPLETION_SEQNO: u32 = 2;
+
+/// The first value for draw `index` of a batch. All draws of a batch share one
+/// completion buffer. With equal values, a wait would end on the write of an
+/// earlier draw, before its own flush is in memory.
+pub(crate) fn batch_completion_seqno(index: usize) -> u32 {
+    COMPLETION_SEQNO + 3 * index as u32
+}
+
 /// Finish each DRM graphics job with no outstanding CCU writes. The kernel
 /// may schedule another address space between jobs of one Vulkan submission.
 /// Word zero of the flush BO is reserved for the draw's cache prelude; use
@@ -1822,6 +1832,7 @@ fn emit_lrz_reset(b: &mut Pm4Builder) -> Result<(), Pm4Error> {
 pub(crate) fn emit_graphics_completion(
     b: &mut Pm4Builder,
     flush_addr: u64,
+    first_seqno: u32,
     flush_every_submit: bool,
     has_depth: bool,
 ) -> Result<(), Pm4Error> {
@@ -1832,7 +1843,7 @@ pub(crate) fn emit_graphics_completion(
             EVENT_CACHE_FLUSH_TS,
         ].into_iter().enumerate() {
             let address = flush_addr + 4 * (index as u64 + 1);
-            let seqno = index as u32 + 2;
+            let seqno = first_seqno + index as u32;
             b.emit_pkt7(CP_EVENT_WRITE, &[event, address as u32, (address >> 32) as u32, seqno])?;
             // CP_WAIT_REG_MEM: WRITE_EQ | POLL_MEMORY, as in the compute path.
             b.emit_pkt7(CP_WAIT_REG_MEM, &[0x13, address as u32, (address >> 32) as u32, seqno, u32::MAX, 16])?;
@@ -1841,7 +1852,7 @@ pub(crate) fn emit_graphics_completion(
     } else if has_depth {
         // Legacy path for the hardware A/B test: color is deferred until
         // a separate hazard flush, and only depth is drained in this job.
-        b.emit_pkt7(CP_EVENT_WRITE, &[EVENT_PC_CCU_FLUSH_DEPTH_TS, flush_addr as u32, (flush_addr >> 32) as u32, 2])?;
+        b.emit_pkt7(CP_EVENT_WRITE, &[EVENT_PC_CCU_FLUSH_DEPTH_TS, flush_addr as u32, (flush_addr >> 32) as u32, first_seqno])?;
         b.emit_wait_for_idle()?;
     }
     Ok(())
@@ -2160,7 +2171,7 @@ mod tests {
     fn graphics_completion_drains_both_ccu_caches_in_color_only_job() {
         let address = 0x1234_5678_9000;
         let mut builder = Pm4Builder::new();
-        emit_graphics_completion(&mut builder, address, true, false).unwrap();
+        emit_graphics_completion(&mut builder, address, COMPLETION_SEQNO, true, false).unwrap();
         let words = builder.into_dwords();
         let event_header = crate::pm4::pkt7_hdr(CP_EVENT_WRITE, 4).unwrap();
         let wait_header = crate::pm4::pkt7_hdr(CP_WAIT_REG_MEM, 6).unwrap();
@@ -2185,13 +2196,30 @@ mod tests {
     }
 
     #[test]
+    fn draws_of_a_batch_wait_for_their_own_flush() {
+        let mut waits = std::collections::BTreeSet::new();
+        let header = crate::pm4::pkt7_hdr(CP_WAIT_REG_MEM, 6).unwrap();
+        for index in 0..=128 {
+            let mut builder = Pm4Builder::new();
+            emit_graphics_completion(&mut builder, 0x1000, batch_completion_seqno(index), true, true).unwrap();
+            let words = builder.into_dwords();
+            for at in (0..words.len()).filter(|at| words[*at] == header) {
+                // Address and expected value.
+                assert!(waits.insert((words[at + 2], words[at + 4])), "draw {index}");
+            }
+        }
+        assert_eq!(waits.len(), 129 * 3);
+        assert_eq!(batch_completion_seqno(0), COMPLETION_SEQNO);
+    }
+
+    #[test]
     fn graphics_completion_legacy_mode_preserves_previous_depth_only_flush() {
         let mut builder = Pm4Builder::new();
-        emit_graphics_completion(&mut builder, 0x1000, false, false).unwrap();
+        emit_graphics_completion(&mut builder, 0x1000, COMPLETION_SEQNO, false, false).unwrap();
         assert!(builder.into_dwords().is_empty());
 
         let mut builder = Pm4Builder::new();
-        emit_graphics_completion(&mut builder, 0x1000, false, true).unwrap();
+        emit_graphics_completion(&mut builder, 0x1000, COMPLETION_SEQNO, false, true).unwrap();
         assert_eq!(builder.into_dwords(), [
             crate::pm4::pkt7_hdr(CP_EVENT_WRITE, 4).unwrap(),
             EVENT_PC_CCU_FLUSH_DEPTH_TS, 0x1000, 0, 2,
