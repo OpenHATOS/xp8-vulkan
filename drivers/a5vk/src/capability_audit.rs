@@ -13,6 +13,7 @@ use crate::icd::{
     fill_properties2_chain, format_properties, image_format_properties_for, physical_limits,
     supported_core_features,
 };
+use crate::features::clear_unsupported_features;
 use ash::vk;
 use std::fmt::Write;
 use Bound::{AtLeast, AtMost, HasBits};
@@ -270,8 +271,20 @@ fn gaps() -> Vec<String> {
         features.texture_compression_bc | features.texture_compression_etc2 | features.texture_compression_astc_ldr != 0,
         "feature one texture compression family",
     );
-    // features.rs reports every bit of the 1.1 feature structures as false.
-    require(false, "feature multiview");
+    let mut multiview_feature = vk::PhysicalDeviceMultiviewFeatures::default();
+    // SAFETY: the pointer is to one live structure with an empty chain.
+    unsafe {
+        clear_unsupported_features((&mut multiview_feature as *mut vk::PhysicalDeviceMultiviewFeatures<'_>).cast())
+    };
+    require(multiview_feature.multiview != 0, "feature multiview");
+    let limits = physical_limits();
+    let per_stage = limits.max_per_stage_descriptor_uniform_buffers
+        + limits.max_per_stage_descriptor_storage_buffers
+        + limits.max_per_stage_descriptor_sampled_images
+        + limits.max_per_stage_descriptor_storage_images
+        + limits.max_per_stage_descriptor_input_attachments
+        + limits.max_color_attachments;
+    require(limits.max_per_stage_resources >= per_stage.min(128), "limit maxPerStageResources");
 
     let (maintenance3, subgroup, multiview) = chained_properties();
     require(maintenance3.max_per_set_descriptors >= 1024, "limit maxPerSetDescriptors");
@@ -383,6 +396,8 @@ fn capabilities_match_the_snapshot() {
             .chain(saved.lines().filter(|line| !found.lines().any(|new| new == *line)).map(|line| format!("-{line}")))
             .collect();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/target/a5vk-capabilities.txt");
+        // The directory does not exist if Cargo builds in another place.
+        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/target")).unwrap();
         std::fs::write(path, &found).unwrap();
         panic!(
             "the reported capabilities changed:\n{}\nIf this is correct, copy {path} to docs/evidence/",
