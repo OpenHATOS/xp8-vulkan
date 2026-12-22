@@ -59,7 +59,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm ninja-build bison flex pkg-config python3-venv shellcheck
+            clang lld llvm ninja-build bison flex pkg-config python3-venv shellcheck \
+            qemu-user
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir \
             meson==1.12.1 mako==1.4.3 pyyaml==6.0.5 packaging==26.4
@@ -91,7 +92,7 @@ jobs:
           # The older scripts have known warnings; check the release path.
           shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh \
             graphics/a5vk/install-phone.sh graphics/a5vk/test-install-phone.sh \
-            graphics/a5vk/cts/*.sh
+            graphics/a5vk/test-compiler-qemu.sh graphics/a5vk/cts/*.sh
           sh graphics/a5vk/test-runtime.sh
           python3 graphics/a5vk/test-cts-suite.py
 
@@ -101,6 +102,10 @@ jobs:
           docker run --rm --network none -v "$PWD:/src:ro" \
             docker.io/library/alpine:edge \
             sh /src/graphics/a5vk/test-install-phone.sh
+
+      - name: Compiler worker tests
+        # A driver test uses the worker that this step builds.
+        run: cargo test --locked --manifest-path graphics/a5vk/compiler-worker/Cargo.toml
 
       - name: Host tests
         run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib
@@ -125,6 +130,9 @@ jobs:
         run: |
           A5VK_COMPILER_SHIM="$RUNNER_TEMP/mesa/shim/liba5vk_compiler.so" \
             graphics/a5vk/build.sh "$RUNNER_TEMP/sysroot"
+
+      - name: Run the packaged compiler under QEMU
+        run: graphics/a5vk/test-compiler-qemu.sh "$RUNNER_TEMP/sysroot" graphics/a5vk/runtime
 
       - name: Pack the archive
         env:
