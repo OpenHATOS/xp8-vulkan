@@ -539,7 +539,7 @@ mod tests {
         assert!(names.len() > 25, "found {}", names.len());
         for name in names {
             let (group, rest) = name.split_once(':').unwrap_or_else(|| panic!("{name} has no group"));
-            assert!(["vk", "rec", "flush", "clear"].contains(&group), "{name}: new group");
+            assert!(["vk", "rec", "draw", "flush", "clear"].contains(&group), "{name}: new group");
             assert!(!rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "{name}");
         }
     }

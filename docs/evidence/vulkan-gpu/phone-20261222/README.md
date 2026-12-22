@@ -50,8 +50,10 @@ after the first 30 frames:
 
 - `lit` ended at its time limit of 120 s.
 - One graphics wait in `lit` took 1057 ms, without a GPU reset.
-- In `lit`, a draw takes 1.8 ms of CPU time in `op:Draw`. The cache switches
-  that the Iced shell uses (`A5VK_CACHE_DRAW_BOS` and others) were off.
+- In `lit`, a draw takes 1.8 ms of CPU time in `op:Draw`. `A5VK_REUSE_UBO_MAPPINGS`
+  was off, which is the default; the Iced shell sets it. Without it, each read
+  of uniform data maps the whole memory allocation. Whether that is the cause
+  was not tested. The other two draw cache switches are on by default.
 - The `bevy-*.jsonl.gz` files have the trace records.
 
 ## Not tested

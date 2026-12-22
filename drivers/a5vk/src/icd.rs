@@ -9069,16 +9069,20 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     let fs_push_slot = pipeline.fs_bindings.iter().find(|map| is_push_binding(map)).map(|map| map.flat_slot);
     let vs_push = prepare_push_ubo(state, vs, vs_push_slot, push_constants.as_deref(), Stage::Vertex)?;
     let fs_push = prepare_push_ubo(state, fs, fs_push_slot, push_constants.as_deref(), Stage::Fragment)?;
+    let uniforms_span = trace::span("draw:uniforms");
     let (vs_ubos, vs_ubo_ptrs, vs_mem_ids) =
         resolve_stage_ubos(state, &pipeline.vs_bindings, sets, vs, vs_iova, vs_push.as_ref())?;
     let (fs_ubos, fs_ubo_ptrs, fs_mem_ids) =
         resolve_stage_ubos(state, &pipeline.fs_bindings, sets, fs, fs_iova, fs_push.as_ref())?;
+    drop(uniforms_span);
     read_mem_ids.extend(vs_mem_ids);
     read_mem_ids.extend(fs_mem_ids);
+    let textures_span = trace::span("draw:textures");
     let vs_textures =
         resolve_stage_textures(state, &pipeline.vs_bindings, sets, vs)?;
     let fs_textures =
         resolve_stage_textures(state, &pipeline.fs_bindings, sets, fs)?;
+    drop(textures_span);
     read_mem_ids.extend(vs_textures.memory_ids.iter().copied());
     read_mem_ids.extend(fs_textures.memory_ids.iter().copied());
 
@@ -9150,6 +9154,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         None
     };
     let border_addr = state.border_color.as_ref().map_or(0, |(_, addr)| *addr);
+    let emit_span = trace::span("draw:emit");
     let stream = emit_graphics_with_query_and_border(
         &job,
         hazards.invalidate_color,
@@ -9169,8 +9174,11 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     emit_graphics_completion(&mut b, flush_iova, first_seqno, flush_every_submit, depth_target.is_some())
         .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
     let stream = b.into_dwords();
+    drop(emit_span);
     diagnostics::dump_command_stream("graphics", &stream);
+    let append_span = trace::span("draw:append");
     let (cmd_offset, cmd_idx) = append_draw_to_batch(state, &msm, &stream, reuse_draw_bos)?;
+    drop(append_span);
     // Collect the remaining BO handles under an immutable borrow, then merge
     // them into the batch's deduplicated BO list.
     let mut extra_bos: Vec<(u32, u32)> = Vec::new();
