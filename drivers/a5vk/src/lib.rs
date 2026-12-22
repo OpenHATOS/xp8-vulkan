@@ -16,6 +16,7 @@ pub mod compute;
 pub mod core_queries;
 pub mod descriptor_template;
 pub mod diagnostics;
+mod entrypoints;
 mod events;
 pub mod features;
 pub mod graphics;

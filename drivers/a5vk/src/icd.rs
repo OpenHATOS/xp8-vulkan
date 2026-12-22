@@ -4,9 +4,10 @@
 //! this skeleton.  This file owns the loader ABI, instance/physical-device
 //! queries, device creation, GEM-backed `VkDeviceMemory`, and buffers.
 
+use crate::entrypoints::{Extension, ALIASES, DEVICE_EXTENSIONS, INSTANCE_EXTENSIONS};
 use crate::settings;
 use std::collections::HashMap;
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,24 +56,7 @@ const VENDOR_QUALCOMM: u32 = 0x5143;
 const DEVICE_A508: u32 = 0x0508;
 const COLOR_SAMPLE_COUNTS: vk::SampleCountFlags = vk::SampleCountFlags::from_raw(0b111);
 
-const EXT_GET_PHYSICAL_DEVICE_PROPERTIES2: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_get_physical_device_properties2\0") };
-const EXT_KHR_SURFACE: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_surface\0") };
-const EXT_KHR_WAYLAND_SURFACE: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_wayland_surface\0") };
-const EXT_KHR_SWAPCHAIN: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_swapchain\0") };
-const EXT_KHR_DRAW_INDIRECT_COUNT: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_draw_indirect_count\0") };
-const EXT_KHR_MAINTENANCE2: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_maintenance2\0") };
-const EXT_KHR_PUSH_DESCRIPTOR: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_push_descriptor\0") };
-const EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_EXT_pipeline_creation_cache_control\0") };
-const EXT_EXT_HOST_QUERY_RESET: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_EXT_host_query_reset\0") };
+const EXT_KHR_WAYLAND_SURFACE: &CStr = c"VK_KHR_wayland_surface";
 
 #[repr(C)]
 struct Instance {
@@ -106,6 +90,8 @@ struct Device {
     sync: Arc<SyncState>,
     executor: QueueExecutor,
     queue: Box<Queue>,
+    /// Names from `DEVICE_EXTENSIONS` that the application enabled.
+    extensions: Vec<&'static str>,
 }
 
 struct DeviceState {
@@ -233,6 +219,17 @@ fn is_push_binding(map: &RawBindingMap) -> bool {
 struct DescriptorPool {
     max_sets: u32,
     sets: Vec<u64>,
+}
+
+impl DescriptorPool {
+    /// Vulkan 1.1 has its own error for a full pool. Applications create
+    /// another pool when they get it.
+    fn check_room(&self, count: u32) -> Result<(), vk::Result> {
+        if self.sets.len() as u64 + u64::from(count) > u64::from(self.max_sets) {
+            return Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1265,10 +1262,59 @@ fn image_geometry(
     Some((geometry.bpp, geometry.row_pitch, geometry.slice_pitch, geometry.size))
 }
 
-unsafe fn requested_extension_supported(name: &CStr) -> bool {
-    name == EXT_GET_PHYSICAL_DEVICE_PROPERTIES2
-        || name == EXT_KHR_SURFACE
-        || name == EXT_KHR_WAYLAND_SURFACE
+fn extension_listed(extensions: &[Extension], name: &CStr) -> bool {
+    extensions.iter().any(|extension| extension.name.as_bytes() == name.to_bytes())
+}
+
+/// The enabled device extensions. `has_extension` has checked the names.
+unsafe fn enabled_extensions(info: &vk::DeviceCreateInfo<'_>) -> Vec<&'static str> {
+    (0..info.enabled_extension_count as usize)
+        .filter_map(|i| {
+            let name = CStr::from_ptr(*info.pp_enabled_extension_names.add(i)).to_bytes();
+            DEVICE_EXTENSIONS.iter().map(|extension| extension.name).find(|known| known.as_bytes() == name)
+        })
+        .collect()
+}
+
+/// False for a command that belongs only to extensions that are not enabled.
+fn command_enabled(name: &CStr, enabled: &[&str]) -> bool {
+    let mut owners = DEVICE_EXTENSIONS.iter()
+        .filter(|extension| extension.commands.iter().any(|command| command.as_bytes() == name.to_bytes()))
+        .peekable();
+    owners.peek().is_none() || owners.any(|extension| enabled.contains(&extension.name))
+}
+
+/// Common part of the two extension enumeration commands.
+unsafe fn enumerate_extensions(
+    extensions: &[Extension],
+    p_layer_name: *const c_char,
+    p_count: *mut u32,
+    p_properties: *mut vk::ExtensionProperties,
+) -> vk::Result {
+    if p_count.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if !p_layer_name.is_null() {
+        return vk::Result::ERROR_LAYER_NOT_PRESENT;
+    }
+    let total = extensions.len() as u32;
+    if p_properties.is_null() {
+        *p_count = total;
+        return vk::Result::SUCCESS;
+    }
+    let writable = (*p_count).min(total);
+    for (i, extension) in extensions.iter().take(writable as usize).enumerate() {
+        let mut properties = vk::ExtensionProperties::default();
+        write_name(&mut properties.extension_name, extension.name);
+        properties.spec_version = extension.spec_version;
+        *p_properties.add(i) = properties;
+    }
+    *p_count = writable;
+    if writable < total {
+        vk::Result::INCOMPLETE
+    } else {
+        vk::Result::SUCCESS
+    }
 }
 
 unsafe fn has_extension(
@@ -1339,35 +1385,7 @@ unsafe extern "system" fn vkEnumerateInstanceExtensionProperties(
     p_count: *mut u32,
     p_properties: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    if p_count.is_null() {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    if !p_layer_name.is_null() {
-        return vk::Result::ERROR_LAYER_NOT_PRESENT;
-    }
-    let names: [(&CStr, u32); 3] = [
-        (EXT_GET_PHYSICAL_DEVICE_PROPERTIES2, 2),
-        (EXT_KHR_SURFACE, 25),
-        (EXT_KHR_WAYLAND_SURFACE, 6),
-    ];
-    let total = names.len() as u32;
-    if p_properties.is_null() {
-        *p_count = total;
-        return vk::Result::SUCCESS;
-    }
-    let writable = (*p_count).min(total);
-    for (i, (name, version)) in names.iter().take(writable as usize).enumerate() {
-        let mut prop = vk::ExtensionProperties::default();
-        write_name(&mut prop.extension_name, name.to_str().unwrap_or(""));
-        prop.spec_version = *version;
-        *p_properties.add(i) = prop;
-    }
-    *p_count = writable;
-    if writable < total {
-        vk::Result::INCOMPLETE
-    } else {
-        vk::Result::SUCCESS
-    }
+    enumerate_extensions(INSTANCE_EXTENSIONS, p_layer_name, p_count, p_properties)
 }
 
 unsafe extern "system" fn vkCreateInstance(
@@ -1385,7 +1403,7 @@ unsafe extern "system" fn vkCreateInstance(
     if has_extension(
         info.enabled_extension_count,
         info.pp_enabled_extension_names,
-        |name| requested_extension_supported(name),
+        |name| extension_listed(INSTANCE_EXTENSIONS, name),
     )
     .is_err()
     {
@@ -1999,38 +2017,7 @@ unsafe extern "system" fn vkEnumerateDeviceExtensionProperties(
     p_count: *mut u32,
     p_properties: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    if p_count.is_null() {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    if !p_layer_name.is_null() {
-        return vk::Result::ERROR_LAYER_NOT_PRESENT;
-    }
-    const DEVICE_EXTENSIONS: [(&str, u32); 6] = [
-        ("VK_KHR_swapchain", 70),
-        ("VK_KHR_push_descriptor", 2),
-        ("VK_KHR_draw_indirect_count", 1),
-        ("VK_KHR_maintenance2", 1),
-        ("VK_EXT_pipeline_creation_cache_control", 3),
-        ("VK_EXT_host_query_reset", 1),
-    ];
-    let total = DEVICE_EXTENSIONS.len() as u32;
-    if p_properties.is_null() {
-        *p_count = total;
-        return vk::Result::SUCCESS;
-    }
-    let writable = (*p_count).min(total);
-    for (i, (name, version)) in DEVICE_EXTENSIONS.iter().take(writable as usize).enumerate() {
-        let mut ext = vk::ExtensionProperties::default();
-        write_name(&mut ext.extension_name, name);
-        ext.spec_version = *version;
-        *p_properties.add(i) = ext;
-    }
-    *p_count = writable;
-    if writable < total {
-        vk::Result::INCOMPLETE
-    } else {
-        vk::Result::SUCCESS
-    }
+    enumerate_extensions(DEVICE_EXTENSIONS, p_layer_name, p_count, p_properties)
 }
 
 // ---------------------------------------------------------------------------
@@ -2541,6 +2528,80 @@ unsafe extern "system" fn vkGetSwapchainImagesKHR(
     }
 }
 
+/// The device group has one device, which presents its own images.
+unsafe extern "system" fn vkGetDeviceGroupPresentCapabilitiesKHR(
+    _device: vk::Device,
+    p_capabilities: *mut vk::DeviceGroupPresentCapabilitiesKHR<'_>,
+) -> vk::Result {
+    let Some(capabilities) = p_capabilities.as_mut() else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    capabilities.present_mask.fill(0);
+    capabilities.present_mask[0] = 1;
+    capabilities.modes = vk::DeviceGroupPresentModeFlagsKHR::LOCAL;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkGetDeviceGroupSurfacePresentModesKHR(
+    _device: vk::Device,
+    surface: vk::SurfaceKHR,
+    p_modes: *mut vk::DeviceGroupPresentModeFlagsKHR,
+) -> vk::Result {
+    if p_modes.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if !surface_exists(surface) {
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    }
+    *p_modes = vk::DeviceGroupPresentModeFlagsKHR::LOCAL;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkGetPhysicalDevicePresentRectanglesKHR(
+    physical: vk::PhysicalDevice,
+    surface: vk::SurfaceKHR,
+    p_rect_count: *mut u32,
+    p_rects: *mut vk::Rect2D,
+) -> vk::Result {
+    if p_rect_count.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if physical_from_handle(physical).is_none() || !surface_exists(surface) {
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    }
+    write_present_rectangle(p_rect_count, p_rects)
+}
+
+/// One rectangle covers the surface. A Wayland surface has no size of its
+/// own, so the extent has the special value of `currentExtent`.
+unsafe fn write_present_rectangle(p_rect_count: *mut u32, p_rects: *mut vk::Rect2D) -> vk::Result {
+    if p_rects.is_null() {
+        *p_rect_count = 1;
+        return vk::Result::SUCCESS;
+    }
+    if *p_rect_count == 0 {
+        return vk::Result::INCOMPLETE;
+    }
+    *p_rects = vk::Rect2D {
+        offset: vk::Offset2D { x: 0, y: 0 },
+        extent: vk::Extent2D { width: u32::MAX, height: u32::MAX },
+    };
+    *p_rect_count = 1;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkAcquireNextImage2KHR(
+    device: vk::Device,
+    p_info: *const vk::AcquireNextImageInfoKHR<'_>,
+    p_image_index: *mut u32,
+) -> vk::Result {
+    // The only valid device mask is 1.
+    let Some(info) = p_info.as_ref() else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    vkAcquireNextImageKHR(device, info.swapchain, info.timeout, info.semaphore, info.fence, p_image_index)
+}
+
 unsafe extern "system" fn vkAcquireNextImageKHR(
     device: vk::Device,
     swapchain: vk::SwapchainKHR,
@@ -3004,14 +3065,7 @@ unsafe extern "system" fn vkCreateDevice(
     if has_extension(
         info.enabled_extension_count,
         info.pp_enabled_extension_names,
-        |name| {
-            name == EXT_KHR_SWAPCHAIN
-                || name == EXT_KHR_PUSH_DESCRIPTOR
-                || name == EXT_KHR_DRAW_INDIRECT_COUNT
-                || name == EXT_KHR_MAINTENANCE2
-                || name == EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
-                || name == EXT_EXT_HOST_QUERY_RESET
-        },
+        |name| extension_listed(DEVICE_EXTENSIONS, name),
     )
     .is_err()
     {
@@ -3098,6 +3152,7 @@ unsafe extern "system" fn vkCreateDevice(
         sync,
         executor,
         queue,
+        extensions: enabled_extensions(info),
     });
     device.queue.device = &mut *device as *mut Device;
     *p_device = vk::Device::from_raw(handle_from_box(device));
@@ -6697,13 +6752,17 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
     if info.descriptor_set_count == 0 || info.p_set_layouts.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
+    // After a failure, every output handle must be null.
+    for i in 0..info.descriptor_set_count as usize {
+        *p_descriptor_sets.add(i) = vk::DescriptorSet::null();
+    }
     let mut state = device.state.lock().unwrap();
     let pool_id = info.descriptor_pool.as_raw();
     let Some(pool) = state.descriptor_pools.get(&pool_id) else {
         return vk::Result::ERROR_UNKNOWN;
     };
-    if pool.sets.len() + info.descriptor_set_count as usize > pool.max_sets as usize {
-        return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
+    if let Err(error) = pool.check_room(info.descriptor_set_count) {
+        return error;
     }
     for i in 0..info.descriptor_set_count as usize {
         let layout = (*info.p_set_layouts.add(i)).as_raw();
@@ -12393,6 +12452,10 @@ unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
         b"vkGetSwapchainImagesKHR" => fp!(vkGetSwapchainImagesKHR),
         b"vkAcquireNextImageKHR" => fp!(vkAcquireNextImageKHR),
         b"vkQueuePresentKHR" => fp!(vkQueuePresentKHR),
+        b"vkGetDeviceGroupPresentCapabilitiesKHR" => fp!(vkGetDeviceGroupPresentCapabilitiesKHR),
+        b"vkGetDeviceGroupSurfacePresentModesKHR" => fp!(vkGetDeviceGroupSurfacePresentModesKHR),
+        b"vkGetPhysicalDevicePresentRectanglesKHR" => fp!(vkGetPhysicalDevicePresentRectanglesKHR),
+        b"vkAcquireNextImage2KHR" => fp!(vkAcquireNextImage2KHR),
         b"vkCreateDevice" => fp!(vkCreateDevice),
         b"vkDestroyDevice" => fp!(vkDestroyDevice),
         b"vkGetDeviceQueue" => fp!(vkGetDeviceQueue),
@@ -12529,7 +12592,10 @@ unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
         b"vkDestroyDescriptorUpdateTemplate" => fp!(vkDestroyDescriptorUpdateTemplate),
         b"vkUpdateDescriptorSetWithTemplate" => fp!(vkUpdateDescriptorSetWithTemplate),
         b"vkCmdPushDescriptorSetWithTemplateKHR" => fp!(vkCmdPushDescriptorSetWithTemplateKHR),
-        _ => crate::core_queries::lookup_proc(name),
+        bytes => crate::core_queries::lookup_proc(name).or_else(|| {
+            let (_, target) = ALIASES.iter().find(|(alias, _)| alias.as_bytes() == bytes)?;
+            lookup_proc(&CString::new(*target).ok()?)
+        }),
     }
 }
 
@@ -12562,13 +12628,18 @@ pub unsafe extern "system" fn vk_icdGetPhysicalDeviceProcAddr(
 
 #[no_mangle]
 pub unsafe extern "system" fn vkGetDeviceProcAddr(
-    _device: vk::Device,
+    device: vk::Device,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
     if p_name.is_null() {
         return None;
     }
-    lookup_proc(CStr::from_ptr(p_name))
+    let name = CStr::from_ptr(p_name);
+    // Vulkan requires null for a command of an extension that is not enabled.
+    if device_from_handle(device).is_some_and(|device| !command_enabled(name, &device.extensions)) {
+        return None;
+    }
+    lookup_proc(name)
 }
 
 
@@ -12911,7 +12982,7 @@ mod tests {
         );
         let found = props.iter().find(|p| {
             let name = unsafe { CStr::from_ptr(p.extension_name.as_ptr()) };
-            name == EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
+            name == c"VK_EXT_pipeline_creation_cache_control"
         });
         assert_eq!(found.map(|p| p.spec_version), Some(3));
 
@@ -12933,7 +13004,7 @@ mod tests {
         assert_eq!(inst_count, 1);
         assert_eq!(
             unsafe { CStr::from_ptr(one[0].extension_name.as_ptr()) },
-            EXT_GET_PHYSICAL_DEVICE_PROPERTIES2
+            c"VK_KHR_get_physical_device_properties2"
         );
     }
 
@@ -13179,6 +13250,83 @@ mod tests {
     }
 
     #[test]
+    fn every_registry_command_has_an_entry_point() {
+        let extensions = INSTANCE_EXTENSIONS.iter().chain(DEVICE_EXTENSIONS);
+        let missing: Vec<&str> = crate::entrypoints::CORE_COMMANDS.iter()
+            .chain(extensions.flat_map(|extension| extension.commands))
+            .filter(|name| proc(name).is_none())
+            .copied()
+            .collect();
+        assert!(missing.is_empty(), "missing entry points: {missing:?}");
+    }
+
+    #[test]
+    fn extension_names_are_exact() {
+        assert!(extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance1"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_timeline_semaphore"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_surface"));
+        assert!(!extension_listed(INSTANCE_EXTENSIONS, c"VK_KHR_swapchain"));
+    }
+
+    #[test]
+    fn device_commands_need_their_extension() {
+        assert!(command_enabled(c"vkBindBufferMemory2", &[]));
+        assert!(!command_enabled(c"vkBindBufferMemory2KHR", &[]));
+        assert!(command_enabled(c"vkBindBufferMemory2KHR", &["VK_KHR_bind_memory2"]));
+        assert!(!command_enabled(c"vkQueuePresentKHR", &["VK_KHR_bind_memory2"]));
+        // Two extensions define this command; one of them is enough.
+        let shared = c"vkCmdPushDescriptorSetWithTemplateKHR";
+        assert!(!command_enabled(shared, &[]));
+        assert!(command_enabled(shared, &["VK_KHR_push_descriptor"]));
+        assert!(command_enabled(shared, &["VK_KHR_descriptor_update_template"]));
+    }
+
+    #[test]
+    fn enabled_extension_names_are_collected() {
+        let names = [c"VK_KHR_swapchain".as_ptr(), c"VK_KHR_maintenance1".as_ptr()];
+        let info = vk::DeviceCreateInfo::default().enabled_extension_names(&names);
+        assert_eq!(unsafe { enabled_extensions(&info) }, ["VK_KHR_swapchain", "VK_KHR_maintenance1"]);
+        assert!(unsafe { enabled_extensions(&vk::DeviceCreateInfo::default()) }.is_empty());
+    }
+
+    #[test]
+    fn full_descriptor_pool_has_its_own_error() {
+        let pool = DescriptorPool { max_sets: 3, sets: vec![1, 2] };
+        assert_eq!(pool.check_room(1), Ok(()));
+        assert_eq!(pool.check_room(2), Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY));
+        assert_eq!(pool.check_room(u32::MAX), Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY));
+    }
+
+    #[test]
+    fn device_group_presents_locally() {
+        let mut capabilities = vk::DeviceGroupPresentCapabilitiesKHR::default();
+        capabilities.present_mask.fill(7);
+        let result = unsafe {
+            vkGetDeviceGroupPresentCapabilitiesKHR(vk::Device::null(), &mut capabilities)
+        };
+        assert_eq!(result, vk::Result::SUCCESS);
+        assert_eq!(capabilities.present_mask[0], 1);
+        assert!(capabilities.present_mask[1..].iter().all(|mask| *mask == 0));
+        assert_eq!(capabilities.modes.as_raw(), vk::DeviceGroupPresentModeFlagsKHR::LOCAL.as_raw());
+    }
+
+    #[test]
+    fn present_rectangle_enumeration() {
+        let mut count = 0;
+        let mut rect = vk::Rect2D::default();
+        unsafe {
+            assert_eq!(write_present_rectangle(&mut count, ptr::null_mut()), vk::Result::SUCCESS);
+            assert_eq!(count, 1);
+            count = 0;
+            assert_eq!(write_present_rectangle(&mut count, &mut rect), vk::Result::INCOMPLETE);
+            count = 5;
+            assert_eq!(write_present_rectangle(&mut count, &mut rect), vk::Result::SUCCESS);
+        }
+        assert_eq!((count, rect.extent.width), (1, u32::MAX));
+    }
+
+    #[test]
     fn creates_instance_and_reports_extensions() {
         let create = vk::InstanceCreateInfo::default();
         let mut instance = vk::Instance::null();
@@ -13205,8 +13353,8 @@ mod tests {
             .iter()
             .map(|p| p.extension_name_as_c_str().unwrap())
             .collect();
-        assert!(names.contains(&EXT_GET_PHYSICAL_DEVICE_PROPERTIES2));
-        assert!(names.contains(&EXT_KHR_SURFACE));
+        assert!(names.contains(&c"VK_KHR_get_physical_device_properties2"));
+        assert!(names.contains(&c"VK_KHR_surface"));
         assert!(names.contains(&EXT_KHR_WAYLAND_SURFACE));
 
         unsafe {
@@ -13226,9 +13374,8 @@ mod tests {
             )
         };
         assert_eq!(result, vk::Result::SUCCESS);
-        assert_eq!(count, 6);
-        let mut props = [vk::ExtensionProperties::default(); 6];
-        let mut count = 6u32;
+        assert_eq!(count as usize, DEVICE_EXTENSIONS.len());
+        let mut props = vec![vk::ExtensionProperties::default(); count as usize];
         let result = unsafe {
             vkEnumerateDeviceExtensionProperties(
                 vk::PhysicalDevice::null(),
@@ -13238,30 +13385,10 @@ mod tests {
             )
         };
         assert_eq!(result, vk::Result::SUCCESS);
-        assert_eq!(
-            props[0].extension_name_as_c_str().unwrap(),
-            EXT_KHR_SWAPCHAIN
-        );
-        assert_eq!(
-            props[1].extension_name_as_c_str().unwrap(),
-            EXT_KHR_PUSH_DESCRIPTOR
-        );
-        assert_eq!(
-            props[2].extension_name_as_c_str().unwrap(),
-            EXT_KHR_DRAW_INDIRECT_COUNT
-        );
-        assert_eq!(
-            props[3].extension_name_as_c_str().unwrap(),
-            EXT_KHR_MAINTENANCE2
-        );
-        assert_eq!(
-            props[4].extension_name_as_c_str().unwrap(),
-            EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
-        );
-        assert_eq!(
-            props[5].extension_name_as_c_str().unwrap(),
-            EXT_EXT_HOST_QUERY_RESET
-        );
+        for (found, wanted) in props.iter().zip(DEVICE_EXTENSIONS) {
+            assert_eq!(found.extension_name_as_c_str().unwrap().to_str(), Ok(wanted.name));
+            assert_eq!(found.spec_version, wanted.spec_version);
+        }
         assert!(unsafe { lookup_proc(c"vkResetQueryPool") }.is_some());
         assert!(unsafe { lookup_proc(c"vkResetQueryPoolEXT") }.is_some());
 
@@ -13304,7 +13431,7 @@ mod tests {
 
     #[test]
     fn enabled_wayland_extension_validates_surface_info() {
-        let names = [EXT_KHR_SURFACE.as_ptr(), EXT_KHR_WAYLAND_SURFACE.as_ptr()];
+        let names = [c"VK_KHR_surface".as_ptr(), EXT_KHR_WAYLAND_SURFACE.as_ptr()];
         let create = vk::InstanceCreateInfo {
             enabled_extension_count: names.len() as u32,
             pp_enabled_extension_names: names.as_ptr(),
