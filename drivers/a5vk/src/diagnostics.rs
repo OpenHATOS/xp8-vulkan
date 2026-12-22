@@ -61,59 +61,10 @@ pub fn record_submit(submit_nanos: u64, wait_nanos: u64) {
     }
 }
 
-/// `A5VK_OP_PROFILE=1`: attribute wall time per frame to named spans (Vulkan
-/// entry points, executed command ops, MSM submit and fence wait by stage).
-/// A report is printed to stderr every `A5VK_OP_PROFILE_FRAMES` presents
-/// (default 30). Spans nest, so entry-point totals include the op spans.
+/// `A5VK_OP_PROFILE`: print the span report of [`crate::trace`] and the notes
+/// below.
 pub fn op_profile_enabled() -> bool {
     settings::get().op_profile
-}
-
-struct OpProfile {
-    window_start: Instant,
-    frames: u64,
-    spans: std::collections::BTreeMap<&'static str, (u64, u64)>,
-    counters: std::collections::BTreeMap<&'static str, u64>,
-}
-
-static OP_PROFILE: Mutex<Option<OpProfile>> = Mutex::new(None);
-
-fn with_op_profile(f: impl FnOnce(&mut OpProfile)) {
-    let Ok(mut guard) = OP_PROFILE.lock() else { return; };
-    let profile = guard.get_or_insert_with(|| OpProfile {
-        window_start: Instant::now(),
-        frames: 0,
-        spans: Default::default(),
-        counters: Default::default(),
-    });
-    f(profile);
-}
-
-/// Times a scope when op profiling is enabled; free otherwise.
-pub struct Span(Option<(&'static str, Instant)>);
-
-pub fn span(name: &'static str) -> Span {
-    Span(op_profile_enabled().then(|| (name, Instant::now())))
-}
-
-impl Drop for Span {
-    fn drop(&mut self) {
-        if let Some((name, start)) = self.0.take() {
-            let nanos = start.elapsed().as_nanos() as u64;
-            with_op_profile(|profile| {
-                let entry = profile.spans.entry(name).or_insert((0, 0));
-                entry.0 += 1;
-                entry.1 += nanos;
-            });
-        }
-    }
-}
-
-/// Add to a named per-window counter (for example bytes copied).
-pub fn op_count(name: &'static str, amount: u64) {
-    if op_profile_enabled() {
-        with_op_profile(|profile| *profile.counters.entry(name).or_insert(0) += amount);
-    }
 }
 
 fn note_is_new(seen: &mut std::collections::BTreeSet<String>, key: &str) -> bool {
@@ -131,45 +82,6 @@ pub fn op_note_once(key: String, line: impl FnOnce() -> String) {
     if note_is_new(&mut seen, &key) {
         eprintln!("a5vk: opprofile note {}", line());
     }
-}
-
-/// Mark the end of a frame (one successful present) and print the window
-/// report when it is full.
-pub fn op_profile_frame() {
-    if !op_profile_enabled() {
-        return;
-    }
-    let window = settings::get().op_profile_frames;
-    with_op_profile(|profile| {
-        profile.frames += 1;
-        if profile.frames < window {
-            return;
-        }
-        let frames = profile.frames as f64;
-        let wall_ms = profile.window_start.elapsed().as_secs_f64() * 1000.0;
-        let mut out = format!(
-            "a5vk: opprofile frames={} wall_ms_per_frame={:.2}\n",
-            profile.frames, wall_ms / frames,
-        );
-        for (name, (count, nanos)) in &profile.spans {
-            out.push_str(&format!(
-                "a5vk: opprofile span {name} n_per_frame={:.2} ms_per_frame={:.3} us_each={:.1}\n",
-                *count as f64 / frames,
-                *nanos as f64 / 1e6 / frames,
-                *nanos as f64 / 1e3 / (*count).max(1) as f64,
-            ));
-        }
-        for (name, amount) in &profile.counters {
-            out.push_str(&format!(
-                "a5vk: opprofile count {name} per_frame={:.1}\n", *amount as f64 / frames,
-            ));
-        }
-        eprint!("{out}");
-        profile.frames = 0;
-        profile.spans.clear();
-        profile.counters.clear();
-        profile.window_start = Instant::now();
-    });
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

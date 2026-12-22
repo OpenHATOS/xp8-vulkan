@@ -4,6 +4,7 @@
 //! this skeleton.  This file owns the loader ABI, instance/physical-device
 //! queries, device creation, GEM-backed `VkDeviceMemory`, and buffers.
 
+use crate::trace;
 use crate::entrypoints::{Extension, ALIASES, DEVICE_EXTENSIONS, INSTANCE_EXTENSIONS};
 use crate::settings;
 use std::collections::HashMap;
@@ -2615,7 +2616,7 @@ unsafe extern "system" fn vkAcquireNextImageKHR(
     fence: vk::Fence,
     p_image_index: *mut u32,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:AcquireNextImage");
+    let _entry_span = trace::span("vk:AcquireNextImage");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
@@ -2790,7 +2791,7 @@ unsafe extern "system" fn vkQueuePresentKHR(
     queue: vk::Queue,
     p_present_info: *const vk::PresentInfoKHR<'_>,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:QueuePresent");
+    let _entry_span = trace::span("vk:QueuePresent");
     let Some(queue) = queue_from_handle(queue) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -2825,7 +2826,7 @@ unsafe extern "system" fn vkQueuePresentKHR(
         };
         if result == vk::Result::SUCCESS {
             diagnostics::record_present(handle.as_raw(), present_start);
-            diagnostics::op_profile_frame();
+            trace::end_frame();
         }
         if !info.p_results.is_null() {
             *info.p_results.add(i) = result;
@@ -3201,7 +3202,7 @@ unsafe extern "system" fn vkGetDeviceQueue(
 }
 
 unsafe extern "system" fn vkDeviceWaitIdle(device: vk::Device) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:DeviceWaitIdle");
+    let _entry_span = trace::span("vk:DeviceWaitIdle");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -3224,7 +3225,7 @@ unsafe extern "system" fn vkCreateBuffer(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_buffer: *mut vk::Buffer,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:CreateBuffer");
+    let _entry_span = trace::span("vk:CreateBuffer");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -3348,7 +3349,7 @@ unsafe extern "system" fn vkAllocateMemory(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_memory: *mut vk::DeviceMemory,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:AllocateMemory");
+    let _entry_span = trace::span("vk:AllocateMemory");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -3414,7 +3415,7 @@ unsafe extern "system" fn vkMapMemory(
     _flags: vk::MemoryMapFlags,
     pp_data: *mut *mut std::ffi::c_void,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:MapMemory");
+    let _entry_span = trace::span("vk:MapMemory");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -3456,7 +3457,7 @@ unsafe extern "system" fn vkMapMemory(
 }
 
 unsafe extern "system" fn vkUnmapMemory(device: vk::Device, memory: vk::DeviceMemory) {
-    let _entry_span = diagnostics::span("vk:UnmapMemory");
+    let _entry_span = trace::span("vk:UnmapMemory");
     if let Some(device) = device_from_handle(device) {
         if let Some(mem) = device
             .state
@@ -3520,7 +3521,7 @@ unsafe extern "system" fn vkFlushMappedMemoryRanges(
     count: u32,
     ranges: *const vk::MappedMemoryRange<'_>,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:FlushMappedMemoryRanges");
+    let _entry_span = trace::span("vk:FlushMappedMemoryRanges");
     cache_mapped_ranges(device, count, ranges, MSM_PREP_WRITE | MSM_PREP_NOSYNC)
 }
 
@@ -4458,7 +4459,7 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
     p_render_pass_begin: *const vk::RenderPassBeginInfo<'_>,
     _contents: vk::SubpassContents,
 ) {
-    let _entry_span = diagnostics::span("rec:BeginRenderPass");
+    let _entry_span = trace::span("rec:BeginRenderPass");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -4515,8 +4516,8 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
             }
         }
     }
-    diagnostics::op_count("passes", 1);
-    diagnostics::op_count("pass_pixels", u64::from(info.render_area.extent.width) * u64::from(info.render_area.extent.height));
+    trace::count("passes", 1);
+    trace::count("pass_pixels", u64::from(info.render_area.extent.width) * u64::from(info.render_area.extent.height));
     if diagnostics::op_profile_enabled() {
         let format_of = |view_id: Option<&u64>| view_id.and_then(|id| state.image_views.get(id))
             .map_or("none".to_owned(), |view| view.format.as_raw().to_string());
@@ -5178,7 +5179,7 @@ unsafe extern "system" fn vkCreateGraphicsPipelines(
     p_allocator: *const vk::AllocationCallbacks<'_>,
     p_pipelines: *mut vk::Pipeline,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:CreateGraphicsPipelines");
+    let _entry_span = trace::span("vk:CreateGraphicsPipelines");
     let debug = settings::get().debug;
     if debug {
         eprintln!("a5vk: vkCreateGraphicsPipelines count={create_info_count}");
@@ -5612,7 +5613,7 @@ fn push_graphics_draw(
     instance_count: u32,
     first_instance: u32,
 ) {
-    let _record_span = diagnostics::span("record:Draw");
+    let _record_span = trace::span("rec:Draw");
     if cb.state != CommandBufferState::Recording || instance_count == 0 {
         return;
     }
@@ -5624,7 +5625,7 @@ fn push_graphics_draw(
     if !non_empty {
         return;
     }
-    diagnostics::op_count(match &draw_kind {
+    trace::count(match &draw_kind {
         DrawKind::NonIndexed { .. } => "draws:direct",
         DrawKind::Indexed { .. } => "draws:indexed",
         DrawKind::Indirect { .. } => "draws:indirect",
@@ -5883,7 +5884,7 @@ unsafe extern "system" fn vkCmdBindVertexBuffers(
     p_buffers: *const vk::Buffer,
     p_offsets: *const vk::DeviceSize,
 ) {
-    let _entry_span = diagnostics::span("rec:BindVertexBuffers");
+    let _entry_span = trace::span("rec:BindVertexBuffers");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -5903,7 +5904,7 @@ unsafe extern "system" fn vkCmdBindIndexBuffer(
     offset: vk::DeviceSize,
     index_type: vk::IndexType,
 ) {
-    let _entry_span = diagnostics::span("rec:BindIndexBuffer");
+    let _entry_span = trace::span("rec:BindIndexBuffer");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -6952,7 +6953,7 @@ unsafe extern "system" fn vkUpdateDescriptorSets(
     descriptor_copy_count: u32,
     p_descriptor_copies: *const vk::CopyDescriptorSet<'_>,
 ) {
-    let _entry_span = diagnostics::span("vk:UpdateDescriptorSets");
+    let _entry_span = trace::span("vk:UpdateDescriptorSets");
     let Some(device) = device_from_handle(device) else {
         return;
     };
@@ -7140,7 +7141,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
     command_buffer: vk::CommandBuffer,
     p_begin_info: *const vk::CommandBufferBeginInfo<'_>,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:BeginCommandBuffer");
+    let _entry_span = trace::span("vk:BeginCommandBuffer");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -7173,7 +7174,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
 }
 
 unsafe extern "system" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:EndCommandBuffer");
+    let _entry_span = trace::span("vk:EndCommandBuffer");
     if settings::get().debug {
         eprintln!("a5vk: vkEndCommandBuffer");
     }
@@ -7203,7 +7204,7 @@ unsafe extern "system" fn vkCmdBindPipeline(
     pipeline_bind_point: vk::PipelineBindPoint,
     pipeline: vk::Pipeline,
 ) {
-    let _entry_span = diagnostics::span("rec:BindPipeline");
+    let _entry_span = trace::span("rec:BindPipeline");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -7227,7 +7228,7 @@ unsafe extern "system" fn vkCmdBindDescriptorSets(
     dynamic_offset_count: u32,
     p_dynamic_offsets: *const u32,
 ) {
-    let _entry_span = diagnostics::span("rec:BindDescriptorSets");
+    let _entry_span = trace::span("rec:BindDescriptorSets");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -7446,7 +7447,7 @@ unsafe extern "system" fn vkCmdPipelineBarrier(
     image_memory_barrier_count: u32,
     p_image_memory_barriers: *const vk::ImageMemoryBarrier<'_>,
 ) {
-    let _entry_span = diagnostics::span("rec:PipelineBarrier");
+    let _entry_span = trace::span("rec:PipelineBarrier");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
@@ -7640,7 +7641,7 @@ fn submit_and_wait(
     };
     let profile = diagnostics::submit_profile_enabled();
     let submit_start = profile.then(std::time::Instant::now);
-    let submit_span = diagnostics::span(submit_name);
+    let submit_span = trace::span(submit_name);
     let fence = msm.submit(bos, cmds, 0).map_err(|err| {
         state.mark_device_lost(stage, &format!("submit failed: {err}"))
     })?;
@@ -7649,7 +7650,7 @@ fn submit_and_wait(
         .unwrap_or(0);
     drop(submit_span);
     let wait_start = profile.then(std::time::Instant::now);
-    let _wait_span = diagnostics::span(wait_name);
+    let _wait_span = trace::span(wait_name);
     if let Err(err) = msm.wait_fence(fence, 5000) {
         return Err(state.mark_device_lost(stage, &format!("fence {fence} wait failed: {err}")));
     }
@@ -8214,7 +8215,7 @@ fn execute_copy_buffer(
     regions: &[CopyRegion],
 ) -> Result<(), vk::Result> {
     {
-        let _span = diagnostics::span("copy_buffer:hazard_flush");
+        let _span = trace::span("flush:copy_buffer_hazard");
         flush_hazards_for_cpu(state, true)?;
     }
     let src = state.buffers.get(&src_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -8246,8 +8247,8 @@ fn execute_copy_buffer(
         {
             return Err(vk::Result::ERROR_UNKNOWN);
         }
-        diagnostics::op_count("copy_buffer_bytes", region.size);
-        diagnostics::op_count("copy_buffer_regions", 1);
+        trace::count("copy_buffer_bytes", region.size);
+        trace::count("copy_buffer_regions", 1);
         let bytes = read_gem_range(&src_mem.gem, src_range, region.size)
             .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
         write_gem_range(&dst_mem.gem, dst_range, &bytes)
@@ -10771,7 +10772,7 @@ fn execute_clear_attachment_rects(
     value: [u32; 4],
     rects: &[vk::ClearRect],
 ) -> Result<(), vk::Result> {
-    let gpu_clear_span = diagnostics::span("clear:gpu_attempt");
+    let gpu_clear_span = trace::span("clear:gpu_attempt");
     if try_gpu_clear_attachment_rects(state, view_id, aspect, value, rects).map_err(|e| {
         if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects gpu clear failed: {}", e.as_raw());
@@ -10781,7 +10782,7 @@ fn execute_clear_attachment_rects(
         return Ok(());
     }
     drop(gpu_clear_span);
-    let _cpu_clear_span = diagnostics::span("clear:cpu");
+    let _cpu_clear_span = trace::span("clear:cpu");
     flush_hazards_for_cpu(state, true).map_err(|e| {
         if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects flush failed: {}", e.as_raw());
@@ -11110,7 +11111,7 @@ unsafe extern "system" fn vkQueueSubmit(
     p_submits: *const vk::SubmitInfo<'_>,
     fence: vk::Fence,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:QueueSubmit");
+    let _entry_span = trace::span("vk:QueueSubmit");
     if settings::get().debug {
         eprintln!("a5vk: vkQueueSubmit");
     }
@@ -11241,10 +11242,10 @@ fn execute_submissions(
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
                     }
-                    let _flush_span = diagnostics::span("flush_batch_before_op");
+                    let _flush_span = trace::span("flush:batch_before_op");
                     if let Err(result) = flush_draw_batch(&mut state) { return result; }
                 }
-                let _op_span = diagnostics::span(op_span_name(&op));
+                let _op_span = trace::span(op_span_name(&op));
                 match op {
                     CommandOp::SetEvent(id) => {
                         if let Err(result) = flush_pending_gpu_hazards(&mut state, "event") { return result; }
@@ -11437,11 +11438,11 @@ fn execute_submissions(
             }
         }
         {
-            let _span = diagnostics::span("flush_batch_end");
+            let _span = trace::span("flush:batch_end");
             if let Err(result) = flush_draw_batch(&mut state) { return result; }
         }
         {
-            let _span = diagnostics::span("flush_hazards_end");
+            let _span = trace::span("flush:hazards_end");
             if let Err(result) = flush_pending_gpu_hazards(&mut state, "barrier") { return result; }
         }
         drop(state);
@@ -11454,7 +11455,7 @@ fn execute_submissions(
 }
 
 unsafe extern "system" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:QueueWaitIdle");
+    let _entry_span = trace::span("vk:QueueWaitIdle");
     let Some(queue) = queue_from_handle(queue) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -11531,7 +11532,7 @@ unsafe extern "system" fn vkWaitForFences(
     wait_all: vk::Bool32,
     timeout: u64,
 ) -> vk::Result {
-    let _entry_span = diagnostics::span("vk:WaitForFences");
+    let _entry_span = trace::span("vk:WaitForFences");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };

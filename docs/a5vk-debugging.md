@@ -23,6 +23,7 @@ compares this list with the code.
 | `A5VK_BATCH_STATS` | not set | Set: print batch statistics |
 | `A5VK_OP_PROFILE` | not set | Set: print the time per named span |
 | `A5VK_OP_PROFILE_FRAMES` | 30 | Presents between two span reports |
+| `A5VK_TRACE` | not set | File, or `unix:` and the path of a datagram socket, for one record per frame |
 | `A5VK_DUMP_DIR` | not set | Directory for a copy of each submitted command stream |
 | `A5VK_DEVCOREDUMP_ROOT` | `/sys/class/devcoredump` | Where a device-lost report looks for core dumps |
 | `XP8_ICED_FRAME_LOG` | not set | File for present times (CSV) |
@@ -48,6 +49,58 @@ compares this list with the code.
 | `A5VK_LRZ_RESET` | on | `0`: do not reset the LRZ state for each draw |
 | `A5VK_CCU_CNTL` | `56080` | Hexadecimal `RB_CCU_CNTL` for draws |
 | `A5VK_BLIT2D_CCU_CNTL` | `10000000` | Hexadecimal `RB_CCU_CNTL` for 2D blits |
+
+## Span times
+
+The driver times its entry points, the commands that it runs, and each submit
+and wait. Two switches turn this on. They can be used together:
+
+- `A5VK_OP_PROFILE=1` prints a report to stderr every `A5VK_OP_PROFILE_FRAMES`
+  presents.
+- `A5VK_TRACE=PATH` appends one record to a file for each present. The driver
+  stops at 64 MiB. `A5VK_TRACE=unix:PATH` sends each record to a datagram
+  socket that a reader made before the application started. If the reader is
+  too slow, records are lost. The application does not wait.
+
+Span names have the form `group:name`:
+
+| Group | Time in |
+|---|---|
+| `vk` | A Vulkan entry point |
+| `rec` | Recording a command |
+| `op` | Running a recorded command at submit |
+| `msm_submit`, `msm_wait` | The submit call, and the wait for the GPU |
+| `flush` | Submitting batched draws or caches before other work |
+| `clear` | Clearing attachments |
+
+Names before 2026-12-22 in the evidence files: `record:Draw` is now `rec:Draw`,
+`copy_buffer:hazard_flush` is `flush:copy_buffer_hazard`, and
+`flush_batch_before_op`, `flush_batch_end` and `flush_hazards_end` start with
+`flush:`.
+
+Each span has a total time and a self time. The self time does not include
+nested spans, so self times can be added; total times cannot. `p95_us` in the
+report is the upper limit of a histogram bucket, so it can be up to twice the
+real value.
+
+A record is one line of JSON:
+
+```json
+{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":4}}
+```
+
+- `v` is the version of the format. `frame` counts the presents of the process.
+- `end_unix_us` is the end of the frame in microseconds since 1970. `dur_us` is
+  the time since the previous present. For frame 1 it is the time since the
+  first span.
+- A span has its count, total, self time and maximum in nanoseconds, and a
+  histogram. Histogram bucket 0 is below 1 us. Bucket `i` is from 2^(i-1) us to
+  below 2^i us. Bucket 23 has no upper limit. Empty buckets are absent.
+- A span that is open at the end of a frame is in the next record. This is
+  always so for `vk:QueuePresent`.
+
+These are CPU times. `msm_wait` is the time that the CPU waits, not the time
+that the GPU works.
 
 ## Device-lost reporting
 

@@ -182,6 +182,8 @@ Mesa keeps switches that force the slow, safe behaviour for bisecting: flush at 
 
 ### Gaps in the driver's profiler
 
+This list describes the driver on 2026-12-21. Issue #10 added per-thread buffers, self time, maximum, histogram, one name form and a record per frame (see [Span times](a5vk-debugging.md#span-times)). GPU times and the sidecar are still missing.
+
 - No maximum, histogram, start time, parent or thread per span. Parents and children double-count.
 - One global lock and a string-keyed map per span: more than 2000 lock operations per frame when on.
 - GPU time is only the wall time of the fence wait. Nothing splits it by render pass.

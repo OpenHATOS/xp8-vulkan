@@ -121,7 +121,7 @@ jobs:
         run: cargo test --locked --manifest-path graphics/a5vk/compiler-worker/Cargo.toml
 
       - name: Host tests
-        run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib
+        run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib --test trace_output
 
       - name: Fetch crates and audit
         run: |
