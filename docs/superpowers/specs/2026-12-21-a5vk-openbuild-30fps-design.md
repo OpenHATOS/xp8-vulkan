@@ -347,7 +347,7 @@ solved; the other steps do not wait on it.
 
 - `A5VK_OP_PROFILE=1` prints the span report used above every 30 presents
   (`drivers/a5vk/src/diagnostics.rs`).
-- `icd.rs` reads `A5VK_*` switches with `env::var` in 84 places.
+- `settings.rs` reads every `A5VK_*` switch once (item 3).
 - `msm.rs` defines no fault-counter parameter (`MSM_PARAM_FAULTS`).
 - `graphics/a5vk/cts-suite.py` runs the conformance list and compares it with
   the expectation files.

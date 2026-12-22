@@ -5,7 +5,7 @@
 //! decoding, or process-management code and no `Cargo.lock` dependency churn.
 
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 #[allow(dead_code)]
@@ -22,30 +22,6 @@ use super::{
 use client::{compile_in_worker, WorkerError};
 use protocol::{BindingMap, CompileRequest, CompiledShaderBlob};
 pub use protocol::StorageImageState;
-
-const DEFAULT_TIMEOUT_MS: u64 = 10_000;
-const MIN_TIMEOUT_MS: u64 = 100;
-const MAX_TIMEOUT_MS: u64 = 300_000;
-
-pub(super) fn worker_binary_path() -> Option<PathBuf> {
-    let val = std::env::var_os("A5VK_COMPILER_WORKER")?;
-    if val.is_empty() {
-        return None;
-    }
-    Some(PathBuf::from(val))
-}
-
-pub(super) fn worker_timeout() -> Duration {
-    parse_timeout_ms(std::env::var("A5VK_COMPILER_TIMEOUT_MS").ok().as_deref())
-}
-
-fn parse_timeout_ms(raw: Option<&str>) -> Duration {
-    let ms = raw
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .map(|v| v.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS))
-        .unwrap_or(DEFAULT_TIMEOUT_MS);
-    Duration::from_millis(ms)
-}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compile_via_worker(
@@ -201,24 +177,6 @@ fn blob_into_compiled_shader(blob: CompiledShaderBlob) -> CompiledShader {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn timeout_parsing_defaults_and_clamps() {
-        assert_eq!(parse_timeout_ms(None), Duration::from_millis(DEFAULT_TIMEOUT_MS));
-        assert_eq!(
-            parse_timeout_ms(Some("bogus")),
-            Duration::from_millis(DEFAULT_TIMEOUT_MS)
-        );
-        assert_eq!(
-            parse_timeout_ms(Some("5")),
-            Duration::from_millis(MIN_TIMEOUT_MS)
-        );
-        assert_eq!(parse_timeout_ms(Some("2500")), Duration::from_millis(2500));
-        assert_eq!(
-            parse_timeout_ms(Some("9999999")),
-            Duration::from_millis(MAX_TIMEOUT_MS)
-        );
-    }
 
     #[test]
     fn request_validation_rejects_malformed_spec_constants() {

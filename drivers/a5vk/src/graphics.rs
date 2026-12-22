@@ -9,6 +9,7 @@
 //! `fd5_program.c`, `fd5_emit.c`, `fd5_draw.c`, `fd5_rasterizer.c`, and
 //! `fd5_blend.c`.
 
+use crate::settings;
 use crate::a5xx::*;
 use crate::compiler::{CompiledShader, ShaderInput};
 use crate::compute::UboUpload;
@@ -1433,8 +1434,7 @@ pub fn emit_graphics_with_query_and_border(
     }
     let mut b = Pm4Builder::new();
     let linkage = build_linkage(job.vs, job.fs)?;
-    let reset_lrz = std::env::var_os("A5VK_LRZ_RESET").as_deref()
-        != Some(std::ffi::OsStr::new("0"));
+    let reset_lrz = settings::get().lrz_reset;
 
     // System-memory (BYPASS) render mode and A5xx mode controls.
     b.emit_pkt7(CP_SET_RENDER_MODE, &[1, 0, 0, 0, 0])?;
@@ -1468,10 +1468,7 @@ pub fn emit_graphics_with_query_and_border(
     // fail intermittently (40% at 700 MHz). Bit 28 (Mesa's BYPASS value) breaks
     // A508 colour exactly, so use the vendor value without its high bits.
     // A5VK_CCU_CNTL=<hex> overrides it for bisecting.
-    let ccu_cntl = std::env::var("A5VK_CCU_CNTL")
-        .ok()
-        .and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok())
-        .unwrap_or(0x0005_6080);
+    let ccu_cntl = settings::get().ccu_cntl;
     emit_reg(&mut b, REG_A5XX_RB_CCU_CNTL, ccu_cntl)?;
     emit_reg(
         &mut b,
