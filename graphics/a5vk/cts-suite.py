@@ -224,7 +224,7 @@ def run(args):
     if not cases:
         raise RuntimeError("this fraction has no cases")
     inputs = read_inputs(args)
-    old = require(args.ssh_target, "ls -d /tmp/a5vk-cts-* 2>/dev/null || true").decode().split()
+    old = require(args.ssh_target, f"ls -d /tmp/a5vk-cts-{'?' * 12} 2>/dev/null || true").decode().split()
     if old:
         raise RuntimeError(f"an earlier run is on the phone: {' '.join(old)}. If it has out/guard-status "
                            "it has ended: copy what you need and remove the directory")
