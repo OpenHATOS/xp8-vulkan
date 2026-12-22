@@ -51,6 +51,13 @@ shared IBO table remains unqualified and residual IBO accesses are rejected
 before submission. Graphics storage writes, atomics and buffer-size queries
 remain unsupported.
 
+## Compiler tests on the packaged files
+
+`test-compiler-qemu.sh SYSROOT RUNTIME_DIR` runs the driver's shader compiler
+tests with the packaged AArch64 shim under QEMU, first in the test process and
+then through the packaged worker. CI does this for each build. It does not
+need a GPU.
+
 ## Isolated bench selection
 
 The standalone `xp8-vktri`, `xp8-vktest`, `xp8-vktransfer`, and `xp8-vkwsi`
