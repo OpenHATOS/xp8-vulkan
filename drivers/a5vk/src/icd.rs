@@ -36,6 +36,7 @@ use crate::memory::{IovaAllocator, IovaLease, MappedRange};
 use crate::sync::SyncState;
 use crate::queue::QueueExecutor;
 use crate::pipeline_cache::PipelineCaches;
+use crate::descriptor_set::{BufferBinding, DescriptorLayout, DescriptorSet, ImageBinding, LayoutBinding};
 use crate::descriptor_template::{DecodedDescriptorPayload, DecodedDescriptorWrite, DescriptorUpdateTemplate, DescriptorUpdateTemplates};
 use crate::msm::{
     DrmMsmGemSubmitBo, DrmMsmGemSubmitCmd, Gem, MappedGem, MsmDevice, DRM_CLOEXEC, DRM_RDWR,
@@ -147,30 +148,6 @@ struct Control {
     seqno: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct DescriptorLayout {
-    bindings: Vec<LayoutBinding>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct LayoutBinding {
-    binding: u32,
-    ty: vk::DescriptorType,
-    count: u32,
-    stages: vk::ShaderStageFlags,
-}
-
-impl std::fmt::Debug for LayoutBinding {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LayoutBinding")
-            .field("binding", &self.binding)
-            .field("ty", &self.ty.as_raw())
-            .field("count", &self.count)
-            .field("stages", &self.stages.as_raw())
-            .finish()
-    }
-}
-
 #[derive(Clone)]
 struct PipelineLayout {
     set_layouts: Vec<Arc<DescriptorLayout>>,
@@ -234,20 +211,6 @@ impl DescriptorPool {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ImageBinding {
-    image_view: u64,
-    sampler: u64,
-}
-
-#[derive(Debug)]
-struct DescriptorSet {
-    layout: Arc<DescriptorLayout>,
-    buffers: HashMap<(u32, u32), BufferBinding>,
-    images: HashMap<(u32, u32), ImageBinding>,
-    texel_views: HashMap<(u32, u32), u64>,
-}
-
 #[derive(Clone, Debug)]
 struct BoundDescriptorSet {
     set: u64,
@@ -260,13 +223,6 @@ struct CopyRegion {
     src_offset: u64,
     dst_offset: u64,
     size: u64,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct BufferBinding {
-    buffer: u64,
-    offset: u64,
-    range: u64,
 }
 
 struct BufferView {
@@ -6795,20 +6751,18 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
             return vk::Result::ERROR_UNKNOWN;
         }
     }
-    let mut ids = Vec::with_capacity(info.descriptor_set_count as usize);
-    for _ in 0..info.descriptor_set_count as usize {
+    let mut sets = Vec::with_capacity(info.descriptor_set_count as usize);
+    for i in 0..info.descriptor_set_count as usize {
+        let layout = (*info.p_set_layouts.add(i)).as_raw();
+        match DescriptorSet::new(state.descriptor_layouts[&layout].clone()) {
+            Ok(set) => sets.push(set),
+            Err(error) => return error,
+        }
+    }
+    let mut ids = Vec::with_capacity(sets.len());
+    for set in sets {
         let id = state.next_handle();
-        let layout_id = (*info.p_set_layouts.add(ids.len())).as_raw();
-        let layout = state.descriptor_layouts[&layout_id].clone();
-        state.descriptor_sets.insert(
-            id,
-            DescriptorSet {
-                layout,
-                buffers: HashMap::new(),
-                images: HashMap::new(),
-                texel_views: HashMap::new(),
-            },
-        );
+        state.descriptor_sets.insert(id, set);
         ids.push(id);
     }
     if let Some(pool) = state.descriptor_pools.get_mut(&pool_id) {
@@ -6845,116 +6799,21 @@ fn apply_descriptor_writes(
     write_count: u32,
     p_writes: *const vk::WriteDescriptorSet<'_>,
 ) {
-    if write_count == 0 || p_writes.is_null() {
+    if p_writes.is_null() {
         return;
     }
     for i in 0..write_count as usize {
-        let write = unsafe { &*p_writes.add(i) };
-        if write.descriptor_count == 0 {
-            continue;
-        }
-        let keys = descriptor_keys(
-            &set.layout, write.dst_binding, write.dst_array_element, write.descriptor_count,
-        );
-        for (element, key) in keys.into_iter().enumerate() {
-            match write.descriptor_type {
-                vk::DescriptorType::UNIFORM_BUFFER
-                | vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC
-                | vk::DescriptorType::STORAGE_BUFFER
-                | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC => {
-                    if write.p_buffer_info.is_null() {
-                        continue;
-                    }
-                    let info = unsafe { &*write.p_buffer_info.add(element) };
-                    set.buffers.insert(
-                        key,
-                        BufferBinding {
-                            buffer: info.buffer.as_raw(),
-                            offset: info.offset,
-                            range: info.range,
-                        },
-                    );
-                }
-                vk::DescriptorType::UNIFORM_TEXEL_BUFFER | vk::DescriptorType::STORAGE_TEXEL_BUFFER => {
-                    if !write.p_texel_buffer_view.is_null() {
-                        let view = unsafe { *write.p_texel_buffer_view.add(element) };
-                        set.texel_views.insert(key, view.as_raw());
-                    }
-                }
-                vk::DescriptorType::SAMPLED_IMAGE
-                | vk::DescriptorType::STORAGE_IMAGE
-                | vk::DescriptorType::SAMPLER
-                | vk::DescriptorType::COMBINED_IMAGE_SAMPLER => {
-                    if write.p_image_info.is_null() {
-                        continue;
-                    }
-                    let info = unsafe { &*write.p_image_info.add(element) };
-                    set.images.insert(
-                        key,
-                        ImageBinding {
-                            image_view: info.image_view.as_raw(),
-                            sampler: info.sampler.as_raw(),
-                        },
-                    );
-                }
-                _ => {}
-            }
-        }
+        // SAFETY: Vulkan requires `write_count` valid writes, each with
+        // `descriptor_count` elements in the array for its type.
+        unsafe { set.write(&*p_writes.add(i)) };
     }
-}
-
-/// Vulkan descriptor writes/copies can span consecutive compatible bindings.
-fn descriptor_keys(
-    layout: &DescriptorLayout,
-    binding: u32,
-    element: u32,
-    count: u32,
-) -> Vec<(u32, u32)> {
-    let mut bindings = layout.bindings.iter().skip_while(|b| b.binding < binding).peekable();
-    let Some(first) = bindings.peek().filter(|b| b.binding == binding) else {
-        return Vec::new();
-    };
-    let ty = first.ty;
-    let mut keys = Vec::new();
-    for b in bindings.take_while(|b| b.ty == ty) {
-        let start = if b.binding == binding { element } else { 0 };
-        for i in start..b.count {
-            if keys.len() == count as usize {
-                return keys;
-            }
-            keys.push((b.binding, i));
-        }
-    }
-    keys
 }
 
 fn copy_descriptor_set(state: &mut DeviceState, copy: &vk::CopyDescriptorSet<'_>) {
     let Some(src) = state.descriptor_sets.get(&copy.src_set.as_raw()) else { return; };
-    let Some(dst) = state.descriptor_sets.get(&copy.dst_set.as_raw()) else { return; };
-    let src_keys = descriptor_keys(
-        &src.layout, copy.src_binding,
-        copy.src_array_element, copy.descriptor_count,
-    );
-    let dst_keys = descriptor_keys(
-        &dst.layout, copy.dst_binding,
-        copy.dst_array_element, copy.descriptor_count,
-    );
-    // Snapshot the source first, including undefined entries, because both
-    // handles may identify the same set.
-    let values: Vec<_> = src_keys.iter().map(|key| (
-        src.buffers.get(key).copied(),
-        src.images.get(key).copied(),
-        src.texel_views.get(key).copied(),
-    )).collect();
+    let values = src.snapshot(copy);
     let Some(dst) = state.descriptor_sets.get_mut(&copy.dst_set.as_raw()) else { return; };
-    for (key, (buffer, image, texel)) in dst_keys.into_iter().zip(values) {
-        dst.buffers.remove(&key);
-        dst.images.remove(&key);
-        dst.texel_views.remove(&key);
-        if let Some(buffer) = buffer { dst.buffers.insert(key, buffer); }
-        if let Some(image) = image { dst.images.insert(key, image); }
-        if let Some(texel) = texel { dst.texel_views.insert(key, texel); }
-    }
+    dst.paste(copy, &values);
 }
 
 unsafe extern "system" fn vkUpdateDescriptorSets(
@@ -7337,22 +7196,20 @@ fn record_push_descriptor_set(
     descriptor_write_count: u32,
     p_descriptor_writes: *const vk::WriteDescriptorSet<'_>,
 ) {
-    let mut set_data = target_map
+    let existing = target_map
         .get(&set)
         .and_then(|bound| bound.inline.as_deref())
         .filter(|existing| existing.layout == layout)
-        .map(|existing| DescriptorSet {
-            layout: layout.clone(),
-            buffers: existing.buffers.clone(),
-            images: existing.images.clone(),
-            texel_views: existing.texel_views.clone(),
-        })
-        .unwrap_or_else(|| DescriptorSet {
-            layout,
-            buffers: HashMap::new(),
-            images: HashMap::new(),
-            texel_views: HashMap::new(),
-        });
+        .cloned();
+    let mut set_data = match existing.map_or_else(|| DescriptorSet::new(layout), Ok) {
+        Ok(set_data) => set_data,
+        // The command has no result. Without the set, a draw that needs it
+        // fails and does not use old descriptors.
+        Err(_) => {
+            target_map.remove(&set);
+            return;
+        }
+    };
     apply_descriptor_writes(&mut set_data, descriptor_write_count, p_descriptor_writes);
     target_map.insert(
         set,
@@ -7601,8 +7458,7 @@ fn resolve_buffer_descriptor(
         .or_else(|| state.descriptor_sets.get(&bound_set.set))
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
     let binding = set
-        .buffers
-        .get(&(map.binding, array_element))
+        .buffer(map.binding, array_element)
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
     let buffer = state
         .buffers
@@ -7879,10 +7735,10 @@ fn resolve_texel_view(
     let set = bound_set.inline.as_deref()
         .or_else(|| state.descriptor_sets.get(&bound_set.set))
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let Some(view_id) = set.texel_views.get(&(map.binding, element)) else {
+    let Some(view_id) = set.texel_view(map.binding, element) else {
         return Ok(None);
     };
-    let view = state.buffer_views.get(view_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
+    let view = state.buffer_views.get(&view_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
     let format = view.format;
     let view = &view.binding;
     let buffer = state.buffers.get(&view.buffer).ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -8747,7 +8603,7 @@ fn resolve_image_binding(
     let set = bound_set.inline.as_deref()
         .or_else(|| state.descriptor_sets.get(&bound_set.set))
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    set.images.get(&(map.binding, array_element)).copied().ok_or(vk::Result::ERROR_UNKNOWN)
+    set.image(map.binding, array_element).ok_or(vk::Result::ERROR_UNKNOWN)
 }
 
 fn resolve_stage_textures(
@@ -12912,12 +12768,10 @@ mod tests {
             .dst_binding(0).dst_array_element(1)
             .descriptor_type(vk::DescriptorType::UNIFORM_TEXEL_BUFFER)
             .texel_buffer_view(&views);
-        let mut set = DescriptorSet {
-            layout, buffers: HashMap::new(), images: HashMap::new(), texel_views: HashMap::new(),
-        };
+        let mut set = DescriptorSet::new(layout).unwrap();
         apply_descriptor_writes(&mut set, 1, &write);
-        assert_eq!(set.texel_views.get(&(0, 1)), Some(&17));
-        assert_eq!(set.texel_views.get(&(2, 0)), Some(&29));
+        assert_eq!(set.texel_view(0, 1), Some(17));
+        assert_eq!(set.texel_view(2, 0), Some(29));
     }
 
     #[test]
@@ -12974,8 +12828,8 @@ mod tests {
         record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout.clone(), 1, &w0);
         record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout, 1, &w1);
         let inline = cb.bound_graphics_sets.get(&0).unwrap().inline.as_ref().unwrap();
-        assert_eq!(inline.buffers.get(&(0, 0)).unwrap().buffer, 10);
-        assert_eq!(inline.buffers.get(&(1, 0)).unwrap().buffer, 20);
+        assert_eq!(inline.buffer(0, 0).unwrap().buffer, 10);
+        assert_eq!(inline.buffer(1, 0).unwrap().buffer, 20);
     }
 
     #[test]
@@ -13707,16 +13561,13 @@ mod tests {
         write.descriptor_count = 1;
         write.descriptor_type = vk::DescriptorType::UNIFORM_BUFFER;
         write.p_buffer_info = &buffer_info;
-        let mut set = DescriptorSet {
-            layout: Arc::new(DescriptorLayout { bindings: vec![
+        let mut set = DescriptorSet::new(
+            Arc::new(DescriptorLayout { bindings: vec![
                 LayoutBinding { binding: 2, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
             ] }),
-            buffers: HashMap::new(),
-            images: HashMap::new(),
-            texel_views: HashMap::new(),
-        };
+        ).unwrap();
         apply_descriptor_writes(&mut set, 1, &write);
-        let binding = set.buffers.get(&(2, 0)).unwrap();
+        let binding = set.buffer(2, 0).unwrap();
         assert_eq!(binding.buffer, 7);
         assert_eq!(binding.offset, 16);
         assert_eq!(binding.range, 64);
