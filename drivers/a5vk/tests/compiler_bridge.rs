@@ -802,8 +802,8 @@ fn compiles_multichannel_typed_storage_images() {
 
 #[test]
 fn native_shim_decodes_bc_format_texels() {
-    if std::env::var_os("A5VK_COMPILER_LIB").is_none()
-        || std::env::var_os("A5VK_COMPILER_WORKER").is_some() {
+    // The decoder loads the shim in this process, also with a worker.
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;
     }
     // BC1 stores endpoint 0 as red RGB565 and index 0 for every pixel.

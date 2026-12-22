@@ -3,6 +3,12 @@
 This is the operator workflow for the private `a5vk-rs` Vulkan ICD. It is host-side
 reference material for Milestone 4/5; the ICD never depends on the OTel client.
 
+## Reported capabilities
+
+`docs/evidence/a5vk-capabilities.txt` lists the extensions, features, limits and formats that the driver reports with the default switches. A host test fails if the driver reports something else. It writes the new list to `drivers/a5vk/target/a5vk-capabilities.txt`. If the change is correct, copy that file to `docs/evidence/`.
+
+`KNOWN_GAPS` in `drivers/a5vk/src/capability_audit.rs` lists the Vulkan requirements that the driver does not meet. Remove an entry when its gap is closed.
+
 ## Environment switches
 
 The driver reads every switch once per process, at the first use
@@ -29,7 +35,7 @@ compares this list with the code.
 | `A5VK_CUBE_ARRAY` | on | `0`: do not advertise cube arrays |
 | `A5VK_SAMPLED_MSAA` | on | `0`: do not advertise sampled multisample images |
 | `A5VK_OCCLUSION_PRECISE` | off | `1`: advertise precise occlusion queries |
-| `A5VK_STAGE_DESCRIPTOR_MAPS` | off | `1`: number descriptors for each shader stage |
+| `A5VK_STAGE_DESCRIPTOR_MAPS` | on | `0`: all shader stages share the descriptor slots, and the per-set limits are lower |
 | `A5VK_CACHE_SHADER_CODE` | on | `0`: upload shader code for each use |
 | `A5VK_CACHE_DRAW_BOS` | on for draws, off for barriers | `0`: off for both; `1`: on for both |
 | `A5VK_CACHE_DRAW_MAPPINGS` | on | `0`: map draw buffers for each use |

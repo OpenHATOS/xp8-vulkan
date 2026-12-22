@@ -15,8 +15,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # A new push to a pull request replaces its older build. Each push to main
+  # and each tag gets a complete build.
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RUST_TOOLCHAIN: 1.100.0
@@ -35,6 +37,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A tag build needs the history of main for the check below.
+          # (0 is false in an expression, so it must be the last value.)
+          fetch-depth: ${{ github.ref_type != 'tag' && 1 || 0 }}
+
+      - name: Check that the tag is on main
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "the tagged commit is not on main" >&2
+            exit 1
+          }
 
       - name: Work out the version
         id: version
@@ -59,7 +72,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm ninja-build bison flex pkg-config python3-venv shellcheck
+            clang lld llvm ninja-build bison flex pkg-config python3-venv shellcheck \
+            qemu-user
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir \
             meson==1.12.1 mako==1.4.3 pyyaml==6.0.5 packaging==26.4
@@ -91,7 +105,7 @@ jobs:
           # The older scripts have known warnings; check the release path.
           shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh \
             graphics/a5vk/install-phone.sh graphics/a5vk/test-install-phone.sh \
-            graphics/a5vk/cts/*.sh
+            graphics/a5vk/test-compiler-qemu.sh graphics/a5vk/cts/*.sh
           sh graphics/a5vk/test-runtime.sh
           python3 graphics/a5vk/test-cts-suite.py
 
@@ -101,6 +115,10 @@ jobs:
           docker run --rm --network none -v "$PWD:/src:ro" \
             docker.io/library/alpine:edge \
             sh /src/graphics/a5vk/test-install-phone.sh
+
+      - name: Compiler worker tests
+        # A driver test uses the worker that this step builds.
+        run: cargo test --locked --manifest-path graphics/a5vk/compiler-worker/Cargo.toml
 
       - name: Host tests
         run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib
@@ -126,6 +144,9 @@ jobs:
           A5VK_COMPILER_SHIM="$RUNNER_TEMP/mesa/shim/liba5vk_compiler.so" \
             graphics/a5vk/build.sh "$RUNNER_TEMP/sysroot"
 
+      - name: Run the packaged compiler under QEMU
+        run: graphics/a5vk/test-compiler-qemu.sh "$RUNNER_TEMP/sysroot" graphics/a5vk/runtime
+
       - name: Pack the archive
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -139,17 +160,47 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  apps:
+    # The test programs run on the phone, so check them for its target.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+            --target aarch64-unknown-linux-musl
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Check the test programs
+        run: |
+          for manifest in apps/*/Cargo.toml; do
+            echo "== $manifest"
+            CARGO_TARGET_DIR="$RUNNER_TEMP/apps" cargo check --locked \
+              --target aarch64-unknown-linux-musl --manifest-path "$manifest"
+          done
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, apps]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: write
+      # For the signed build provenance.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: a5vk-runtime-${{ needs.build.outputs.version }}
           path: dist
+      - name: Sign the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
