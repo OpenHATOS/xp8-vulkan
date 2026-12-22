@@ -6481,17 +6481,25 @@ unsafe extern "system" fn vkCreateDescriptorSetLayout(
         if b.descriptor_count == 0 {
             continue; // Reserved binding without descriptors.
         }
-        bindings.push(LayoutBinding {
+        // The array is only valid for the types that have a sampler.
+        let has_sampler = matches!(b.descriptor_type,
+            vk::DescriptorType::SAMPLER | vk::DescriptorType::COMBINED_IMAGE_SAMPLER);
+        let samplers = if has_sampler && !b.p_immutable_samplers.is_null() {
+            std::slice::from_raw_parts(b.p_immutable_samplers, b.descriptor_count as usize)
+                .iter().map(|sampler| sampler.as_raw()).collect()
+        } else {
+            Vec::new()
+        };
+        bindings.push((LayoutBinding {
             binding: b.binding,
             ty: b.descriptor_type,
             count: b.descriptor_count,
             stages: b.stage_flags,
-        });
+        }, samplers));
     }
     let mut state = device.state.lock().unwrap();
     let id = state.next_handle();
-    bindings.sort_unstable_by_key(|b| b.binding);
-    state.descriptor_layouts.insert(id, Arc::new(DescriptorLayout { bindings }));
+    state.descriptor_layouts.insert(id, Arc::new(DescriptorLayout::new(bindings)));
     *p_set_layout = vk::DescriptorSetLayout::from_raw(id);
     vk::Result::SUCCESS
 }
@@ -12700,11 +12708,11 @@ mod tests {
     #[test]
     fn dynamic_graphics_storage_layout_matches_real_shader_lowering() {
         let layout = PipelineLayout {
-            set_layouts: vec![Arc::new(DescriptorLayout { bindings: vec![
+            set_layouts: vec![Arc::new(DescriptorLayout::from(vec![
                 LayoutBinding { binding: 0, ty: vk::DescriptorType::STORAGE_BUFFER_DYNAMIC, count: 1, stages: vk::ShaderStageFlags::VERTEX },
                 LayoutBinding { binding: 1, ty: vk::DescriptorType::STORAGE_BUFFER_DYNAMIC, count: 1, stages: vk::ShaderStageFlags::FRAGMENT },
                 LayoutBinding { binding: 2, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::FRAGMENT },
-            ] })],
+            ]))],
             push_ranges: Vec::new(),
         };
         let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap();
@@ -12735,7 +12743,7 @@ mod tests {
             stages: if binding % 2 == 0 { vertex } else { fragment },
         }));
         let layout = PipelineLayout {
-            set_layouts: vec![Arc::new(DescriptorLayout { bindings })],
+            set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: vec![vk::PushConstantRange { stage_flags: fragment, offset: 0, size: 16 }],
         };
         let vs = graphics_binding_maps(&layout, vertex, true).unwrap();
@@ -12768,10 +12776,10 @@ mod tests {
     /// One set with `count` descriptors of a type for each of the three stages.
     fn layout_with_each_stage(ty: vk::DescriptorType, count: u32) -> PipelineLayout {
         let stages = [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT, vk::ShaderStageFlags::COMPUTE];
-        let bindings = (0..3 * count)
+        let bindings: Vec<_> = (0..3 * count)
             .map(|binding| LayoutBinding { binding, ty, count: 1, stages: stages[(binding / count) as usize] })
             .collect();
-        PipelineLayout { set_layouts: vec![Arc::new(DescriptorLayout { bindings })], push_ranges: Vec::new() }
+        PipelineLayout { set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))], push_ranges: Vec::new() }
     }
 
     #[test]
@@ -12819,12 +12827,12 @@ mod tests {
     fn stage_local_texture_slots_are_independent_and_bounded() {
         let vertex = vk::ShaderStageFlags::VERTEX;
         let fragment = vk::ShaderStageFlags::FRAGMENT;
-        let bindings = (0..32).map(|binding| LayoutBinding {
+        let bindings: Vec<_> = (0..32).map(|binding| LayoutBinding {
             binding, ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, count: 1,
             stages: if binding < 16 { vertex } else { fragment },
         }).collect();
         let mut layout = PipelineLayout {
-            set_layouts: vec![Arc::new(DescriptorLayout { bindings })],
+            set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: Vec::new(),
         };
         let vs = graphics_binding_maps(&layout, vertex, true).unwrap();
@@ -12909,9 +12917,9 @@ mod tests {
     #[test]
     fn input_attachments_are_bound_as_sampled_images() {
         let ty = vk::DescriptorType::INPUT_ATTACHMENT;
-        let layout = Arc::new(DescriptorLayout { bindings: vec![
+        let layout = Arc::new(DescriptorLayout::from(vec![
             LayoutBinding { binding: 0, ty, count: 1, stages: vk::ShaderStageFlags::FRAGMENT },
-        ] });
+        ]));
         let info = [vk::DescriptorImageInfo::default().image_view(vk::ImageView::from_raw(5))];
         let write = vk::WriteDescriptorSet::default().descriptor_type(ty).image_info(&info);
         let mut set = DescriptorSet::new(layout).unwrap();
@@ -12928,10 +12936,10 @@ mod tests {
 
     #[test]
     fn texel_writes_span_consecutive_descriptor_bindings() {
-        let layout = Arc::new(DescriptorLayout { bindings: vec![
+        let layout = Arc::new(DescriptorLayout::from(vec![
             LayoutBinding { binding: 0, ty: vk::DescriptorType::UNIFORM_TEXEL_BUFFER, count: 2, stages: vk::ShaderStageFlags::ALL },
             LayoutBinding { binding: 2, ty: vk::DescriptorType::UNIFORM_TEXEL_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
-        ] });
+        ]));
         let views = [vk::BufferView::from_raw(17), vk::BufferView::from_raw(29)];
         let write = vk::WriteDescriptorSet::default()
             .dst_binding(0).dst_array_element(1)
@@ -13051,10 +13059,10 @@ mod tests {
             .dst_binding(1)
             .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
             .buffer_info(std::slice::from_ref(&b1));
-        let layout = Arc::new(DescriptorLayout { bindings: vec![
+        let layout = Arc::new(DescriptorLayout::from(vec![
             LayoutBinding { binding: 0, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
             LayoutBinding { binding: 1, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
-        ] });
+        ]));
         record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout.clone(), 1, &w0).unwrap();
         record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout, 1, &w1).unwrap();
         let inline = cb.bound_graphics_sets.get(&0).unwrap().inline.as_ref().unwrap();
@@ -13809,9 +13817,9 @@ mod tests {
         write.descriptor_type = vk::DescriptorType::UNIFORM_BUFFER;
         write.p_buffer_info = &buffer_info;
         let mut set = DescriptorSet::new(
-            Arc::new(DescriptorLayout { bindings: vec![
+            Arc::new(DescriptorLayout::from(vec![
                 LayoutBinding { binding: 2, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
-            ] }),
+            ])),
         ).unwrap();
         apply_descriptor_writes(&mut set, 1, &write);
         let binding = set.buffer(2, 0).unwrap();

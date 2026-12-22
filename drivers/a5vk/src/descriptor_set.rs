@@ -12,6 +12,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DescriptorLayout {
     pub bindings: Vec<LayoutBinding>,
+    /// The fixed sampler of each slot, or 0. Empty if the layout has none.
+    immutable_samplers: Vec<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,7 +35,32 @@ impl std::fmt::Debug for LayoutBinding {
     }
 }
 
+impl From<Vec<LayoutBinding>> for DescriptorLayout {
+    fn from(bindings: Vec<LayoutBinding>) -> Self {
+        Self { bindings, immutable_samplers: Vec::new() }
+    }
+}
+
 impl DescriptorLayout {
+    /// `bindings` can have any order. Each has its immutable samplers, one for
+    /// each descriptor, or none.
+    pub fn new(mut bindings: Vec<(LayoutBinding, Vec<u64>)>) -> Self {
+        bindings.sort_unstable_by_key(|(b, _)| b.binding);
+        let mut immutable_samplers = Vec::new();
+        if bindings.iter().any(|(_, samplers)| !samplers.is_empty()) {
+            for (b, samplers) in &bindings {
+                let end = immutable_samplers.len() + b.count as usize;
+                immutable_samplers.extend_from_slice(samplers);
+                immutable_samplers.resize(end, 0);
+            }
+        }
+        Self { bindings: bindings.into_iter().map(|(b, _)| b).collect(), immutable_samplers }
+    }
+
+    fn immutable_sampler(&self, slot: usize) -> Option<u64> {
+        self.immutable_samplers.get(slot).copied().filter(|sampler| *sampler != 0)
+    }
+
     fn slot_count(&self) -> usize {
         self.bindings.iter().map(|b| b.count as usize).sum()
     }
@@ -102,6 +129,19 @@ impl DescriptorSet {
         let mut slots = Vec::new();
         slots.try_reserve_exact(count).map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
         slots.resize(count, Descriptor::Empty);
+        // An immutable sampler without an image is valid without a write.
+        let mut first = 0;
+        for b in &layout.bindings {
+            let end = first + b.count as usize;
+            if b.ty == vk::DescriptorType::SAMPLER {
+                for slot in first..end {
+                    if let Some(sampler) = layout.immutable_sampler(slot) {
+                        slots[slot] = Descriptor::Image(ImageBinding { image_view: 0, sampler });
+                    }
+                }
+            }
+            first = end;
+        }
         Ok(Self { layout, slots })
     }
 
@@ -137,6 +177,7 @@ impl DescriptorSet {
     /// `descriptor_count` valid elements.
     pub unsafe fn write(&mut self, write: &vk::WriteDescriptorSet<'_>) {
         let range = self.layout.slots(write.dst_binding, write.dst_array_element, write.descriptor_count);
+        let first = range.start;
         let slots = &mut self.slots[range];
         match write.descriptor_type {
             vk::DescriptorType::UNIFORM_BUFFER
@@ -167,7 +208,7 @@ impl DescriptorSet {
                     let info = &*write.p_image_info.add(i);
                     *slot = Descriptor::Image(ImageBinding {
                         image_view: info.image_view.as_raw(),
-                        sampler: info.sampler.as_raw(),
+                        sampler: self.layout.immutable_sampler(first + i).unwrap_or(info.sampler.as_raw()),
                     });
                 }
             }
@@ -184,8 +225,11 @@ impl DescriptorSet {
 
     pub fn paste(&mut self, copy: &vk::CopyDescriptorSet<'_>, values: &DescriptorValues) {
         let range = self.layout.slots(copy.dst_binding, copy.dst_array_element, copy.descriptor_count);
-        for (slot, value) in self.slots[range].iter_mut().zip(&values.0) {
-            *slot = *value;
+        for (slot, value) in range.zip(&values.0) {
+            self.slots[slot] = match (*value, self.layout.immutable_sampler(slot)) {
+                (Descriptor::Image(image), Some(sampler)) => Descriptor::Image(ImageBinding { sampler, ..image }),
+                (value, _) => value,
+            };
         }
     }
 }
@@ -204,11 +248,9 @@ mod tests {
     ];
 
     fn layout(bindings: &[(u32, usize, u32)]) -> Arc<DescriptorLayout> {
-        Arc::new(DescriptorLayout {
-            bindings: bindings.iter().map(|&(binding, ty, count)| LayoutBinding {
-                binding, ty: TYPES[ty], count, stages: vk::ShaderStageFlags::ALL,
-            }).collect(),
-        })
+        Arc::new(bindings.iter().map(|&(binding, ty, count)| LayoutBinding {
+            binding, ty: TYPES[ty], count, stages: vk::ShaderStageFlags::ALL,
+        }).collect::<Vec<_>>().into())
     }
 
     /// The keys that the map-based sets used before 2026-12-22.
@@ -334,5 +376,35 @@ mod tests {
         write.descriptor_count = 1;
         unsafe { set.write(&write) };
         assert_eq!(set.buffer(0, 0), None);
+    }
+
+    #[test]
+    fn writes_and_copies_keep_immutable_samplers() {
+        let binding = |binding, ty, count| LayoutBinding { binding, ty, count, stages: vk::ShaderStageFlags::ALL };
+        let combined = vk::DescriptorType::COMBINED_IMAGE_SAMPLER;
+        // Not in ascending order, as an application can give them.
+        let fixed = Arc::new(DescriptorLayout::new(vec![
+            (binding(7, vk::DescriptorType::SAMPLER, 1), vec![70]),
+            (binding(3, combined, 2), vec![30, 31]),
+            (binding(1, combined, 1), vec![]),
+        ]));
+        let image = |set: &DescriptorSet, binding, element| set.image(binding, element).map(|i| (i.image_view, i.sampler));
+        let mut set = DescriptorSet::new(fixed).unwrap();
+        assert_eq!(image(&set, 7, 0), Some((0, 70)));
+        assert_eq!(image(&set, 3, 0), None);
+
+        let info = |view, sampler| vk::DescriptorImageInfo::default()
+            .image_view(vk::ImageView::from_raw(view)).sampler(vk::Sampler::from_raw(sampler));
+        // Three descriptors: binding 1, which has no fixed sampler, then binding 3.
+        let infos = [info(1, 11), info(2, 0), info(3, 99)];
+        unsafe { set.write(&vk::WriteDescriptorSet::default().dst_binding(1).descriptor_type(combined).image_info(&infos)) };
+        assert_eq!(image(&set, 1, 0), Some((1, 11)));
+        assert_eq!(image(&set, 3, 0), Some((2, 30)));
+        assert_eq!(image(&set, 3, 1), Some((3, 31)));
+
+        let copy = vk::CopyDescriptorSet::default().src_binding(1).dst_binding(3).dst_array_element(1).descriptor_count(1);
+        let values = set.snapshot(&copy);
+        set.paste(&copy, &values);
+        assert_eq!(image(&set, 3, 1), Some((1, 31)));
     }
 }
