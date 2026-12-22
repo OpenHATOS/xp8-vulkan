@@ -930,3 +930,18 @@ fn shadow_array_sampling_rounds_floating_layer_coordinate() {
     assert_eq!(shader.num_samplers, 1);
     assert!(shader.code.windows(2).any(|words| words == [0x28010000, 0x40100005])); // add.f r1.y, r0.x, (0.5)
 }
+
+#[test]
+fn input_attachments_are_fetched_at_the_fragment_position() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings: Vec<_> = (0..3).map(|slot| RawBindingMap {
+        set: 0, binding: slot, flat_slot: slot, kind: 2, sampler_slot: 0,
+    }).collect();
+    let shader = compile_spirv(include_bytes!("fixtures/input-attachments.frag.spv"),
+        Stage::Fragment, &bindings).expect("input attachments");
+    assert_eq!((shader.num_textures, shader.num_samplers), (3, 0));
+    // The coordinate is the fragment position, x and y.
+    assert_eq!(shader.fragcoord_compmask & 3, 3);
+}

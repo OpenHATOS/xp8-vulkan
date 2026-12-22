@@ -1916,7 +1916,7 @@ pub(crate) fn image_format_properties_for(
         && features.contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
         && !flags.contains(vk::ImageCreateFlags::CUBE_COMPATIBLE)
         && !usage.contains(vk::ImageUsageFlags::STORAGE)
-        && (!usage.contains(vk::ImageUsageFlags::SAMPLED)
+        && (!usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
             || (sampled_msaa_enabled() && sampled_msaa_format(format)))
     {
         COLOR_SAMPLE_COUNTS
@@ -3727,7 +3727,7 @@ unsafe extern "system" fn vkCreateImage(
         && (info.tiling != vk::ImageTiling::OPTIMAL
             || color_format_from_vk(info.format).is_none()
             || info.usage.contains(vk::ImageUsageFlags::STORAGE)
-            || (info.usage.contains(vk::ImageUsageFlags::SAMPLED)
+            || (info.usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
                 && !(sampled_msaa_enabled() && sampled_msaa_format(info.format))))
     {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
@@ -6578,7 +6578,10 @@ fn graphics_binding_kind(ty: vk::DescriptorType) -> Option<BindingKind> {
         | vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC => Some(BindingKind::Ubo),
         vk::DescriptorType::STORAGE_BUFFER
         | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC => Some(BindingKind::Ssbo),
-        vk::DescriptorType::SAMPLED_IMAGE | vk::DescriptorType::UNIFORM_TEXEL_BUFFER => Some(BindingKind::SampledImage),
+        // The compiler turns an input attachment into a texel fetch.
+        vk::DescriptorType::SAMPLED_IMAGE
+        | vk::DescriptorType::INPUT_ATTACHMENT
+        | vk::DescriptorType::UNIFORM_TEXEL_BUFFER => Some(BindingKind::SampledImage),
         vk::DescriptorType::STORAGE_IMAGE => Some(BindingKind::StorageImage),
         vk::DescriptorType::SAMPLER => Some(BindingKind::Sampler),
         vk::DescriptorType::COMBINED_IMAGE_SAMPLER => Some(BindingKind::CombinedImageSampler),
@@ -12839,6 +12842,27 @@ mod tests {
             .buffer_features.contains(vk::FormatFeatureFlags::UNIFORM_TEXEL_BUFFER));
         assert!(format_properties(vk::Format::A2B10G10R10_UINT_PACK32)
             .buffer_features.contains(vk::FormatFeatureFlags::STORAGE_TEXEL_BUFFER));
+    }
+
+    #[test]
+    fn input_attachments_are_bound_as_sampled_images() {
+        let ty = vk::DescriptorType::INPUT_ATTACHMENT;
+        let layout = Arc::new(DescriptorLayout { bindings: vec![
+            LayoutBinding { binding: 0, ty, count: 1, stages: vk::ShaderStageFlags::FRAGMENT },
+        ] });
+        let info = [vk::DescriptorImageInfo::default().image_view(vk::ImageView::from_raw(5))];
+        let write = vk::WriteDescriptorSet::default().descriptor_type(ty).image_info(&info);
+        let mut set = DescriptorSet::new(layout).unwrap();
+        apply_descriptor_writes(&mut set, 1, &write);
+        assert_eq!(set.image(0, 0).map(|image| image.image_view), Some(5));
+        assert!(graphics_binding_kind(ty) == Some(BindingKind::SampledImage));
+
+        // As for sampled images, integer formats have one sample only.
+        let samples = |format| image_format_properties_for(format, vk::ImageType::TYPE_2D, vk::ImageTiling::OPTIMAL,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
+            vk::ImageCreateFlags::empty()).unwrap().sample_counts;
+        assert_eq!(samples(vk::Format::R8G8B8A8_UNORM), COLOR_SAMPLE_COUNTS);
+        assert_eq!(samples(vk::Format::R8G8B8A8_UINT), vk::SampleCountFlags::TYPE_1);
     }
 
     #[test]
