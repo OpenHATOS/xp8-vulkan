@@ -600,6 +600,9 @@ struct CommandBuffer {
     pool: u64,
     level: vk::CommandBufferLevel,
     state: CommandBufferState,
+    /// The first error of a recording command. These commands have no result,
+    /// so `vkEndCommandBuffer` returns it.
+    recording_error: Option<vk::Result>,
     bound_pipeline: Option<u64>,
     bound_graphics_pipeline: Option<u64>,
     bound_vertex_buffers: HashMap<u32, (u64, u64)>,
@@ -632,7 +635,21 @@ enum CommandBufferState {
 }
 
 impl CommandBuffer {
+    fn end_recording(&mut self) -> vk::Result {
+        if self.state != CommandBufferState::Recording {
+            return vk::Result::ERROR_INITIALIZATION_FAILED;
+        }
+        if let Some(error) = self.recording_error.take() {
+            // Not executable. The application can begin or reset it.
+            self.reset();
+            return error;
+        }
+        self.state = CommandBufferState::Executable;
+        vk::Result::SUCCESS
+    }
+
     fn reset(&mut self) {
+        self.recording_error = None;
         self.bound_pipeline = None;
         self.bound_graphics_pipeline = None;
         self.bound_vertex_buffers.clear();
@@ -6965,6 +6982,7 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             ops: Vec::new(),
+            recording_error: None,
         });
         raw_ptrs.push(Box::into_raw(cb) as u64);
     }
@@ -7051,11 +7069,7 @@ unsafe extern "system" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) 
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    if cb.state != CommandBufferState::Recording {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    cb.state = CommandBufferState::Executable;
-    vk::Result::SUCCESS
+    cb.end_recording()
 }
 
 unsafe extern "system" fn vkResetCommandBuffer(
@@ -7186,7 +7200,11 @@ unsafe extern "system" fn vkCmdPushDescriptorSetKHR(
     } else {
         &mut cb.bound_compute_sets
     };
-    record_push_descriptor_set(target_map, set, layout, descriptor_write_count, p_descriptor_writes);
+    if let Err(error) = record_push_descriptor_set(
+        target_map, set, layout, descriptor_write_count, p_descriptor_writes,
+    ) {
+        cb.recording_error.get_or_insert(error);
+    }
 }
 
 fn record_push_descriptor_set(
@@ -7195,20 +7213,15 @@ fn record_push_descriptor_set(
     layout: Arc<DescriptorLayout>,
     descriptor_write_count: u32,
     p_descriptor_writes: *const vk::WriteDescriptorSet<'_>,
-) {
+) -> Result<(), vk::Result> {
     let existing = target_map
         .get(&set)
         .and_then(|bound| bound.inline.as_deref())
         .filter(|existing| existing.layout == layout)
         .cloned();
-    let mut set_data = match existing.map_or_else(|| DescriptorSet::new(layout), Ok) {
-        Ok(set_data) => set_data,
-        // The command has no result. Without the set, a draw that needs it
-        // fails and does not use old descriptors.
-        Err(_) => {
-            target_map.remove(&set);
-            return;
-        }
+    let mut set_data = match existing {
+        Some(existing) => existing,
+        None => DescriptorSet::new(layout)?,
     };
     apply_descriptor_writes(&mut set_data, descriptor_write_count, p_descriptor_writes);
     target_map.insert(
@@ -7219,6 +7232,7 @@ fn record_push_descriptor_set(
             inline: Some(Arc::new(set_data)),
         },
     );
+    Ok(())
 }
 
 unsafe extern "system" fn vkCmdDispatch(
@@ -12804,6 +12818,7 @@ mod tests {
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             ops: Vec::new(),
+            recording_error: None,
         });
         let b0 = vk::DescriptorBufferInfo::default()
             .buffer(vk::Buffer::from_raw(10))
@@ -12825,11 +12840,20 @@ mod tests {
             LayoutBinding { binding: 0, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
             LayoutBinding { binding: 1, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
         ] });
-        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout.clone(), 1, &w0);
-        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout, 1, &w1);
+        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout.clone(), 1, &w0).unwrap();
+        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout, 1, &w1).unwrap();
         let inline = cb.bound_graphics_sets.get(&0).unwrap().inline.as_ref().unwrap();
         assert_eq!(inline.buffer(0, 0).unwrap().buffer, 10);
         assert_eq!(inline.buffer(1, 0).unwrap().buffer, 20);
+
+        // An error while recording is the result of the end, one time.
+        assert_eq!(cb.end_recording(), vk::Result::SUCCESS);
+        assert!(cb.state == CommandBufferState::Executable);
+        cb.state = CommandBufferState::Recording;
+        cb.recording_error = Some(vk::Result::ERROR_OUT_OF_HOST_MEMORY);
+        assert_eq!(cb.end_recording(), vk::Result::ERROR_OUT_OF_HOST_MEMORY);
+        assert!(cb.state == CommandBufferState::Initial);
+        assert!(cb.recording_error.is_none() && cb.bound_graphics_sets.is_empty());
     }
 
     #[test]
