@@ -36,7 +36,7 @@ default after `texture.shadow.cube_array.*` (144 pass / 0 fail) and
 2x/4x sampled non-integer color render-target formats are enabled by default
 using A5xx multisample texture fetch after the `xp8-vktransfer` sampled-MSAA
 2x/4x tests passed on A508. Set `A5VK_SAMPLED_MSAA=0` to hide the feature
-during diagnosis. Storage and depth/stencil multisampling remain outside this
+during diagnosis. Storage images with more than one sample remain outside this
 feature.
 
 The vertex, fragment and compute stages have independent UBO, texture, sampler
