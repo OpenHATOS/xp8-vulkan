@@ -66,6 +66,9 @@ const FOUR_QUADS: u32 = 1;
 const HALF_REG_ID: u32 = 0x100;
 
 const INVALID_REG: u32 = 0xfc;
+/// Fragment output slots of Mesa (`gl_frag_result`).
+const FRAG_RESULT_DEPTH: u32 = 0;
+const FRAG_RESULT_SAMPLE_MASK: u32 = 3;
 const VERT_ATTRIB_GENERIC0: u32 = 15;
 // Mesa 26.3.1 gl_system_value slots carried by the compiler ABI inputs.
 const SYSTEM_VALUE_INSTANCE_ID: u32 = 10;
@@ -470,6 +473,20 @@ fn emit_stencil_state(b: &mut Pm4Builder, stencil: StencilState) -> Result<(), P
     Ok(())
 }
 
+/// The part of the multisample state that selects the samples to write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Coverage {
+    /// The fixed mask of the pipeline. The shader can clear more bits.
+    pub sample_mask: u16,
+    pub alpha_to_coverage: bool,
+}
+
+impl Default for Coverage {
+    fn default() -> Self {
+        Self { sample_mask: 0xffff, alpha_to_coverage: false }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GraphicsJob<'a> {
     pub vs: &'a CompiledShader,
@@ -491,6 +508,7 @@ pub struct GraphicsJob<'a> {
     pub cull_back: bool,
     pub front_cw: bool,
     pub color_write_mask: u32,
+    pub coverage: Coverage,
     pub color_format: ColorFormat,
     pub viewport: Viewport,
     pub scissor: Scissor,
@@ -1184,27 +1202,24 @@ fn emit_vs_fs_program(
         render_control1 |= A5XX_RB_RENDER_CONTROL1_CENTERRHW;
     }
     b.emit_pkt4(REG_A5XX_RB_RENDER_CONTROL0, &[gras_cntl, render_control1])?;
-    let posz_regid = if fs.writes_pos {
-        fs.outputs
-            .iter()
-            .find(|output| output.slot == 0) // FRAG_RESULT_DEPTH
-            .map(|output| output.regid & 0xff)
-            .unwrap_or(INVALID_REG)
-    } else {
-        INVALID_REG
-    };
+    let output_regid = |slot| fs.outputs.iter()
+        .find(|output| output.slot == slot)
+        .map_or(INVALID_REG, |output| output.regid & 0xff);
+    let posz_regid = if fs.writes_pos { output_regid(FRAG_RESULT_DEPTH) } else { INVALID_REG };
+    let sample_mask_out = output_regid(FRAG_RESULT_SAMPLE_MASK);
     emit_reg(
         b,
         REG_A5XX_RB_FS_OUTPUT_CNTL,
         field(mrt_count, A5XX_RB_FS_OUTPUT_CNTL_MRT__SHIFT, A5XX_RB_FS_OUTPUT_CNTL_MRT__MASK)
-            | bit(fs.writes_pos, A5XX_RB_FS_OUTPUT_CNTL_FRAG_WRITES_Z),
+            | bit(fs.writes_pos, A5XX_RB_FS_OUTPUT_CNTL_FRAG_WRITES_Z)
+            | bit(sample_mask_out != INVALID_REG, A5XX_RB_FS_OUTPUT_CNTL_FRAG_WRITES_SAMPMASK),
     )?;
     emit_reg(
         b,
         REG_A5XX_SP_FS_OUTPUT_CNTL,
         field(mrt_count, A5XX_SP_FS_OUTPUT_CNTL_MRT__SHIFT, A5XX_SP_FS_OUTPUT_CNTL_MRT__MASK)
             | field(posz_regid, A5XX_SP_FS_OUTPUT_CNTL_DEPTH_REGID__SHIFT, A5XX_SP_FS_OUTPUT_CNTL_DEPTH_REGID__MASK)
-            | field(INVALID_REG, A5XX_SP_FS_OUTPUT_CNTL_SAMPLEMASK_REGID__SHIFT, A5XX_SP_FS_OUTPUT_CNTL_SAMPLEMASK_REGID__MASK),
+            | field(sample_mask_out, A5XX_SP_FS_OUTPUT_CNTL_SAMPLEMASK_REGID__SHIFT, A5XX_SP_FS_OUTPUT_CNTL_SAMPLEMASK_REGID__MASK),
     )?;
     let _ = (vs.color0_regid, fs.color0_regid, vs.vertex_id_regid);
     Ok(())
@@ -1568,9 +1583,12 @@ pub fn emit_graphics_with_query_and_border(
     emit_reg(&mut b, REG_A5XX_RB_DEPTH_CNTL, depth_cntl)?;
     // Force late-Z when the fragment shader discards, disables early-Z, or
     // writes gl_FragDepth, or while an occlusion query is active (Mesa fd5_emit.c).
+    // Also when the shader selects samples: the others must keep their depth.
     let force_late_z = job.fs.no_earlyz
         || job.fs.has_kill
         || job.fs.writes_pos
+        || job.fs.outputs.iter().any(|output| output.slot == FRAG_RESULT_SAMPLE_MASK)
+        || job.coverage.alpha_to_coverage
         || occlusion_query.is_some();
     let rb_depth_plane = bit(force_late_z, A5XX_RB_DEPTH_PLANE_CNTL_FRAG_WRITES_Z)
         | bit(
@@ -1634,12 +1652,15 @@ pub fn emit_graphics_with_query_and_border(
     emit_reg(
         &mut b,
         REG_A5XX_SP_BLEND_CNTL,
-        A5XX_SP_BLEND_CNTL_UNK8 | blend_enable_mask,
+        A5XX_SP_BLEND_CNTL_UNK8 | blend_enable_mask
+            | bit(job.coverage.alpha_to_coverage, A5XX_SP_BLEND_CNTL_ALPHA_TO_COVERAGE),
     )?;
     emit_reg(
         &mut b,
         REG_A5XX_RB_BLEND_CNTL,
-        0xffff_0000 | blend_enable_mask,
+        blend_enable_mask
+            | field(u32::from(job.coverage.sample_mask), A5XX_RB_BLEND_CNTL_SAMPLE_MASK__SHIFT, A5XX_RB_BLEND_CNTL_SAMPLE_MASK__MASK)
+            | bit(job.coverage.alpha_to_coverage, A5XX_RB_BLEND_CNTL_ALPHA_TO_COVERAGE),
     )?;
     let mut blend_color_words = [0u32; 8];
     for (i, &channel) in job.blend_constants.iter().enumerate() {
@@ -1908,6 +1929,7 @@ pub fn emit_draw_triangle(
         cull_back: false,
         front_cw: false,
         color_write_mask: 0xf,
+        coverage: Coverage::default(),
         color_format: ColorFormat::Rgba8Unorm,
         viewport: Viewport {
             x: 0.0,
@@ -2312,6 +2334,7 @@ mod tests {
             cull_back: false,
             front_cw: true,
             color_write_mask: 0xf,
+            coverage: Coverage::default(),
             color_format: ColorFormat::Bgra8Unorm,
             viewport: Viewport {
                 x: 0.0,
@@ -2687,6 +2710,32 @@ mod tests {
                 && w[1] == u32::MAX
                 && w[2] == 3
         }));
+    }
+
+    #[test]
+    fn the_shader_and_the_pipeline_select_the_samples_to_write() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        let mut mask_fs = fs.clone();
+        mask_fs.outputs.push(crate::compiler::ShaderOutput { slot: 3, regid: 9, flags: 0 });
+        let draw = DrawParameters { vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed: None };
+        let value = |words: &[u32], reg| {
+            let header = crate::pm4::pkt4_hdr(reg, 1).unwrap();
+            words.windows(2).find(|w| w[0] == header).unwrap()[1]
+        };
+        let plain = emit_graphics(&minimal_job(&vs, &fs, draw)).unwrap();
+        assert_eq!(value(&plain, REG_A5XX_RB_FS_OUTPUT_CNTL) & A5XX_RB_FS_OUTPUT_CNTL_FRAG_WRITES_SAMPMASK, 0);
+        assert_eq!(value(&plain, REG_A5XX_RB_BLEND_CNTL), 0xffff_0000);
+        assert_eq!(value(&plain, REG_A5XX_RB_DEPTH_PLANE_CNTL), 0);
+
+        let mut job = minimal_job(&vs, &mask_fs, draw);
+        job.coverage = Coverage { sample_mask: 0b0101, alpha_to_coverage: true };
+        let words = emit_graphics(&job).unwrap();
+        assert_ne!(value(&words, REG_A5XX_RB_FS_OUTPUT_CNTL) & A5XX_RB_FS_OUTPUT_CNTL_FRAG_WRITES_SAMPMASK, 0);
+        assert_eq!((value(&words, REG_A5XX_SP_FS_OUTPUT_CNTL) >> A5XX_SP_FS_OUTPUT_CNTL_SAMPLEMASK_REGID__SHIFT) & 0xff, 9);
+        assert_eq!(value(&words, REG_A5XX_RB_BLEND_CNTL), 0x0005_0000 | A5XX_RB_BLEND_CNTL_ALPHA_TO_COVERAGE);
+        assert_ne!(value(&words, REG_A5XX_SP_BLEND_CNTL) & A5XX_SP_BLEND_CNTL_ALPHA_TO_COVERAGE, 0);
+        assert_ne!(value(&words, REG_A5XX_RB_DEPTH_PLANE_CNTL) & A5XX_RB_DEPTH_PLANE_CNTL_FRAG_WRITES_Z, 0);
     }
 
     #[test]
