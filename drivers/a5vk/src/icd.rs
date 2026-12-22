@@ -916,6 +916,14 @@ fn write_name(dst: &mut [c_char], name: &str) {
     }
 }
 
+// Descriptor slots of one shader stage. The pipeline code gives out these slots
+// and the limits report them.
+const STAGE_UBOS: u32 = 16;
+const STAGE_SSBOS: u32 = 8;
+const STAGE_TEXTURES: u32 = 16;
+const STAGE_SAMPLERS: u32 = 16;
+const STAGE_STORAGE_IMAGES: u32 = 4;
+
 pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     let mut l = vk::PhysicalDeviceLimits::default();
     l.max_image_dimension1_d = 8192;
@@ -932,30 +940,24 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.buffer_image_granularity = 64;
     l.sparse_address_space_size = 0;
     l.max_bound_descriptor_sets = 4;
-    l.max_per_stage_descriptor_samplers = 16;
-    l.max_per_stage_descriptor_uniform_buffers = 16;
-    l.max_per_stage_descriptor_storage_buffers = 8;
-    l.max_per_stage_descriptor_sampled_images = 16;
-    l.max_per_stage_descriptor_storage_images = 4;
+    l.max_per_stage_descriptor_samplers = STAGE_SAMPLERS;
+    l.max_per_stage_descriptor_uniform_buffers = STAGE_UBOS;
+    l.max_per_stage_descriptor_storage_buffers = STAGE_SSBOS;
+    l.max_per_stage_descriptor_sampled_images = STAGE_TEXTURES;
+    l.max_per_stage_descriptor_storage_images = STAGE_STORAGE_IMAGES;
     l.max_per_stage_descriptor_input_attachments = 4;
     l.max_per_stage_resources = 64;
-    l.max_descriptor_set_samplers = 16;
-    l.max_descriptor_set_uniform_buffers = 16;
+    // Vertex, fragment and compute have independent slots, so a set can fill
+    // each of them. Without stage maps all stages share one numbering.
+    let stages = if stage_descriptor_maps_enabled() { 3 } else { 1 };
+    l.max_descriptor_set_samplers = stages * STAGE_SAMPLERS;
+    l.max_descriptor_set_uniform_buffers = stages * STAGE_UBOS;
     l.max_descriptor_set_uniform_buffers_dynamic = 8;
-    l.max_descriptor_set_storage_buffers = 8;
+    l.max_descriptor_set_storage_buffers = stages * STAGE_SSBOS;
     l.max_descriptor_set_storage_buffers_dynamic = 4;
-    l.max_descriptor_set_sampled_images = 16;
-    l.max_descriptor_set_storage_images = 4;
+    l.max_descriptor_set_sampled_images = stages * STAGE_TEXTURES;
+    l.max_descriptor_set_storage_images = stages * STAGE_STORAGE_IMAGES;
     l.max_descriptor_set_input_attachments = 4;
-    if stage_descriptor_maps_enabled() {
-        // Vertex and fragment stages have independent UBO and texture state.
-        // Compute has its own tables. Read-only graphics SSBO pointers use
-        // separate reserved slots within their own shader constant state.
-        l.max_descriptor_set_samplers = 32;
-        l.max_descriptor_set_uniform_buffers = 32;
-        l.max_descriptor_set_sampled_images = 32;
-        l.max_descriptor_set_storage_buffers = 16;
-    }
     l.max_vertex_input_attributes = 16;
     l.max_vertex_input_bindings = 16;
     l.max_vertex_input_attribute_offset = 2047;
@@ -964,7 +966,10 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.max_fragment_input_components = 64;
     l.max_fragment_output_attachments = 4;
     l.max_fragment_dual_src_attachments = 0;
-    l.max_fragment_combined_output_resources = if stage_descriptor_maps_enabled() { 9 } else { 4 };
+    // wgpu divides this between storage images, storage buffers and colour
+    // attachments, so it is the sum of the three.
+    l.max_fragment_combined_output_resources =
+        STAGE_STORAGE_IMAGES + STAGE_SSBOS + l.max_fragment_output_attachments;
     l.max_compute_shared_memory_size = 32768;
     l.max_compute_work_group_count = [65535, 65535, 65535];
     l.max_compute_work_group_invocations = 1024;
@@ -5108,13 +5113,13 @@ fn graphics_binding_maps(
             };
             let (flat_slot, sampler_slot) = match kind {
                 BindingKind::Ubo => {
-                    if ubo_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if ubo_next >= STAGE_UBOS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = ubo_next;
                     ubo_next += 1;
                     (s, 0)
                 }
                 BindingKind::Ssbo => {
-                    if ssbo_next >= 8 {
+                    if ssbo_next >= STAGE_SSBOS {
                         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
                     }
                     // The matched shim lowers read-only graphics SSBO loads
@@ -5125,19 +5130,19 @@ fn graphics_binding_maps(
                     (s, 0)
                 }
                 BindingKind::SampledImage | BindingKind::StorageImage => {
-                    if texture_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if texture_next >= STAGE_TEXTURES { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = texture_next;
                     texture_next += 1;
                     (s, 0)
                 }
                 BindingKind::Sampler => {
-                    if sampler_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = sampler_next;
                     sampler_next += 1;
                     (s, s)
                 }
                 BindingKind::CombinedImageSampler => {
-                    if texture_next >= 16 || sampler_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if texture_next >= STAGE_TEXTURES || sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let t = texture_next;
                     let s = sampler_next;
                     texture_next += 1;
@@ -6561,30 +6566,11 @@ unsafe extern "system" fn vkCreateComputePipelines(
     })
 }
 
-unsafe fn create_single_compute_pipeline(
-    device: &Device,
-    info: &vk::ComputePipelineCreateInfo<'_>,
-) -> Result<vk::Pipeline, vk::Result> {
-    if info.stage.stage != vk::ShaderStageFlags::COMPUTE {
-        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-    }
-    let entry_name = if info.stage.p_name.is_null() {
-        "main".to_string()
-    } else {
-        match CStr::from_ptr(info.stage.p_name).to_str() {
-            Ok(name) => name.to_string(),
-            Err(_) => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
-        }
-    };
-    let module = info.stage.module.as_raw();
-    let layout_id = info.layout.as_raw();
-    let mut state = device.state.lock().unwrap();
-    let Some(spirv) = state.shader_modules.get(&module).cloned() else {
-        return Err(vk::Result::ERROR_UNKNOWN);
-    };
-    let Some(layout) = state.pipeline_layouts.get(&layout_id) else {
-        return Err(vk::Result::ERROR_UNKNOWN);
-    };
+/// Slot numbers for the compiler, and one entry for each descriptor.
+fn compute_binding_maps(
+    layout: &PipelineLayout,
+    stage_local: bool,
+) -> Result<(Vec<RawBindingMap>, Vec<ComputeDescriptorBinding>), vk::Result> {
     let mut bindings = Vec::new();
     let mut descriptor_bindings = Vec::new();
     let mut ubo_next = 0u32;
@@ -6592,7 +6578,6 @@ unsafe fn create_single_compute_pipeline(
     let mut image_next = 0u32;
     let mut texture_next = 0u32;
     let mut sampler_next = 0u32;
-    let stage_local = stage_descriptor_maps_enabled();
     for (set_idx, dl) in layout.set_layouts.iter().enumerate() {
         for lb in &dl.bindings {
             if stage_local && !lb.stages.contains(vk::ShaderStageFlags::COMPUTE) {
@@ -6602,12 +6587,12 @@ unsafe fn create_single_compute_pipeline(
                 return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
             };
             let (next, limit) = match kind {
-                BindingKind::Ubo => (&mut ubo_next, 16),
-                BindingKind::Ssbo => (&mut ssbo_next, 8),
-                BindingKind::StorageImage if lb.count == 1 => (&mut image_next, 4),
+                BindingKind::Ubo => (&mut ubo_next, STAGE_UBOS),
+                BindingKind::Ssbo => (&mut ssbo_next, STAGE_SSBOS),
+                BindingKind::StorageImage if lb.count == 1 => (&mut image_next, STAGE_STORAGE_IMAGES),
                 BindingKind::SampledImage | BindingKind::CombinedImageSampler
-                    if lb.count == 1 => (&mut texture_next, 16),
-                BindingKind::Sampler if lb.count == 1 => (&mut sampler_next, 16),
+                    if lb.count == 1 => (&mut texture_next, STAGE_TEXTURES),
+                BindingKind::Sampler if lb.count == 1 => (&mut sampler_next, STAGE_SAMPLERS),
                 _ => return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT),
             };
             let slot = *next;
@@ -6620,7 +6605,7 @@ unsafe fn create_single_compute_pipeline(
             *next = end;
             let sampler_slot = match kind {
                 BindingKind::CombinedImageSampler => {
-                    if sampler_next >= 16 {
+                    if sampler_next >= STAGE_SAMPLERS {
                         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
                     }
                     let sampler = sampler_next;
@@ -6651,6 +6636,34 @@ unsafe fn create_single_compute_pipeline(
         bindings.push(map);
         descriptor_bindings.push(ComputeDescriptorBinding { map, array_element: 0 });
     }
+    Ok((bindings, descriptor_bindings))
+}
+
+unsafe fn create_single_compute_pipeline(
+    device: &Device,
+    info: &vk::ComputePipelineCreateInfo<'_>,
+) -> Result<vk::Pipeline, vk::Result> {
+    if info.stage.stage != vk::ShaderStageFlags::COMPUTE {
+        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+    }
+    let entry_name = if info.stage.p_name.is_null() {
+        "main".to_string()
+    } else {
+        match CStr::from_ptr(info.stage.p_name).to_str() {
+            Ok(name) => name.to_string(),
+            Err(_) => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
+        }
+    };
+    let module = info.stage.module.as_raw();
+    let layout_id = info.layout.as_raw();
+    let mut state = device.state.lock().unwrap();
+    let Some(spirv) = state.shader_modules.get(&module).cloned() else {
+        return Err(vk::Result::ERROR_UNKNOWN);
+    };
+    let Some(layout) = state.pipeline_layouts.get(&layout_id) else {
+        return Err(vk::Result::ERROR_UNKNOWN);
+    };
+    let (bindings, descriptor_bindings) = compute_binding_maps(layout, stage_descriptor_maps_enabled())?;
     let spec = specialization_words(info.stage.p_specialization_info)?;
     let compiled = compile_spirv_specialized(
         &spirv, Stage::Compute, &bindings, &entry_name, &spec,
@@ -12711,6 +12724,56 @@ mod tests {
             binding, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: fragment,
         }));
         assert!(graphics_binding_maps(&excessive, fragment, true).is_err());
+    }
+
+    /// One set with `count` descriptors of a type for each of the three stages.
+    fn layout_with_each_stage(ty: vk::DescriptorType, count: u32) -> PipelineLayout {
+        let stages = [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT, vk::ShaderStageFlags::COMPUTE];
+        let bindings = (0..3 * count)
+            .map(|binding| LayoutBinding { binding, ty, count: 1, stages: stages[(binding / count) as usize] })
+            .collect();
+        PipelineLayout { set_layouts: vec![Arc::new(DescriptorLayout { bindings })], push_ranges: Vec::new() }
+    }
+
+    #[test]
+    fn a_set_can_reach_each_descriptor_limit_and_not_pass_it() {
+        let l = physical_limits();
+        for (ty, per_stage, per_set) in [
+            (vk::DescriptorType::UNIFORM_BUFFER, l.max_per_stage_descriptor_uniform_buffers, l.max_descriptor_set_uniform_buffers),
+            (vk::DescriptorType::STORAGE_BUFFER, l.max_per_stage_descriptor_storage_buffers, l.max_descriptor_set_storage_buffers),
+            (vk::DescriptorType::SAMPLED_IMAGE, l.max_per_stage_descriptor_sampled_images, l.max_descriptor_set_sampled_images),
+            (vk::DescriptorType::SAMPLER, l.max_per_stage_descriptor_samplers, l.max_descriptor_set_samplers),
+        ] {
+            assert_eq!(per_set, 3 * per_stage);
+            let full = layout_with_each_stage(ty, per_stage);
+            let over = layout_with_each_stage(ty, per_stage + 1);
+            for stage in [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT] {
+                assert_eq!(graphics_binding_maps(&full, stage, true).unwrap().len() as u32, per_stage);
+                assert!(graphics_binding_maps(&over, stage, true).is_err());
+            }
+            assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
+            assert!(compute_binding_maps(&over, true).is_err());
+        }
+        // Only compute shaders can use storage images.
+        let images = l.max_per_stage_descriptor_storage_images;
+        assert_eq!(l.max_descriptor_set_storage_images, 3 * images);
+        let storage = vk::DescriptorType::STORAGE_IMAGE;
+        assert!(compute_binding_maps(&layout_with_each_stage(storage, images), true).is_ok());
+        assert!(compute_binding_maps(&layout_with_each_stage(storage, images + 1), true).is_err());
+    }
+
+    #[test]
+    fn wgpu_gets_the_buffers_and_attachments_that_bevy_needs() {
+        // wgpu takes half of a per-set limit for each stage. It lowers the
+        // values if their sum passes the combined limits.
+        let l = physical_limits();
+        let uniform = l.max_per_stage_descriptor_uniform_buffers.min(l.max_descriptor_set_uniform_buffers / 2);
+        let storage = l.max_per_stage_descriptor_storage_buffers.min(l.max_descriptor_set_storage_buffers / 2);
+        let images = l.max_per_stage_descriptor_storage_images.min(l.max_descriptor_set_storage_images / 2);
+        let textures = l.max_per_stage_descriptor_sampled_images.min(l.max_descriptor_set_sampled_images / 2);
+        assert!(uniform >= 9 && storage >= 7 && l.max_color_attachments == 4);
+        assert!(images + storage + l.max_color_attachments <= l.max_fragment_combined_output_resources);
+        assert!(textures + uniform + images + storage + l.max_color_attachments <= l.max_per_stage_resources);
     }
 
     #[test]

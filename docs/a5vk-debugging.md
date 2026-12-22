@@ -35,7 +35,7 @@ compares this list with the code.
 | `A5VK_CUBE_ARRAY` | on | `0`: do not advertise cube arrays |
 | `A5VK_SAMPLED_MSAA` | on | `0`: do not advertise sampled multisample images |
 | `A5VK_OCCLUSION_PRECISE` | off | `1`: advertise precise occlusion queries |
-| `A5VK_STAGE_DESCRIPTOR_MAPS` | off | `1`: number descriptors for each shader stage |
+| `A5VK_STAGE_DESCRIPTOR_MAPS` | on | `0`: all shader stages share the descriptor slots, and the per-set limits are lower |
 | `A5VK_CACHE_SHADER_CODE` | on | `0`: upload shader code for each use |
 | `A5VK_CACHE_DRAW_BOS` | on for draws, off for barriers | `0`: off for both; `1`: on for both |
 | `A5VK_CACHE_DRAW_MAPPINGS` | on | `0`: map draw buffers for each use |
