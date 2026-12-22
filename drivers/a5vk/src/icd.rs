@@ -1007,8 +1007,9 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.discrete_queue_priorities = 2;
     l.point_size_range = [1.0, 1.0];
     l.line_width_range = [1.0, 1.0];
-    l.point_size_granularity = 0.125;
-    l.line_width_granularity = 0.125;
+    // Must be 0 without the largePoints and wideLines features.
+    l.point_size_granularity = 0.0;
+    l.line_width_granularity = 0.0;
     l.strict_lines = vk::FALSE;
     l.standard_sample_locations = vk::FALSE;
     l.optimal_buffer_copy_offset_alignment = 4;
