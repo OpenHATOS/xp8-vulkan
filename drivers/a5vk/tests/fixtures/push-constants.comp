@@ -1,0 +1,9 @@
+#version 450
+layout(local_size_x=1) in;
+layout(push_constant) uniform Params {
+    uvec4 values[8];
+} push_data;
+layout(set=0,binding=0,std430) buffer Result { uint index; uint output_value; } result;
+void main() {
+    result.output_value = push_data.values[result.index & 7u].y;
+}

@@ -1,0 +1,11 @@
+# The phone uses Alpine musl.  Build the ICD as a dynamic musl shared object
+# so it can be dlopen()ed by the phone's dynamic musl loader.  Host tests use
+# the normal host target; there is deliberately no [build] target override.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = [
+    "-C", "force-frame-pointers=yes",
+    "-C", "target-feature=-crt-static",
+    "-C", "link-self-contained=yes",
+    "-C", "link-arg=--dynamic-linker=/lib/ld-musl-aarch64.so.1",
+]

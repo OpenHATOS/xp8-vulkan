@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set=0,binding=0,rgba8_snorm) uniform image2DArray normalized_img;
+layout(set=0,binding=1,rg32f) uniform image1DArray float_img;
+layout(set=0,binding=2,rg32ui) uniform uimage3D unsigned_img;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec3 q = ivec3(gl_GlobalInvocationID);
+    imageStore(normalized_img, q, imageLoad(normalized_img, q) - vec4(0.25));
+    imageStore(float_img, p, imageLoad(float_img, p) + vec4(imageSize(float_img).x));
+    imageStore(unsigned_img, q, imageLoad(unsigned_img, q) + uvec4(1));
+}

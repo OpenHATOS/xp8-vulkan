@@ -1,0 +1,6 @@
+vkcube: 65 s; no device lost
+OpenBuild: 361.0 s from Playing to last world frame sample
+1516 chunks first reported 17.1 s after Playing (not full meshing)
+Final world sample: 2026-12-21T16:59:32.605491Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+Client update rate over last minute: 1.31 Hz (not presented FPS)
+Dmesg delta: 0 lines, 0 deny matches; compositor identity unchanged

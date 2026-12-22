@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std140) uniform Input { uint data[256]; } input_data;
+layout(set = 0, binding = 1, std140) writeonly buffer Output { uint data[256]; } output_data;
+
+void main() {
+    uint size = gl_NumWorkGroups.x * gl_NumWorkGroups.y * gl_NumWorkGroups.z;
+    uint count = uint(input_data.data.length()) / size;
+    uint offset = count * gl_GlobalInvocationID.x;
+    for (uint i = 0; i < count; i++)
+        output_data.data[offset + i] = ~input_data.data[offset + i];
+}

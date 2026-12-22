@@ -1,0 +1,7 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer Output { uint data[]; } output_data;
+layout(set = 0, binding = 1, r32ui) readonly uniform uimage2D test_image;
+void main() {
+    output_data.data[0] = uint(imageSize(test_image).x);
+}

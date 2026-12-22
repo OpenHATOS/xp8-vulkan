@@ -1,0 +1,42 @@
+--- a/src/freedreno/ir3/ir3_compiler_nir.c
++++ b/src/freedreno/ir3/ir3_compiler_nir.c
+@@ -1797,8 +1797,12 @@
+
+    info.flags |= flags;
+    assert(nir_src_as_uint(intr->src[1]) == 0);
+-   lod = create_immed(b, 0);
+-   sam = emit_sam(ctx, OPC_GETSIZE, info, dst_type, 0b1111, lod, NULL);
++   if (nir_intrinsic_image_dim(intr) == GLSL_SAMPLER_DIM_BUF) {
++      sam = emit_sam(ctx, OPC_GETBUF, info, dst_type, 0b1111, NULL, NULL);
++   } else {
++      lod = create_immed(b, 0);
++      sam = emit_sam(ctx, OPC_GETSIZE, info, dst_type, 0b1111, lod, NULL);
++   }
+
+    /* Array size actually ends up in .w rather than .z. This doesn't
+     * matter for miplevel 0, but for higher mips the value in z is
+@@ -3845,6 +3849,8 @@
+       /* isaml with LOD 0 is equivalent to isam. Use isam if possible because it
+        * needs one less src register.
+        */
++      if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF)
++         lod_zero = true; /* Buffer fetches have no LOD. */
+       opc = lod_zero ? OPC_ISAM : OPC_ISAML;
+       has_lod = !lod_zero;
+       break;
+@@ -4244,12 +4250,10 @@
+
+    dst = ir3_get_def(ctx, &tex->def, 4);
+
+-   int lod_idx = nir_tex_instr_src_index(tex, nir_tex_src_lod);
+-   compile_assert(ctx, lod_idx >= 0);
+-
+-   lod = ir3_get_src(ctx, &tex->src[lod_idx].src)[0];
+-
+    if (tex->sampler_dim != GLSL_SAMPLER_DIM_BUF) {
++      int lod_idx = nir_tex_instr_src_index(tex, nir_tex_src_lod);
++      compile_assert(ctx, lod_idx >= 0);
++      lod = ir3_get_src(ctx, &tex->src[lod_idx].src)[0];
+       sam = emit_sam(ctx, OPC_GETSIZE, info, dst_type, 0b1111, lod, NULL);
+    } else {
+       /*

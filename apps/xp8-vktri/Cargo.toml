@@ -1,0 +1,15 @@
+[package]
+name = "xp8-vktri"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Off-screen A5xx Vulkan triangle smoke test"
+
+[dependencies]
+ash = { version = "0.38.0", features = ["loaded"] }
+
+[profile.release]
+opt-level = "s"
+debug = "line-tables-only"
+strip = "none"
+panic = "abort"

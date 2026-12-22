@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set=0,binding=0,r32i) uniform iimage2D signed_img;
+layout(set=0,binding=1,r32f) uniform image2D float_img;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int i = imageLoad(signed_img, p).x;
+    imageAtomicAdd(signed_img, p, -2);
+    imageStore(signed_img, p, ivec4(i));
+    float f = imageLoad(float_img, p).x;
+    imageStore(float_img, p, vec4(f + 0.25));
+}

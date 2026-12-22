@@ -1,0 +1,13 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set=0,binding=0,rgba8) uniform image2D unorm_img;
+layout(set=0,binding=1,rgba16f) uniform image2D half_img;
+layout(set=0,binding=2,rg32i) uniform iimage2D signed_img;
+layout(set=0,binding=3,rgba32ui) uniform uimage2D unsigned_img;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    imageStore(unorm_img, p, imageLoad(unorm_img, p) + vec4(0.25));
+    imageStore(half_img, p, imageLoad(half_img, p) + vec4(0.5));
+    imageStore(signed_img, p, imageLoad(signed_img, p) + ivec4(-1));
+    imageStore(unsigned_img, p, imageLoad(unsigned_img, p) + uvec4(1));
+}

@@ -1,0 +1,18 @@
+xp8-vktransfer: loading ICD /tmp/cand-xp8/liba5vk-gpuclear.so
+clear_copy B8G8R8A8_UNORM: 64x48 pixels OK
+clear_copy R8G8B8A8_UNORM: 64x48 pixels OK
+copy_buffer_to_image: region 64x32 at (8,4) with row pitch 128 texels OK
+blit_nearest: 32x32 -> 64x64 OK
+glyph_atlas frame 0: 512 tiles / 524288 pixels OK (UCHE invalidate + color flush)
+glyph_atlas frame 1: 512 tiles / 524288 pixels OK (UCHE invalidate + color flush)
+glyph_atlas frame 2: 512 tiles / 524288 pixels OK (UCHE invalidate + color flush)
+glyph_atlas frame 3: 512 tiles / 524288 pixels OK (UCHE invalidate + color flush)
+msaa_resolve: 4x 32x16 clear+resolve OK
+push_descriptor: inline UBO draw Direct OK (center=[255, 0, 0, 255])
+push_descriptor: inline UBO draw Indirect OK (center=[255, 0, 0, 255])
+push_descriptor: inline UBO draw IndirectCount(1) OK (center=[255, 0, 0, 255])
+push_descriptor: inline UBO draw IndirectCount(0) OK (center=[0, 0, 0, 255])
+depth: LESS test enabled=true near_first=true OK (center=[255, 0, 0, 255])
+depth: LESS test enabled=true near_first=false OK (center=[255, 0, 0, 255])
+depth: LESS test enabled=false near_first=true OK (center=[0, 255, 0, 255])
+all transfer/glyph/MSAA/push/depth tests passed

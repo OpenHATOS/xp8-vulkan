@@ -1,0 +1,759 @@
+Assets unavailable; using flat-colour fallback. Run: cargo run -p openbuild-client --bin openbuild-assets
+2026-12-21T16:53:26.611324Z  INFO bevy_app::terminal_ctrl_c_handler: Skipping installing `Ctrl+C` handler as one was already installed. Please call `TerminalCtrlCHandlerPlugin::gracefully_exit` in your own `Ctrl+C` handler if you want Bevy to gracefully exit on `Ctrl+C`.
+2026-12-21T16:53:26.642685Z  INFO bevy_render::renderer: AdapterInfo { name: "Adreno 508 (a5vk-rs)", vendor: 20803, device: 1288, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "?", driver_info: "?", backend: Vulkan, subgroup_min_size: 4, subgroup_max_size: 128, transient_saves_memory: Some(false), limit_bucket: None }
+2026-12-21T16:53:27.012230Z  INFO openbuild_client: telemetry enabled service="openbuild-client" endpoint="http://127.0.0.1:4318"
+2026-12-21T16:53:27.015156Z  WARN client.run: bevy_core_pipeline::oit::resolve: OrderIndependentTransparencyPlugin not loaded. GPU lacks support: DownlevelFlags::FRAGMENT_WRITABLE_STORAGE.
+2026-12-21T16:53:27.015288Z  WARN client.run: bevy_core_pipeline::prepass::background_motion_vectors: BackgroundMotionVectorsPlugin not loaded. GPU lacks support for required downlevel capability flags: DownlevelFlags(INDEPENDENT_BLEND).
+2026-12-21T16:53:27.016188Z  INFO client.run: bevy_pbr::cluster: GPU clustering isn't supported on this device; falling back to CPU clustering.
+2026-12-21T16:53:27.016365Z  INFO client.run: bevy_render::batching::gpu_preprocessing: GPU preprocessing is not supported on this device. Falling back to CPU preprocessing.
+2026-12-21T16:53:27.016887Z  WARN client.run: bevy_pbr::ssao: ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5.
+2026-12-21T16:53:27.016932Z  INFO client.run: bevy_pbr::light_probe::generate: Disabling EnvironmentMapGenerationPlugin because compute is not supported on this platform. This is safe to ignore if you are not using EnvironmentMapGenerationPlugin.
+2026-12-21T16:53:27.017114Z  WARN client.run: bevy_pbr::atmosphere: AtmospherePlugin not loaded. GPU lacks support: `max_storage_textures_per_shader_stage` is 0
+2026-12-21T16:53:27.017831Z  INFO client.run: bevy_winit::system: Creating new window OpenBuild (66v0)
+2026-12-21T16:53:27.089239Z  INFO openbuild_client::official_sync: official Minecraft asset sync finished: Official Minecraft assets: sign in with Microsoft (join an online-mode server) to download
+2026-12-21T16:53:27.095968Z  INFO openbuild_client::app: connecting addr=HOST_USB_IP:25565 nickname=xp8test
+2026-12-21T16:53:27.322615Z  INFO client.run: bevy_render::render_resource::sparse_buffer_vec: Sparse buffer updates disabled. RenderDevice lacks support: max_storage_buffers_per_shader_stage (0) < 3.
+2026-12-21T16:53:27.491752Z  WARN openbuild_client::telemetry: slow client frame frame_ms=188.35111700000002
+2026-12-21T16:53:28.088299Z  WARN openbuild_client::telemetry: slow client frame frame_ms=596.5782710000001
+2026-12-21T16:53:28.498022Z  WARN openbuild_client::telemetry: slow client frame frame_ms=409.590075
+2026-12-21T16:53:28.657643Z  WARN openbuild_client::telemetry: slow client frame frame_ms=159.605378
+2026-12-21T16:53:28.878369Z  WARN openbuild_client::telemetry: slow client frame frame_ms=220.886039
+2026-12-21T16:53:29.073158Z  WARN openbuild_client::telemetry: slow client frame frame_ms=194.774216
+2026-12-21T16:53:29.287404Z  WARN openbuild_client::telemetry: slow client frame frame_ms=214.264815
+2026-12-21T16:53:29.393408Z  WARN openbuild_client::telemetry: slow client frame frame_ms=105.91104899999999
+2026-12-21T16:53:29.549466Z  WARN openbuild_client::telemetry: slow client frame frame_ms=156.125676
+2026-12-21T16:53:29.701154Z  WARN openbuild_client::telemetry: slow client frame frame_ms=151.681648
+2026-12-21T16:53:29.899692Z  WARN openbuild_client::telemetry: slow client frame frame_ms=198.564648
+2026-12-21T16:53:30.107928Z  WARN openbuild_client::telemetry: slow client frame frame_ms=208.18953000000002
+2026-12-21T16:53:30.243886Z  WARN openbuild_client::telemetry: slow client frame frame_ms=136.000023
+2026-12-21T16:53:30.437346Z  WARN openbuild_client::telemetry: slow client frame frame_ms=193.43311699999998
+2026-12-21T16:53:30.555720Z  WARN openbuild_client::telemetry: slow client frame frame_ms=118.367609
+2026-12-21T16:53:30.680933Z  WARN openbuild_client::telemetry: slow client frame frame_ms=125.25440700000001
+2026-12-21T16:53:30.808110Z  WARN openbuild_client::telemetry: slow client frame frame_ms=127.03618499999999
+2026-12-21T16:53:30.928972Z  WARN openbuild_client::telemetry: slow client frame frame_ms=120.99314
+2026-12-21T16:53:31.080441Z  WARN openbuild_client::telemetry: slow client frame frame_ms=151.463731
+2026-12-21T16:53:31.273464Z  WARN openbuild_client::telemetry: slow client frame frame_ms=192.92108299999998
+2026-12-21T16:53:31.421548Z  INFO openbuild_client::app: connected player_id=12 nickname=xp8test duration_ms=4322.112749000001
+2026-12-21T16:53:31.432294Z  WARN openbuild_client::telemetry: slow client frame frame_ms=158.71730200000002
+2026-12-21T16:53:31.619231Z  INFO openbuild_client::app: entered Playing as xp8test (id 12)
+2026-12-21T16:53:31.693014Z  INFO openbuild_client::official_sync: official Minecraft asset sync finished: Official Minecraft assets: sign in with Microsoft (join an online-mode server) to download
+2026-12-21T16:53:31.693377Z  INFO openbuild_client::chat::systems: Connections sign outbound Java chat and commands with a Mojang profile key when signed in; offline connections stay unsigned and enforcing servers reject unsigned chat. Reports are submitted to Mojang when an authenticated session and the required evidence are available, otherwise saved locally with the reason shown. Inbound signatures are matched for deletion but are not cryptographically verified.
+2026-12-21T16:53:31.712446Z  INFO openbuild_client::mods_runtime: client mods loaded server=HOST_USB_IP:25565 mods=[] disabled=[]
+2026-12-21T16:53:31.786393Z  WARN openbuild_client::telemetry: slow client frame frame_ms=354.198968
+2026-12-21T16:53:31.835848Z  INFO openbuild_client::mods_flow: client mods ready sent enabled=[]
+2026-12-21T16:53:36.189451Z  INFO openbuild_client::player: world loaded under the player at [0, 72, 0], physics started
+2026-12-21T16:53:36.614029Z  WARN openbuild_client::telemetry: slow client frame frame_ms=4757.397564
+2026-12-21T16:53:36.981484Z  WARN openbuild_client::telemetry: slow client frame frame_ms=367.469022
+2026-12-21T16:53:37.390596Z  INFO openbuild_client::world_view: world: 180 chunks loaded, 4 meshed, 166 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+2026-12-21T16:53:37.413982Z  WARN openbuild_client::telemetry: slow client frame frame_ms=432.507875
+2026-12-21T16:53:37.764934Z  INFO openbuild_client::player: position: sent 3 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:37.834019Z  WARN openbuild_client::telemetry: slow client frame frame_ms=420.029076
+2026-12-21T16:53:39.226081Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1392.06864
+2026-12-21T16:53:39.543749Z  WARN openbuild_client::telemetry: slow client frame frame_ms=317.657884
+2026-12-21T16:53:40.064731Z  INFO openbuild_client::world_view: world: 413 chunks loaded, 21 meshed, 369 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:40.081619Z  WARN openbuild_client::telemetry: slow client frame frame_ms=537.8832970000001
+2026-12-21T16:53:40.618562Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:40.750080Z  WARN openbuild_client::telemetry: slow client frame frame_ms=668.439392
+2026-12-21T16:53:41.191332Z  WARN openbuild_client::telemetry: slow client frame frame_ms=441.271974
+2026-12-21T16:53:41.598500Z  WARN openbuild_client::telemetry: slow client frame frame_ms=407.15209699999997
+2026-12-21T16:53:41.935204Z  INFO openbuild_client::world_view: world: 700 chunks loaded, 32 meshed, 624 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:41.949335Z  WARN openbuild_client::telemetry: slow client frame frame_ms=350.827132
+2026-12-21T16:53:42.377413Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:42.442187Z  WARN openbuild_client::telemetry: slow client frame frame_ms=492.85306499999996
+2026-12-21T16:53:43.088436Z  WARN openbuild_client::telemetry: slow client frame frame_ms=646.258782
+2026-12-21T16:53:43.600630Z  WARN openbuild_client::telemetry: slow client frame frame_ms=512.18507
+2026-12-21T16:53:44.428439Z  INFO openbuild_client::world_view: world: 1096 chunks loaded, 46 meshed, 988 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:44.444023Z  WARN openbuild_client::telemetry: slow client frame frame_ms=843.401342
+2026-12-21T16:53:45.228884Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:45.293880Z  WARN openbuild_client::telemetry: slow client frame frame_ms=849.8687630000001
+2026-12-21T16:53:45.669888Z  WARN openbuild_client::telemetry: slow client frame frame_ms=375.995567
+2026-12-21T16:53:46.174547Z  WARN openbuild_client::telemetry: slow client frame frame_ms=504.65331999999995
+2026-12-21T16:53:46.740571Z  INFO openbuild_client::world_view: world: 1428 chunks loaded, 56 meshed, 1288 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:46.756015Z  WARN openbuild_client::telemetry: slow client frame frame_ms=581.486493
+2026-12-21T16:53:47.242063Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:47.373709Z  WARN openbuild_client::telemetry: slow client frame frame_ms=617.6869499999999
+2026-12-21T16:53:47.691621Z  WARN openbuild_client::telemetry: slow client frame frame_ms=317.898146
+2026-12-21T16:53:48.099192Z  WARN openbuild_client::telemetry: slow client frame frame_ms=407.378817
+2026-12-21T16:53:48.673345Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 65 meshed, 1344 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:48.696619Z  WARN openbuild_client::telemetry: slow client frame frame_ms=597.633745
+2026-12-21T16:53:49.408046Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:49.520221Z  WARN openbuild_client::telemetry: slow client frame frame_ms=823.6058469999999
+2026-12-21T16:53:50.092092Z  WARN openbuild_client::telemetry: slow client frame frame_ms=571.861141
+2026-12-21T16:53:50.706820Z  WARN openbuild_client::telemetry: slow client frame frame_ms=614.718345
+2026-12-21T16:53:51.298428Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 76 meshed, 1312 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:51.324857Z  WARN openbuild_client::telemetry: slow client frame frame_ms=618.05716
+2026-12-21T16:53:51.960564Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:52.073769Z  WARN openbuild_client::telemetry: slow client frame frame_ms=748.9138290000001
+2026-12-21T16:53:52.687915Z  WARN openbuild_client::telemetry: slow client frame frame_ms=614.1338109999999
+2026-12-21T16:53:53.304823Z  WARN openbuild_client::telemetry: slow client frame frame_ms=616.914812
+2026-12-21T16:53:53.982708Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 86 meshed, 1280 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:54.012567Z  WARN openbuild_client::telemetry: slow client frame frame_ms=707.6433519999999
+2026-12-21T16:53:54.542757Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:54.641161Z  WARN openbuild_client::telemetry: slow client frame frame_ms=628.660796
+2026-12-21T16:53:55.431010Z  WARN openbuild_client::telemetry: slow client frame frame_ms=789.864462
+2026-12-21T16:53:56.026116Z  WARN openbuild_client::telemetry: slow client frame frame_ms=595.125818
+2026-12-21T16:53:56.697743Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 90 meshed, 1248 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:56.714328Z  WARN openbuild_client::telemetry: slow client frame frame_ms=688.138274
+2026-12-21T16:53:57.263106Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:57.365232Z  WARN openbuild_client::telemetry: slow client frame frame_ms=650.947188
+2026-12-21T16:53:57.973934Z  WARN openbuild_client::telemetry: slow client frame frame_ms=608.714102
+2026-12-21T16:53:58.619445Z  WARN openbuild_client::telemetry: slow client frame frame_ms=645.514823
+2026-12-21T16:53:59.164238Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 98 meshed, 1216 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:53:59.192653Z  WARN openbuild_client::telemetry: slow client frame frame_ms=573.15797
+2026-12-21T16:53:59.826062Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:53:59.952228Z  WARN openbuild_client::telemetry: slow client frame frame_ms=759.636321
+2026-12-21T16:54:00.667880Z  WARN openbuild_client::telemetry: slow client frame frame_ms=715.4981750000001
+2026-12-21T16:54:01.344483Z  WARN openbuild_client::telemetry: slow client frame frame_ms=676.7514060000001
+2026-12-21T16:54:02.052487Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 110 meshed, 1184 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:02.067140Z  WARN openbuild_client::telemetry: slow client frame frame_ms=722.6582040000001
+2026-12-21T16:54:02.512173Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:02.650386Z  WARN openbuild_client::telemetry: slow client frame frame_ms=583.175615
+2026-12-21T16:54:03.421225Z  WARN openbuild_client::telemetry: slow client frame frame_ms=770.919439
+2026-12-21T16:54:04.041269Z  WARN openbuild_client::telemetry: slow client frame frame_ms=620.0401370000001
+2026-12-21T16:54:04.785449Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 122 meshed, 1152 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:04.799899Z  WARN openbuild_client::telemetry: slow client frame frame_ms=758.622411
+2026-12-21T16:54:05.302895Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:05.449251Z  WARN openbuild_client::telemetry: slow client frame frame_ms=649.353484
+2026-12-21T16:54:06.081709Z  WARN openbuild_client::telemetry: slow client frame frame_ms=632.458937
+2026-12-21T16:54:06.615426Z  WARN openbuild_client::telemetry: slow client frame frame_ms=533.691511
+2026-12-21T16:54:07.351589Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 126 meshed, 1120 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:07.381328Z  WARN openbuild_client::telemetry: slow client frame frame_ms=765.92744
+2026-12-21T16:54:07.991557Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:08.134466Z  WARN openbuild_client::telemetry: slow client frame frame_ms=752.9915550000001
+2026-12-21T16:54:08.790220Z  WARN openbuild_client::telemetry: slow client frame frame_ms=655.906219
+2026-12-21T16:54:09.620570Z  WARN openbuild_client::telemetry: slow client frame frame_ms=830.332541
+2026-12-21T16:54:10.400188Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 136 meshed, 1088 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:10.418537Z  WARN openbuild_client::telemetry: slow client frame frame_ms=797.977048
+2026-12-21T16:54:11.028160Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:11.131857Z  WARN openbuild_client::telemetry: slow client frame frame_ms=713.3113450000001
+2026-12-21T16:54:11.924479Z  WARN openbuild_client::telemetry: slow client frame frame_ms=792.637755
+2026-12-21T16:54:12.720543Z  WARN openbuild_client::telemetry: slow client frame frame_ms=796.056207
+2026-12-21T16:54:13.478671Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 144 meshed, 1056 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:13.495450Z  WARN openbuild_client::telemetry: slow client frame frame_ms=774.9209139999999
+2026-12-21T16:54:14.079312Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:14.224201Z  WARN openbuild_client::telemetry: slow client frame frame_ms=728.735938
+2026-12-21T16:54:15.029720Z  WARN openbuild_client::telemetry: slow client frame frame_ms=805.533276
+2026-12-21T16:54:15.766408Z  WARN openbuild_client::telemetry: slow client frame frame_ms=736.673209
+2026-12-21T16:54:16.460935Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 153 meshed, 1024 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:16.475994Z  WARN openbuild_client::telemetry: slow client frame frame_ms=709.5736740000001
+2026-12-21T16:54:17.096445Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:17.254200Z  WARN openbuild_client::telemetry: slow client frame frame_ms=778.225615
+2026-12-21T16:54:17.974912Z  WARN openbuild_client::telemetry: slow client frame frame_ms=720.7034060000001
+2026-12-21T16:54:18.678089Z  WARN openbuild_client::telemetry: slow client frame frame_ms=703.084116
+2026-12-21T16:54:19.496867Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 158 meshed, 992 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:19.521888Z  WARN openbuild_client::telemetry: slow client frame frame_ms=843.902233
+2026-12-21T16:54:20.193196Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:20.296008Z  WARN openbuild_client::telemetry: slow client frame frame_ms=774.107057
+2026-12-21T16:54:20.975250Z  WARN openbuild_client::telemetry: slow client frame frame_ms=679.259698
+2026-12-21T16:54:22.025740Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1050.3388929999999
+2026-12-21T16:54:22.961489Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 173 meshed, 960 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:22.995398Z  WARN openbuild_client::telemetry: slow client frame frame_ms=969.7889859999999
+2026-12-21T16:54:23.758121Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:23.893285Z  WARN openbuild_client::telemetry: slow client frame frame_ms=897.8938029999999
+2026-12-21T16:54:24.589353Z  WARN openbuild_client::telemetry: slow client frame frame_ms=696.064402
+2026-12-21T16:54:25.434052Z  WARN openbuild_client::telemetry: slow client frame frame_ms=844.701611
+2026-12-21T16:54:26.176966Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 186 meshed, 928 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:26.204884Z  WARN openbuild_client::telemetry: slow client frame frame_ms=770.834232
+2026-12-21T16:54:26.972909Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:27.116122Z  WARN openbuild_client::telemetry: slow client frame frame_ms=911.238075
+2026-12-21T16:54:27.965005Z  WARN openbuild_client::telemetry: slow client frame frame_ms=848.879336
+2026-12-21T16:54:28.900424Z  WARN openbuild_client::telemetry: slow client frame frame_ms=935.4177559999999
+2026-12-21T16:54:29.749729Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 202 meshed, 896 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:29.778390Z  WARN openbuild_client::telemetry: slow client frame frame_ms=877.984557
+2026-12-21T16:54:30.685520Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:30.769499Z  WARN openbuild_client::telemetry: slow client frame frame_ms=991.08975
+2026-12-21T16:54:31.753262Z  WARN openbuild_client::telemetry: slow client frame frame_ms=983.6628969999999
+2026-12-21T16:54:32.608480Z  WARN openbuild_client::telemetry: slow client frame frame_ms=855.337904
+2026-12-21T16:54:33.494796Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 217 meshed, 864 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:33.525223Z  WARN openbuild_client::telemetry: slow client frame frame_ms=916.727265
+2026-12-21T16:54:34.378137Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:34.467913Z  WARN openbuild_client::telemetry: slow client frame frame_ms=942.6878370000001
+2026-12-21T16:54:35.310020Z  WARN openbuild_client::telemetry: slow client frame frame_ms=842.116758
+2026-12-21T16:54:36.194453Z  WARN openbuild_client::telemetry: slow client frame frame_ms=884.354635
+2026-12-21T16:54:37.059676Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 222 meshed, 832 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:37.083114Z  WARN openbuild_client::telemetry: slow client frame frame_ms=888.744393
+2026-12-21T16:54:37.960928Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:38.099280Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1016.152819
+2026-12-21T16:54:38.949122Z  WARN openbuild_client::telemetry: slow client frame frame_ms=849.813508
+2026-12-21T16:54:39.950780Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1001.684688
+2026-12-21T16:54:40.914198Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 235 meshed, 800 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:40.945124Z  WARN openbuild_client::telemetry: slow client frame frame_ms=994.193357
+2026-12-21T16:54:41.697633Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:41.774801Z  WARN openbuild_client::telemetry: slow client frame frame_ms=829.6720210000001
+2026-12-21T16:54:42.811548Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1036.898632
+2026-12-21T16:54:43.824242Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1012.702754
+2026-12-21T16:54:44.792730Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 250 meshed, 768 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:44.825864Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1001.587658
+2026-12-21T16:54:45.792150Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:45.871996Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1046.1605439999998
+2026-12-21T16:54:47.067576Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1195.5665079999999
+2026-12-21T16:54:48.133642Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1066.0842180000002
+2026-12-21T16:54:49.129404Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 267 meshed, 736 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:49.165163Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1031.527987
+2026-12-21T16:54:50.112473Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:50.243237Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1078.082131
+2026-12-21T16:54:51.256406Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1013.165829
+2026-12-21T16:54:52.576332Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1319.912892
+2026-12-21T16:54:53.568909Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 274 meshed, 704 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:53.599292Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1022.961755
+2026-12-21T16:54:54.521041Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:54.661349Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1062.047952
+2026-12-21T16:54:55.641002Z  WARN openbuild_client::telemetry: slow client frame frame_ms=979.654394
+2026-12-21T16:54:56.509554Z  WARN openbuild_client::telemetry: slow client frame frame_ms=868.562178
+2026-12-21T16:54:57.575174Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 284 meshed, 672 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:54:57.614264Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1104.726301
+2026-12-21T16:54:58.582127Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:54:58.665146Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1050.846241
+2026-12-21T16:54:59.957453Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1291.922937
+2026-12-21T16:55:00.954433Z  WARN openbuild_client::telemetry: slow client frame frame_ms=997.37608
+2026-12-21T16:55:02.171691Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 302 meshed, 640 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:02.209272Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1254.839455
+2026-12-21T16:55:03.149589Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:03.299863Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1090.452546
+2026-12-21T16:55:04.381274Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1081.556626
+2026-12-21T16:55:05.468217Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1086.921179
+2026-12-21T16:55:06.690718Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 313 meshed, 608 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:06.715315Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1247.1140599999999
+2026-12-21T16:55:07.623699Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:07.755394Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1040.095574
+2026-12-21T16:55:08.773002Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1017.606266
+2026-12-21T16:55:09.985820Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1212.8075680000002
+2026-12-21T16:55:11.189642Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 331 meshed, 576 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:11.224880Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1238.9867889999998
+2026-12-21T16:55:12.176636Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:12.277406Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1052.550676
+2026-12-21T16:55:13.386975Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1109.6189789999999
+2026-12-21T16:55:14.501769Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1114.788114
+2026-12-21T16:55:15.553152Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 331 meshed, 544 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:15.574979Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1073.210603
+2026-12-21T16:55:16.641891Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:16.756136Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1181.153797
+2026-12-21T16:55:17.739999Z  WARN openbuild_client::telemetry: slow client frame frame_ms=983.84686
+2026-12-21T16:55:18.912032Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1172.0347499999998
+2026-12-21T16:55:20.000032Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 348 meshed, 512 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:20.025111Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1113.094671
+2026-12-21T16:55:21.143860Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:21.268205Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1243.043784
+2026-12-21T16:55:22.468153Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1200.0172069999999
+2026-12-21T16:55:23.714253Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1246.0210359999999
+2026-12-21T16:55:24.856175Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 368 meshed, 480 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:24.879670Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1165.4791
+2026-12-21T16:55:26.014913Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:26.183902Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1304.231947
+2026-12-21T16:55:27.309725Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1125.820503
+2026-12-21T16:55:28.433114Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1123.3878370000002
+2026-12-21T16:55:29.564623Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 387 meshed, 448 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:29.596223Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1162.9659649999999
+2026-12-21T16:55:30.603355Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:30.678065Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1081.9843899999998
+2026-12-21T16:55:31.830439Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1152.367485
+2026-12-21T16:55:33.016083Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1185.651681
+2026-12-21T16:55:34.062165Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 399 meshed, 416 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:34.081475Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1065.3658859999998
+2026-12-21T16:55:35.093629Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:35.233294Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1151.773681
+2026-12-21T16:55:36.413056Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1179.850617
+2026-12-21T16:55:37.507111Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1094.031209
+2026-12-21T16:55:38.671669Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 414 meshed, 384 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:38.698716Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1191.629727
+2026-12-21T16:55:39.742204Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:39.819565Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1120.841786
+2026-12-21T16:55:41.078606Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1259.044997
+2026-12-21T16:55:42.156021Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1077.4018729999998
+2026-12-21T16:55:43.310762Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 434 meshed, 352 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:43.348834Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1192.781763
+2026-12-21T16:55:44.338171Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:44.449750Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1100.964363
+2026-12-21T16:55:45.647511Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1197.602251
+2026-12-21T16:55:46.887734Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1240.3811199999998
+2026-12-21T16:55:47.932980Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 463 meshed, 320 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:47.949645Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1061.909051
+2026-12-21T16:55:49.295659Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:49.457331Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1507.6876619999998
+2026-12-21T16:55:50.443668Z  WARN openbuild_client::telemetry: slow client frame frame_ms=986.336456
+2026-12-21T16:55:51.572782Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1129.0170289999999
+2026-12-21T16:55:52.748615Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 474 meshed, 288 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:52.761505Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1188.813987
+2026-12-21T16:55:53.679282Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:53.798632Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1037.111347
+2026-12-21T16:55:54.986589Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1187.8695050000001
+2026-12-21T16:55:56.119564Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1132.6837620000001
+2026-12-21T16:55:57.250386Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 500 meshed, 256 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:55:57.265572Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1146.405328
+2026-12-21T16:55:58.360161Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:55:58.440068Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1174.488566
+2026-12-21T16:55:59.569999Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1129.9198450000001
+2026-12-21T16:56:00.755474Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1185.479808
+2026-12-21T16:56:01.920121Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 520 meshed, 224 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:01.947296Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1191.8331150000001
+2026-12-21T16:56:02.943710Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:03.019569Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1072.219145
+2026-12-21T16:56:04.177461Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1157.924229
+2026-12-21T16:56:05.409721Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1232.273486
+2026-12-21T16:56:06.513389Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 542 meshed, 192 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:06.551303Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1141.557184
+2026-12-21T16:56:07.496548Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:07.632890Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1081.614705
+2026-12-21T16:56:08.760423Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1127.52942
+2026-12-21T16:56:09.842840Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1082.424343
+2026-12-21T16:56:10.967929Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 570 meshed, 160 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:10.982215Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1139.3796759999998
+2026-12-21T16:56:12.035249Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:12.117069Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1134.852418
+2026-12-21T16:56:13.370250Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1253.175498
+2026-12-21T16:56:14.478836Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1108.593511
+2026-12-21T16:56:15.550184Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 598 meshed, 128 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:15.567256Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1088.361138
+2026-12-21T16:56:16.664974Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:16.741496Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1174.300702
+2026-12-21T16:56:17.932325Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1190.81306
+2026-12-21T16:56:19.006731Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1074.422385
+2026-12-21T16:56:20.241514Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 626 meshed, 96 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:20.266996Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1260.22886
+2026-12-21T16:56:21.283282Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:21.362353Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1095.39575
+2026-12-21T16:56:22.536572Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1174.2148690000001
+2026-12-21T16:56:23.698864Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1162.29456
+2026-12-21T16:56:24.885156Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 654 meshed, 64 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:24.904133Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1205.258327
+2026-12-21T16:56:26.006075Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:26.137228Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1233.106148
+2026-12-21T16:56:27.145183Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1007.932691
+2026-12-21T16:56:28.381214Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1236.04793
+2026-12-21T16:56:29.513550Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 686 meshed, 32 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:29.529365Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1148.129036
+2026-12-21T16:56:30.551464Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:30.625916Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1096.571485
+2026-12-21T16:56:31.817316Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1191.401345
+2026-12-21T16:56:33.003762Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1186.449398
+2026-12-21T16:56:34.189512Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 718 meshed, 0 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:34.214891Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1211.118143
+2026-12-21T16:56:35.235170Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:35.247959Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1033.074147
+2026-12-21T16:56:36.562472Z  WARN openbuild_client::telemetry: slow client frame frame_ms=1314.4991830000001
+2026-12-21T16:56:37.134726Z  WARN openbuild_client::telemetry: slow client frame frame_ms=572.2750580000001
+2026-12-21T16:56:37.663629Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:37.681044Z  WARN openbuild_client::telemetry: slow client frame frame_ms=546.311724
+2026-12-21T16:56:38.185090Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:38.201818Z  WARN openbuild_client::telemetry: slow client frame frame_ms=520.768133
+2026-12-21T16:56:38.703346Z  WARN openbuild_client::telemetry: slow client frame frame_ms=501.52618000000007
+2026-12-21T16:56:39.221456Z  WARN openbuild_client::telemetry: slow client frame frame_ms=518.1084860000001
+2026-12-21T16:56:39.892844Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:39.905341Z  WARN openbuild_client::telemetry: slow client frame frame_ms=683.855506
+2026-12-21T16:56:40.422629Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:40.439389Z  WARN openbuild_client::telemetry: slow client frame frame_ms=534.0888630000001
+2026-12-21T16:56:40.984136Z  WARN openbuild_client::telemetry: slow client frame frame_ms=544.745
+2026-12-21T16:56:41.571503Z  WARN openbuild_client::telemetry: slow client frame frame_ms=587.35616
+2026-12-21T16:56:42.068124Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:42.080373Z  WARN openbuild_client::telemetry: slow client frame frame_ms=508.862251
+2026-12-21T16:56:42.602678Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:42.619041Z  WARN openbuild_client::telemetry: slow client frame frame_ms=538.677423
+2026-12-21T16:56:43.133119Z  WARN openbuild_client::telemetry: slow client frame frame_ms=514.087846
+2026-12-21T16:56:43.613952Z  WARN openbuild_client::telemetry: slow client frame frame_ms=480.813024
+2026-12-21T16:56:44.150544Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:44.166228Z  WARN openbuild_client::telemetry: slow client frame frame_ms=552.2723739999999
+2026-12-21T16:56:44.751798Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:44.769154Z  WARN openbuild_client::telemetry: slow client frame frame_ms=602.937316
+2026-12-21T16:56:45.232790Z  WARN openbuild_client::telemetry: slow client frame frame_ms=463.63779900000003
+2026-12-21T16:56:45.902713Z  WARN openbuild_client::telemetry: slow client frame frame_ms=669.919096
+2026-12-21T16:56:46.400136Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:46.413270Z  WARN openbuild_client::telemetry: slow client frame frame_ms=510.5596019999999
+2026-12-21T16:56:46.994762Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:47.010996Z  WARN openbuild_client::telemetry: slow client frame frame_ms=597.725109
+2026-12-21T16:56:47.628413Z  WARN openbuild_client::telemetry: slow client frame frame_ms=617.420448
+2026-12-21T16:56:48.170892Z  WARN openbuild_client::telemetry: slow client frame frame_ms=542.472751
+2026-12-21T16:56:48.734828Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:48.746128Z  WARN openbuild_client::telemetry: slow client frame frame_ms=575.227622
+2026-12-21T16:56:49.290564Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:49.307092Z  WARN openbuild_client::telemetry: slow client frame frame_ms=560.9797
+2026-12-21T16:56:49.823277Z  WARN openbuild_client::telemetry: slow client frame frame_ms=516.186552
+2026-12-21T16:56:50.446010Z  WARN openbuild_client::telemetry: slow client frame frame_ms=622.723074
+2026-12-21T16:56:50.995177Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:51.010759Z  WARN openbuild_client::telemetry: slow client frame frame_ms=564.749507
+2026-12-21T16:56:51.524183Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:51.539884Z  WARN openbuild_client::telemetry: slow client frame frame_ms=529.131604
+2026-12-21T16:56:52.053378Z  WARN openbuild_client::telemetry: slow client frame frame_ms=513.494093
+2026-12-21T16:56:52.679925Z  WARN openbuild_client::telemetry: slow client frame frame_ms=626.553193
+2026-12-21T16:56:53.241922Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:53.255444Z  WARN openbuild_client::telemetry: slow client frame frame_ms=575.512155
+2026-12-21T16:56:53.779464Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:53.795569Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.119617
+2026-12-21T16:56:54.321475Z  WARN openbuild_client::telemetry: slow client frame frame_ms=525.9199249999999
+2026-12-21T16:56:54.980188Z  WARN openbuild_client::telemetry: slow client frame frame_ms=658.7030609999999
+2026-12-21T16:56:55.496776Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:55.515045Z  WARN openbuild_client::telemetry: slow client frame frame_ms=534.860013
+2026-12-21T16:56:56.020457Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:56.036740Z  WARN openbuild_client::telemetry: slow client frame frame_ms=521.6951680000001
+2026-12-21T16:56:56.562758Z  WARN openbuild_client::telemetry: slow client frame frame_ms=526.021852
+2026-12-21T16:56:57.117276Z  WARN openbuild_client::telemetry: slow client frame frame_ms=554.5242059999999
+2026-12-21T16:56:57.652239Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:57.663065Z  WARN openbuild_client::telemetry: slow client frame frame_ms=545.789796
+2026-12-21T16:56:58.301460Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:56:58.317597Z  WARN openbuild_client::telemetry: slow client frame frame_ms=654.519608
+2026-12-21T16:56:58.873399Z  WARN openbuild_client::telemetry: slow client frame frame_ms=555.795305
+2026-12-21T16:56:59.394478Z  WARN openbuild_client::telemetry: slow client frame frame_ms=521.079228
+2026-12-21T16:56:59.967483Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:56:59.983216Z  WARN openbuild_client::telemetry: slow client frame frame_ms=588.7432500000001
+2026-12-21T16:57:00.513579Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:00.529118Z  WARN openbuild_client::telemetry: slow client frame frame_ms=545.916984
+2026-12-21T16:57:01.118854Z  WARN openbuild_client::telemetry: slow client frame frame_ms=589.717889
+2026-12-21T16:57:01.682065Z  WARN openbuild_client::telemetry: slow client frame frame_ms=563.208929
+2026-12-21T16:57:02.211581Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:02.224768Z  WARN openbuild_client::telemetry: slow client frame frame_ms=542.710825
+2026-12-21T16:57:02.763854Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:02.783350Z  WARN openbuild_client::telemetry: slow client frame frame_ms=558.579379
+2026-12-21T16:57:03.329674Z  WARN openbuild_client::telemetry: slow client frame frame_ms=546.330424
+2026-12-21T16:57:03.936567Z  WARN openbuild_client::telemetry: slow client frame frame_ms=606.903375
+2026-12-21T16:57:04.450456Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:04.466222Z  WARN openbuild_client::telemetry: slow client frame frame_ms=529.595669
+2026-12-21T16:57:04.984350Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:04.997564Z  WARN openbuild_client::telemetry: slow client frame frame_ms=531.402551
+2026-12-21T16:57:05.538410Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.822068
+2026-12-21T16:57:06.077405Z  WARN openbuild_client::telemetry: slow client frame frame_ms=539.002373
+2026-12-21T16:57:06.551499Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:06.564303Z  WARN openbuild_client::telemetry: slow client frame frame_ms=486.911904
+2026-12-21T16:57:07.077012Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:07.094225Z  WARN openbuild_client::telemetry: slow client frame frame_ms=529.8756169999999
+2026-12-21T16:57:07.592678Z  WARN openbuild_client::telemetry: slow client frame frame_ms=498.494607
+2026-12-21T16:57:08.227939Z  WARN openbuild_client::telemetry: slow client frame frame_ms=635.2432289999999
+2026-12-21T16:57:08.790088Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:08.803824Z  WARN openbuild_client::telemetry: slow client frame frame_ms=575.907834
+2026-12-21T16:57:09.441681Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:09.455722Z  WARN openbuild_client::telemetry: slow client frame frame_ms=651.898504
+2026-12-21T16:57:10.027895Z  WARN openbuild_client::telemetry: slow client frame frame_ms=572.171621
+2026-12-21T16:57:10.550063Z  WARN openbuild_client::telemetry: slow client frame frame_ms=522.160066
+2026-12-21T16:57:11.137976Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:11.152088Z  WARN openbuild_client::telemetry: slow client frame frame_ms=602.034293
+2026-12-21T16:57:11.724967Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:11.742388Z  WARN openbuild_client::telemetry: slow client frame frame_ms=590.294142
+2026-12-21T16:57:12.251914Z  WARN openbuild_client::telemetry: slow client frame frame_ms=509.51762
+2026-12-21T16:57:12.882739Z  WARN openbuild_client::telemetry: slow client frame frame_ms=630.834565
+2026-12-21T16:57:13.378415Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:13.395644Z  WARN openbuild_client::telemetry: slow client frame frame_ms=512.89404
+2026-12-21T16:57:13.890234Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:13.907662Z  WARN openbuild_client::telemetry: slow client frame frame_ms=512.000182
+2026-12-21T16:57:14.397669Z  WARN openbuild_client::telemetry: slow client frame frame_ms=490.037749
+2026-12-21T16:57:14.975590Z  WARN openbuild_client::telemetry: slow client frame frame_ms=577.888259
+2026-12-21T16:57:15.551455Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:15.562672Z  WARN openbuild_client::telemetry: slow client frame frame_ms=587.1061090000001
+2026-12-21T16:57:16.140092Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:16.155909Z  WARN openbuild_client::telemetry: slow client frame frame_ms=593.2338940000001
+2026-12-21T16:57:16.783521Z  WARN openbuild_client::telemetry: slow client frame frame_ms=627.60575
+2026-12-21T16:57:17.372169Z  WARN openbuild_client::telemetry: slow client frame frame_ms=588.669813
+2026-12-21T16:57:17.941562Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:17.953221Z  WARN openbuild_client::telemetry: slow client frame frame_ms=581.048063
+2026-12-21T16:57:18.498530Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:18.511756Z  WARN openbuild_client::telemetry: slow client frame frame_ms=558.525161
+2026-12-21T16:57:19.177629Z  WARN openbuild_client::telemetry: slow client frame frame_ms=665.886164
+2026-12-21T16:57:19.706565Z  WARN openbuild_client::telemetry: slow client frame frame_ms=528.923115
+2026-12-21T16:57:20.291589Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:20.305212Z  WARN openbuild_client::telemetry: slow client frame frame_ms=598.639228
+2026-12-21T16:57:20.816329Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:20.827574Z  WARN openbuild_client::telemetry: slow client frame frame_ms=522.3826190000001
+2026-12-21T16:57:21.358691Z  WARN openbuild_client::telemetry: slow client frame frame_ms=531.102082
+2026-12-21T16:57:21.912214Z  WARN openbuild_client::telemetry: slow client frame frame_ms=553.525245
+2026-12-21T16:57:22.442753Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:22.457540Z  WARN openbuild_client::telemetry: slow client frame frame_ms=545.3192740000001
+2026-12-21T16:57:22.953899Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:22.970522Z  WARN openbuild_client::telemetry: slow client frame frame_ms=512.979405
+2026-12-21T16:57:23.538144Z  WARN openbuild_client::telemetry: slow client frame frame_ms=567.637905
+2026-12-21T16:57:24.063751Z  WARN openbuild_client::telemetry: slow client frame frame_ms=525.561539
+2026-12-21T16:57:24.591091Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:24.604483Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.769412
+2026-12-21T16:57:25.109566Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:25.124185Z  WARN openbuild_client::telemetry: slow client frame frame_ms=519.713391
+2026-12-21T16:57:25.721290Z  WARN openbuild_client::telemetry: slow client frame frame_ms=597.092763
+2026-12-21T16:57:26.242214Z  WARN openbuild_client::telemetry: slow client frame frame_ms=520.939125
+2026-12-21T16:57:26.770658Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:26.783897Z  WARN openbuild_client::telemetry: slow client frame frame_ms=541.652436
+2026-12-21T16:57:27.412913Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:27.425736Z  WARN openbuild_client::telemetry: slow client frame frame_ms=641.865392
+2026-12-21T16:57:27.996251Z  WARN openbuild_client::telemetry: slow client frame frame_ms=570.503907
+2026-12-21T16:57:28.537028Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.7775889999999
+2026-12-21T16:57:29.020134Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:29.035239Z  WARN openbuild_client::telemetry: slow client frame frame_ms=498.210856
+2026-12-21T16:57:29.643703Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:29.660794Z  WARN openbuild_client::telemetry: slow client frame frame_ms=625.572358
+2026-12-21T16:57:30.176286Z  WARN openbuild_client::telemetry: slow client frame frame_ms=515.477175
+2026-12-21T16:57:30.742951Z  WARN openbuild_client::telemetry: slow client frame frame_ms=566.652798
+2026-12-21T16:57:31.263266Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:31.279011Z  WARN openbuild_client::telemetry: slow client frame frame_ms=536.06205
+2026-12-21T16:57:31.811258Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:31.822186Z  WARN openbuild_client::telemetry: slow client frame frame_ms=543.184057
+2026-12-21T16:57:32.312005Z  WARN openbuild_client::telemetry: slow client frame frame_ms=489.82624000000004
+2026-12-21T16:57:32.900260Z  WARN openbuild_client::telemetry: slow client frame frame_ms=588.2427799999999
+2026-12-21T16:57:33.446671Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:33.461498Z  WARN openbuild_client::telemetry: slow client frame frame_ms=561.2419950000001
+2026-12-21T16:57:33.993393Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:34.008572Z  WARN openbuild_client::telemetry: slow client frame frame_ms=547.062771
+2026-12-21T16:57:34.490939Z  WARN openbuild_client::telemetry: slow client frame frame_ms=482.377303
+2026-12-21T16:57:35.161046Z  WARN openbuild_client::telemetry: slow client frame frame_ms=670.111703
+2026-12-21T16:57:35.726959Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:35.741233Z  WARN openbuild_client::telemetry: slow client frame frame_ms=580.196134
+2026-12-21T16:57:36.281149Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:36.293933Z  WARN openbuild_client::telemetry: slow client frame frame_ms=552.690242
+2026-12-21T16:57:36.865516Z  WARN openbuild_client::telemetry: slow client frame frame_ms=571.577245
+2026-12-21T16:57:37.387844Z  WARN openbuild_client::telemetry: slow client frame frame_ms=522.32413
+2026-12-21T16:57:37.907418Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:37.923447Z  WARN openbuild_client::telemetry: slow client frame frame_ms=535.604913
+2026-12-21T16:57:38.473251Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:38.489582Z  WARN openbuild_client::telemetry: slow client frame frame_ms=566.1371710000001
+2026-12-21T16:57:38.967811Z  WARN openbuild_client::telemetry: slow client frame frame_ms=478.22249500000004
+2026-12-21T16:57:39.533430Z  WARN openbuild_client::telemetry: slow client frame frame_ms=565.6408670000001
+2026-12-21T16:57:40.022782Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:40.038742Z  WARN openbuild_client::telemetry: slow client frame frame_ms=505.28854099999995
+2026-12-21T16:57:40.569706Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:40.585619Z  WARN openbuild_client::telemetry: slow client frame frame_ms=546.890479
+2026-12-21T16:57:41.101548Z  WARN openbuild_client::telemetry: slow client frame frame_ms=515.92249
+2026-12-21T16:57:41.695528Z  WARN openbuild_client::telemetry: slow client frame frame_ms=593.9786369999999
+2026-12-21T16:57:42.192391Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:42.208274Z  WARN openbuild_client::telemetry: slow client frame frame_ms=512.750863
+2026-12-21T16:57:42.731740Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:42.748288Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.003003
+2026-12-21T16:57:43.214776Z  WARN openbuild_client::telemetry: slow client frame frame_ms=466.492136
+2026-12-21T16:57:43.887322Z  WARN openbuild_client::telemetry: slow client frame frame_ms=672.550255
+2026-12-21T16:57:44.442375Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:44.455467Z  WARN openbuild_client::telemetry: slow client frame frame_ms=568.1461370000001
+2026-12-21T16:57:45.005097Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:45.021195Z  WARN openbuild_client::telemetry: slow client frame frame_ms=565.728628
+2026-12-21T16:57:45.567993Z  WARN openbuild_client::telemetry: slow client frame frame_ms=546.79824
+2026-12-21T16:57:46.057864Z  WARN openbuild_client::telemetry: slow client frame frame_ms=489.871396
+2026-12-21T16:57:46.670524Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:46.685040Z  WARN openbuild_client::telemetry: slow client frame frame_ms=627.17226
+2026-12-21T16:57:47.210550Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:47.227421Z  WARN openbuild_client::telemetry: slow client frame frame_ms=542.378274
+2026-12-21T16:57:47.748001Z  WARN openbuild_client::telemetry: slow client frame frame_ms=520.5848520000001
+2026-12-21T16:57:48.270675Z  WARN openbuild_client::telemetry: slow client frame frame_ms=522.66731
+2026-12-21T16:57:48.756736Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:48.767378Z  WARN openbuild_client::telemetry: slow client frame frame_ms=496.712465
+2026-12-21T16:57:49.297174Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:49.312792Z  WARN openbuild_client::telemetry: slow client frame frame_ms=545.412765
+2026-12-21T16:57:49.808933Z  WARN openbuild_client::telemetry: slow client frame frame_ms=496.14689
+2026-12-21T16:57:50.325997Z  WARN openbuild_client::telemetry: slow client frame frame_ms=517.072183
+2026-12-21T16:57:50.824815Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:50.841075Z  WARN openbuild_client::telemetry: slow client frame frame_ms=515.07483
+2026-12-21T16:57:51.351942Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:51.365178Z  WARN openbuild_client::telemetry: slow client frame frame_ms=524.090753
+2026-12-21T16:57:51.884115Z  WARN openbuild_client::telemetry: slow client frame frame_ms=518.954846
+2026-12-21T16:57:52.366182Z  WARN openbuild_client::telemetry: slow client frame frame_ms=482.066209
+2026-12-21T16:57:52.867097Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:52.883153Z  WARN openbuild_client::telemetry: slow client frame frame_ms=516.944317
+2026-12-21T16:57:53.393959Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:53.406390Z  WARN openbuild_client::telemetry: slow client frame frame_ms=523.256791
+2026-12-21T16:57:54.043670Z  WARN openbuild_client::telemetry: slow client frame frame_ms=637.269124
+2026-12-21T16:57:54.634112Z  WARN openbuild_client::telemetry: slow client frame frame_ms=590.443155
+2026-12-21T16:57:55.181234Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:55.191387Z  WARN openbuild_client::telemetry: slow client frame frame_ms=557.290521
+2026-12-21T16:57:55.706574Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:55.723818Z  WARN openbuild_client::telemetry: slow client frame frame_ms=532.410995
+2026-12-21T16:57:56.247405Z  WARN openbuild_client::telemetry: slow client frame frame_ms=523.6061149999999
+2026-12-21T16:57:56.968261Z  WARN openbuild_client::telemetry: slow client frame frame_ms=720.854043
+2026-12-21T16:57:57.488089Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:57.498552Z  WARN openbuild_client::telemetry: slow client frame frame_ms=530.2834859999999
+2026-12-21T16:57:58.096076Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:57:58.112485Z  WARN openbuild_client::telemetry: slow client frame frame_ms=613.8691349999999
+2026-12-21T16:57:58.735970Z  WARN openbuild_client::telemetry: slow client frame frame_ms=623.54011
+2026-12-21T16:57:59.369831Z  WARN openbuild_client::telemetry: slow client frame frame_ms=633.879684
+2026-12-21T16:57:59.917959Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:57:59.928866Z  WARN openbuild_client::telemetry: slow client frame frame_ms=559.03407
+2026-12-21T16:58:00.457798Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:00.474589Z  WARN openbuild_client::telemetry: slow client frame frame_ms=545.70209
+2026-12-21T16:58:01.016321Z  WARN openbuild_client::telemetry: slow client frame frame_ms=541.742594
+2026-12-21T16:58:01.604046Z  WARN openbuild_client::telemetry: slow client frame frame_ms=587.738353
+2026-12-21T16:58:02.121707Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:02.137093Z  WARN openbuild_client::telemetry: slow client frame frame_ms=533.0266740000001
+2026-12-21T16:58:02.675779Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:02.689900Z  WARN openbuild_client::telemetry: slow client frame frame_ms=552.819566
+2026-12-21T16:58:03.214250Z  WARN openbuild_client::telemetry: slow client frame frame_ms=524.3427849999999
+2026-12-21T16:58:03.778613Z  WARN openbuild_client::telemetry: slow client frame frame_ms=564.364925
+2026-12-21T16:58:04.306209Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:04.319486Z  WARN openbuild_client::telemetry: slow client frame frame_ms=540.8672789999999
+2026-12-21T16:58:04.862126Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:04.881170Z  WARN openbuild_client::telemetry: slow client frame frame_ms=561.674185
+2026-12-21T16:58:05.378436Z  WARN openbuild_client::telemetry: slow client frame frame_ms=497.2895
+2026-12-21T16:58:06.012291Z  WARN openbuild_client::telemetry: slow client frame frame_ms=633.840673
+2026-12-21T16:58:06.515100Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:06.528371Z  WARN openbuild_client::telemetry: slow client frame frame_ms=516.079419
+2026-12-21T16:58:07.060095Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:07.075072Z  WARN openbuild_client::telemetry: slow client frame frame_ms=546.704333
+2026-12-21T16:58:07.710686Z  WARN openbuild_client::telemetry: slow client frame frame_ms=635.612712
+2026-12-21T16:58:08.271807Z  WARN openbuild_client::telemetry: slow client frame frame_ms=561.120641
+2026-12-21T16:58:08.862258Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:08.878897Z  WARN openbuild_client::telemetry: slow client frame frame_ms=607.0856180000001
+2026-12-21T16:58:09.374444Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:09.388841Z  WARN openbuild_client::telemetry: slow client frame frame_ms=509.946998
+2026-12-21T16:58:09.927906Z  WARN openbuild_client::telemetry: slow client frame frame_ms=539.062324
+2026-12-21T16:58:10.450594Z  WARN openbuild_client::telemetry: slow client frame frame_ms=522.694706
+2026-12-21T16:58:11.039512Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:11.052620Z  WARN openbuild_client::telemetry: slow client frame frame_ms=602.022316
+2026-12-21T16:58:11.588767Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:11.607674Z  WARN openbuild_client::telemetry: slow client frame frame_ms=555.034888
+2026-12-21T16:58:12.144487Z  WARN openbuild_client::telemetry: slow client frame frame_ms=536.847002
+2026-12-21T16:58:12.735964Z  WARN openbuild_client::telemetry: slow client frame frame_ms=591.48092
+2026-12-21T16:58:13.274843Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:13.288953Z  WARN openbuild_client::telemetry: slow client frame frame_ms=552.985557
+2026-12-21T16:58:13.855342Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:13.872917Z  WARN openbuild_client::telemetry: slow client frame frame_ms=583.939223
+2026-12-21T16:58:14.408755Z  WARN openbuild_client::telemetry: slow client frame frame_ms=535.865176
+2026-12-21T16:58:15.058428Z  WARN openbuild_client::telemetry: slow client frame frame_ms=649.564382
+2026-12-21T16:58:15.698072Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:15.711640Z  WARN openbuild_client::telemetry: slow client frame frame_ms=653.318617
+2026-12-21T16:58:16.286557Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:16.299259Z  WARN openbuild_client::telemetry: slow client frame frame_ms=587.621946
+2026-12-21T16:58:16.860500Z  WARN openbuild_client::telemetry: slow client frame frame_ms=561.213403
+2026-12-21T16:58:17.467355Z  WARN openbuild_client::telemetry: slow client frame frame_ms=606.870305
+2026-12-21T16:58:18.120436Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:18.136272Z  WARN openbuild_client::telemetry: slow client frame frame_ms=668.9071170000001
+2026-12-21T16:58:18.672325Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:18.688514Z  WARN openbuild_client::telemetry: slow client frame frame_ms=552.2473759999999
+2026-12-21T16:58:19.213401Z  WARN openbuild_client::telemetry: slow client frame frame_ms=524.8889340000001
+2026-12-21T16:58:19.828638Z  WARN openbuild_client::telemetry: slow client frame frame_ms=615.239453
+2026-12-21T16:58:20.451872Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:20.465004Z  WARN openbuild_client::telemetry: slow client frame frame_ms=636.3541740000001
+2026-12-21T16:58:21.105116Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:21.117081Z  WARN openbuild_client::telemetry: slow client frame frame_ms=652.098143
+2026-12-21T16:58:21.713352Z  WARN openbuild_client::telemetry: slow client frame frame_ms=596.256304
+2026-12-21T16:58:22.430246Z  WARN openbuild_client::telemetry: slow client frame frame_ms=716.8972580000001
+2026-12-21T16:58:23.119342Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:23.128917Z  WARN openbuild_client::telemetry: slow client frame frame_ms=698.680831
+2026-12-21T16:58:23.847435Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:23.865115Z  WARN openbuild_client::telemetry: slow client frame frame_ms=736.187283
+2026-12-21T16:58:24.509254Z  WARN openbuild_client::telemetry: slow client frame frame_ms=644.144726
+2026-12-21T16:58:25.236629Z  WARN openbuild_client::telemetry: slow client frame frame_ms=727.360633
+2026-12-21T16:58:26.050138Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:26.061075Z  WARN openbuild_client::telemetry: slow client frame frame_ms=824.460139
+2026-12-21T16:58:26.713344Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:26.729414Z  WARN openbuild_client::telemetry: slow client frame frame_ms=668.331334
+2026-12-21T16:58:27.487313Z  WARN openbuild_client::telemetry: slow client frame frame_ms=757.899141
+2026-12-21T16:58:28.213897Z  WARN openbuild_client::telemetry: slow client frame frame_ms=726.585423
+2026-12-21T16:58:28.881315Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:28.898468Z  WARN openbuild_client::telemetry: slow client frame frame_ms=684.525096
+2026-12-21T16:58:29.570984Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:29.586196Z  WARN openbuild_client::telemetry: slow client frame frame_ms=687.784485
+2026-12-21T16:58:30.325803Z  WARN openbuild_client::telemetry: slow client frame frame_ms=739.5981310000001
+2026-12-21T16:58:31.062003Z  WARN openbuild_client::telemetry: slow client frame frame_ms=736.1983779999999
+2026-12-21T16:58:31.749037Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:31.764804Z  WARN openbuild_client::telemetry: slow client frame frame_ms=702.797774
+2026-12-21T16:58:32.472857Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:32.490506Z  WARN openbuild_client::telemetry: slow client frame frame_ms=725.709377
+2026-12-21T16:58:33.176925Z  WARN openbuild_client::telemetry: slow client frame frame_ms=686.414532
+2026-12-21T16:58:33.921995Z  WARN openbuild_client::telemetry: slow client frame frame_ms=745.058986
+2026-12-21T16:58:34.608786Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:34.622892Z  WARN openbuild_client::telemetry: slow client frame frame_ms=700.919903
+2026-12-21T16:58:35.279531Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:35.293578Z  WARN openbuild_client::telemetry: slow client frame frame_ms=670.672958
+2026-12-21T16:58:35.992829Z  WARN openbuild_client::telemetry: slow client frame frame_ms=699.246771
+2026-12-21T16:58:36.639315Z  WARN openbuild_client::telemetry: slow client frame frame_ms=646.4925999999999
+2026-12-21T16:58:37.354708Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:37.369454Z  WARN openbuild_client::telemetry: slow client frame frame_ms=730.148614
+2026-12-21T16:58:38.034566Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:38.046199Z  WARN openbuild_client::telemetry: slow client frame frame_ms=676.742097
+2026-12-21T16:58:38.778448Z  WARN openbuild_client::telemetry: slow client frame frame_ms=732.244195
+2026-12-21T16:58:39.451916Z  WARN openbuild_client::telemetry: slow client frame frame_ms=673.4811990000001
+2026-12-21T16:58:40.126831Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:40.141705Z  WARN openbuild_client::telemetry: slow client frame frame_ms=689.787566
+2026-12-21T16:58:40.834901Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:40.849891Z  WARN openbuild_client::telemetry: slow client frame frame_ms=708.169359
+2026-12-21T16:58:41.577718Z  WARN openbuild_client::telemetry: slow client frame frame_ms=727.829334
+2026-12-21T16:58:42.215536Z  WARN openbuild_client::telemetry: slow client frame frame_ms=637.818868
+2026-12-21T16:58:42.892693Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:42.905671Z  WARN openbuild_client::telemetry: slow client frame frame_ms=690.1300160000001
+2026-12-21T16:58:43.632096Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:43.648740Z  WARN openbuild_client::telemetry: slow client frame frame_ms=743.08002
+2026-12-21T16:58:44.321565Z  WARN openbuild_client::telemetry: slow client frame frame_ms=672.82604
+2026-12-21T16:58:45.139039Z  WARN openbuild_client::telemetry: slow client frame frame_ms=817.4629239999999
+2026-12-21T16:58:45.806768Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:45.819954Z  WARN openbuild_client::telemetry: slow client frame frame_ms=680.9187810000001
+2026-12-21T16:58:46.513379Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:46.529967Z  WARN openbuild_client::telemetry: slow client frame frame_ms=709.936137
+2026-12-21T16:58:47.257319Z  WARN openbuild_client::telemetry: slow client frame frame_ms=727.409801
+2026-12-21T16:58:47.989902Z  WARN openbuild_client::telemetry: slow client frame frame_ms=732.589666
+2026-12-21T16:58:48.727140Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:48.744596Z  WARN openbuild_client::telemetry: slow client frame frame_ms=754.600588
+2026-12-21T16:58:49.411402Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:49.481164Z  WARN openbuild_client::telemetry: slow client frame frame_ms=736.680203
+2026-12-21T16:58:50.240413Z  WARN openbuild_client::telemetry: slow client frame frame_ms=759.166127
+2026-12-21T16:58:51.072260Z  WARN openbuild_client::telemetry: slow client frame frame_ms=831.935326
+2026-12-21T16:58:51.913142Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:51.942774Z  WARN openbuild_client::telemetry: slow client frame frame_ms=870.517565
+2026-12-21T16:58:52.633603Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:52.706542Z  WARN openbuild_client::telemetry: slow client frame frame_ms=763.767604
+2026-12-21T16:58:53.530059Z  WARN openbuild_client::telemetry: slow client frame frame_ms=823.514615
+2026-12-21T16:58:54.320611Z  WARN openbuild_client::telemetry: slow client frame frame_ms=790.5513579999999
+2026-12-21T16:58:55.162010Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:55.180751Z  WARN openbuild_client::telemetry: slow client frame frame_ms=860.116117
+2026-12-21T16:58:55.884281Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:55.951009Z  WARN openbuild_client::telemetry: slow client frame frame_ms=770.277578
+2026-12-21T16:58:56.795635Z  WARN openbuild_client::telemetry: slow client frame frame_ms=844.599231
+2026-12-21T16:58:57.604767Z  WARN openbuild_client::telemetry: slow client frame frame_ms=809.150027
+2026-12-21T16:58:58.306753Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:58:58.323669Z  WARN openbuild_client::telemetry: slow client frame frame_ms=718.9085170000001
+2026-12-21T16:58:58.979998Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:58:59.094745Z  WARN openbuild_client::telemetry: slow client frame frame_ms=771.0642479999999
+2026-12-21T16:58:59.840707Z  WARN openbuild_client::telemetry: slow client frame frame_ms=745.969721
+2026-12-21T16:59:00.605853Z  WARN openbuild_client::telemetry: slow client frame frame_ms=765.153755
+2026-12-21T16:59:01.466753Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:01.488087Z  WARN openbuild_client::telemetry: slow client frame frame_ms=882.2369880000001
+2026-12-21T16:59:02.227529Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:02.296417Z  WARN openbuild_client::telemetry: slow client frame frame_ms=808.325492
+2026-12-21T16:59:03.063928Z  WARN openbuild_client::telemetry: slow client frame frame_ms=767.429025
+2026-12-21T16:59:03.867681Z  WARN openbuild_client::telemetry: slow client frame frame_ms=803.815214
+2026-12-21T16:59:04.602898Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:04.625702Z  WARN openbuild_client::telemetry: slow client frame frame_ms=757.945654
+2026-12-21T16:59:05.340580Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:05.409147Z  WARN openbuild_client::telemetry: slow client frame frame_ms=783.440652
+2026-12-21T16:59:06.207723Z  WARN openbuild_client::telemetry: slow client frame frame_ms=798.6818599999999
+2026-12-21T16:59:07.055638Z  WARN openbuild_client::telemetry: slow client frame frame_ms=847.912631
+2026-12-21T16:59:07.886582Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1476 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:07.903038Z  WARN openbuild_client::telemetry: slow client frame frame_ms=847.384503
+2026-12-21T16:59:08.587486Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:08.692517Z  WARN openbuild_client::telemetry: slow client frame frame_ms=789.496354
+2026-12-21T16:59:09.449952Z  WARN openbuild_client::telemetry: slow client frame frame_ms=757.428934
+2026-12-21T16:59:10.099725Z  WARN openbuild_client::telemetry: slow client frame frame_ms=649.771416
+2026-12-21T16:59:10.926930Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:10.944990Z  WARN openbuild_client::telemetry: slow client frame frame_ms=845.2567869999999
+2026-12-21T16:59:11.603409Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:11.665169Z  WARN openbuild_client::telemetry: slow client frame frame_ms=720.18868
+2026-12-21T16:59:12.508734Z  WARN openbuild_client::telemetry: slow client frame frame_ms=843.5509989999999
+2026-12-21T16:59:13.273640Z  WARN openbuild_client::telemetry: slow client frame frame_ms=764.915369
+2026-12-21T16:59:14.053285Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:14.078065Z  WARN openbuild_client::telemetry: slow client frame frame_ms=804.413186
+2026-12-21T16:59:14.694020Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:14.807880Z  WARN openbuild_client::telemetry: slow client frame frame_ms=729.813457
+2026-12-21T16:59:15.558064Z  WARN openbuild_client::telemetry: slow client frame frame_ms=750.20302
+2026-12-21T16:59:16.289319Z  WARN openbuild_client::telemetry: slow client frame frame_ms=731.257578
+2026-12-21T16:59:17.031698Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:17.050809Z  WARN openbuild_client::telemetry: slow client frame frame_ms=761.491346
+2026-12-21T16:59:17.776420Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:17.885460Z  WARN openbuild_client::telemetry: slow client frame frame_ms=834.647265
+2026-12-21T16:59:18.689279Z  WARN openbuild_client::telemetry: slow client frame frame_ms=803.807245
+2026-12-21T16:59:19.492079Z  WARN openbuild_client::telemetry: slow client frame frame_ms=802.8069810000001
+2026-12-21T16:59:20.253151Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:20.270090Z  WARN openbuild_client::telemetry: slow client frame frame_ms=778.015736
+2026-12-21T16:59:20.971822Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:21.080051Z  WARN openbuild_client::telemetry: slow client frame frame_ms=809.936489
+2026-12-21T16:59:21.873985Z  WARN openbuild_client::telemetry: slow client frame frame_ms=793.957518
+2026-12-21T16:59:22.540282Z  WARN openbuild_client::telemetry: slow client frame frame_ms=666.298098
+2026-12-21T16:59:23.321679Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:23.339322Z  WARN openbuild_client::telemetry: slow client frame frame_ms=799.039571
+2026-12-21T16:59:24.109444Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:24.171558Z  WARN openbuild_client::telemetry: slow client frame frame_ms=832.239495
+2026-12-21T16:59:24.939093Z  WARN openbuild_client::telemetry: slow client frame frame_ms=767.514079
+2026-12-21T16:59:25.732303Z  WARN openbuild_client::telemetry: slow client frame frame_ms=793.22887
+2026-12-21T16:59:26.496198Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:26.519880Z  WARN openbuild_client::telemetry: slow client frame frame_ms=787.56192
+2026-12-21T16:59:27.138093Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:27.246787Z  WARN openbuild_client::telemetry: slow client frame frame_ms=726.920373
+2026-12-21T16:59:28.008433Z  WARN openbuild_client::telemetry: slow client frame frame_ms=761.633066
+2026-12-21T16:59:28.693788Z  WARN openbuild_client::telemetry: slow client frame frame_ms=685.331977
+2026-12-21T16:59:29.552248Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:29.571801Z  WARN openbuild_client::telemetry: slow client frame frame_ms=878.052493
+2026-12-21T16:59:30.230398Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:30.288436Z  WARN openbuild_client::telemetry: slow client frame frame_ms=716.612728
+2026-12-21T16:59:31.109951Z  WARN openbuild_client::telemetry: slow client frame frame_ms=821.5245570000001
+2026-12-21T16:59:31.869158Z  WARN openbuild_client::telemetry: slow client frame frame_ms=759.187118
+2026-12-21T16:59:32.605491Z  INFO openbuild_client::world_view: world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+2026-12-21T16:59:32.622931Z  WARN openbuild_client::telemetry: slow client frame frame_ms=753.781993
+2026-12-21T16:59:33.290221Z  INFO openbuild_client::player: position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+2026-12-21T16:59:33.352550Z  WARN openbuild_client::telemetry: slow client frame frame_ms=729.63851
+2026-12-21T16:59:34.120715Z  WARN openbuild_client::telemetry: slow client frame frame_ms=768.166946

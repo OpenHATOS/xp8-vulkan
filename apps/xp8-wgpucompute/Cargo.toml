@@ -1,0 +1,16 @@
+[package]
+name = "xp8-wgpucompute"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "wgpu compute smoke test through the private a5vk Vulkan ICD"
+
+[dependencies]
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+pollster = "0.4.0"
+
+[profile.release]
+opt-level = "s"
+debug = "line-tables-only"
+strip = "none"
+panic = "abort"

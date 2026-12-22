@@ -1,0 +1,26 @@
+Assets unavailable; using flat-colour fallback. Run: cargo run -p openbuild-client --bin openbuild-assets
+[2m2026-12-21T16:24:43.286526Z[0m [32m INFO[0m [2mbevy_app::terminal_ctrl_c_handler[0m[2m:[0m Skipping installing `Ctrl+C` handler as one was already installed. Please call `TerminalCtrlCHandlerPlugin::gracefully_exit` in your own `Ctrl+C` handler if you want Bevy to gracefully exit on `Ctrl+C`.
+[2m2026-12-21T16:24:43.317915Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Adreno 508 (a5vk-rs)", vendor: 20803, device: 1288, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "?", driver_info: "?", backend: Vulkan, subgroup_min_size: 4, subgroup_max_size: 128, transient_saves_memory: Some(false), limit_bucket: None }
+[2m2026-12-21T16:24:43.665582Z[0m [32m INFO[0m [2mopenbuild_client[0m[2m:[0m telemetry enabled [3mservice[0m[2m=[0m"openbuild-client" [3mendpoint[0m[2m=[0m"http://127.0.0.1:4318"
+[2m2026-12-21T16:24:43.668846Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_core_pipeline::oit::resolve[0m[2m:[0m OrderIndependentTransparencyPlugin not loaded. GPU lacks support: DownlevelFlags::FRAGMENT_WRITABLE_STORAGE.
+[2m2026-12-21T16:24:43.669041Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_core_pipeline::prepass::background_motion_vectors[0m[2m:[0m BackgroundMotionVectorsPlugin not loaded. GPU lacks support for required downlevel capability flags: DownlevelFlags(INDEPENDENT_BLEND).
+[2m2026-12-21T16:24:43.670152Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::cluster[0m[2m:[0m GPU clustering isn't supported on this device; falling back to CPU clustering.
+[2m2026-12-21T16:24:43.670389Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_render::batching::gpu_preprocessing[0m[2m:[0m GPU preprocessing is not supported on this device. Falling back to CPU preprocessing.
+[2m2026-12-21T16:24:43.671250Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::ssao[0m[2m:[0m ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5.
+[2m2026-12-21T16:24:43.671307Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::light_probe::generate[0m[2m:[0m Disabling EnvironmentMapGenerationPlugin because compute is not supported on this platform. This is safe to ignore if you are not using EnvironmentMapGenerationPlugin.
+[2m2026-12-21T16:24:43.671530Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::atmosphere[0m[2m:[0m AtmospherePlugin not loaded. GPU lacks support: `max_storage_textures_per_shader_stage` is 0
+[2m2026-12-21T16:24:43.672427Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_winit::system[0m[2m:[0m Creating new window OpenBuild (66v0)
+[2m2026-12-21T16:24:43.756036Z[0m [32m INFO[0m [2mopenbuild_client::official_sync[0m[2m:[0m official Minecraft asset sync finished: Official Minecraft assets: sign in with Microsoft (join an online-mode server) to download
+[2m2026-12-21T16:24:43.762054Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m connecting [3maddr[0m[2m=[0mHOST_USB_IP:25565 [3mnickname[0m[2m=[0mxp8test
+[2m2026-12-21T16:24:43.998381Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_render::render_resource::sparse_buffer_vec[0m[2m:[0m Sparse buffer updates disabled. RenderDevice lacks support: max_storage_buffers_per_shader_stage (0) < 3.
+[2m2026-12-21T16:24:44.177843Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m231.636462
+[2m2026-12-21T16:24:44.996707Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m818.845685
+[2m2026-12-21T16:24:45.179954Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m183.276082
+[2m2026-12-21T16:24:45.338356Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m158.278624
+[2m2026-12-21T16:24:46.021262Z[0m [31mERROR[0m [2mbevy_render::view::window[0m[2m:[0m Couldn't get swap chain texture: Lost
+Io error: Connection reset by peer (os error 104)
+[2m2026-12-21T16:24:46.049243Z[0m [31mERROR[0m [1mclient.run[0m[2m:[0m [2mwinit::platform_impl::linux::wayland::event_loop[0m[2m:[0m Error dispatching event loop: other error during loop operation
+[2m2026-12-21T16:24:46.051168Z[0m [31mERROR[0m [2mbevy_render::view::window[0m[2m:[0m Couldn't get swap chain texture: Lost
+Io error: Connection reset by peer (os error 104)
+[2m2026-12-21T16:24:46.203350Z[0m [31mERROR[0m [1mclient.run[0m[2m:[0m [2mbevy_winit::state[0m[2m:[0m winit event loop returned an error: Exit Failure: 1
+[2m2026-12-21T16:24:46.203409Z[0m [31mERROR[0m [1mclient.run[0m[2m:[0m [2mbevy_winit::state[0m[2m:[0m Failed to receive an app exit code! This is a bug

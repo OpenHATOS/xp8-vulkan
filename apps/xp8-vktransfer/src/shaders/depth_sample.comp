@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(set = 0, binding = 0) uniform sampler2D u_tex;
+layout(set = 0, binding = 1, std430) buffer OutBuf {
+    float vals[4];
+} out_buf;
+void main() {
+    out_buf.vals[0] = textureLod(u_tex, vec2(4.5 / 32.0, 4.5 / 32.0), 0.0).r;
+    out_buf.vals[1] = textureLod(u_tex, vec2(24.5 / 32.0, 4.5 / 32.0), 0.0).r;
+    out_buf.vals[2] = textureLod(u_tex, vec2(4.5 / 32.0, 24.5 / 32.0), 0.0).r;
+    out_buf.vals[3] = textureLod(u_tex, vec2(24.5 / 32.0, 24.5 / 32.0), 0.0).r;
+}

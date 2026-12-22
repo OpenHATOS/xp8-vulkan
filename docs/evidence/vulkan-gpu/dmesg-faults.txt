@@ -1,0 +1,12 @@
+[261908.481732] msm_dpu c901000.display-controller: [drm:a5xx_irq [msm]] *ERROR* gpu fault ring 2 fence 29d366 status 800001C1 rb 0559/0559 ib1 0000000004BE2000/0000 ib2 0000000000000000/0000
+[261908.482521] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: hangcheck recover!
+[261908.483245] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: offending task: Render thread (./openbuild-client --addr HOST_USB_IP:25565 --name xp8test)
+[262063.775916] msm_dpu c901000.display-controller: [drm:a5xx_irq [msm]] *ERROR* gpu fault ring 2 fence 29f3b4 status 800001C1 rb 0637/0637 ib1 0000000004BE2000/0000 ib2 0000000000000000/0000
+[262063.776723] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: hangcheck recover!
+[262063.777327] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: offending task: Render thread (./openbuild-client --addr HOST_USB_IP:25565 --name xp8test)
+[262279.493166] msm_dpu c901000.display-controller: [drm:a5xx_irq [msm]] *ERROR* gpu fault ring 2 fence 2a17eb status 800001C1 rb 05c8/05c8 ib1 0000000004BE2000/0000 ib2 0000000000000000/0000
+[262279.493831] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: hangcheck recover!
+[262279.494543] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: offending task: Render thread (./openbuild-client --addr HOST_USB_IP:25565 --name xp8test)
+[262830.436111] msm_dpu c901000.display-controller: [drm:a5xx_irq [msm]] *ERROR* gpu fault ring 2 fence 2a3e82 status 800001C1 rb 0025/0025 ib1 0000000004BE2000/0000 ib2 0000000000000000/0000
+[262830.436965] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: hangcheck recover!
+[262830.437388] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: offending task: Render thread (./openbuild-client --addr HOST_USB_IP:25565 --name xp8test)

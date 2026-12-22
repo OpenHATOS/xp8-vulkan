@@ -1,0 +1,11 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) uniform samplerBuffer input_texels;
+layout(set = 0, binding = 1, std430) buffer Result {
+    vec4 value;
+    int size;
+} result;
+void main() {
+    result.value = texelFetch(input_texels, 1);
+    result.size = textureSize(input_texels);
+}

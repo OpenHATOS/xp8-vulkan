@@ -1,0 +1,976 @@
+2026-12-21T22:10:25.509717Z  INFO openbuild_client::app: entered Playing as xp8test (id 1)
+a5vk: opprofile frames=30 wall_ms_per_frame=409.97
+a5vk: opprofile span clear:cpu n_per_frame=1.43 ms_per_frame=108.203 us_each=75490.3
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.43 ms_per_frame=1.234 us_each=359.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=15.97 ms_per_frame=0.009 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=71.53 ms_per_frame=35.918 us_each=502.1
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.310 us_each=103.2
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=31.53 ms_per_frame=3.764 us_each=119.4
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.67 ms_per_frame=2.434 us_each=663.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=31.53 ms_per_frame=13.208 us_each=418.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.67 ms_per_frame=33.613 us_each=9167.0
+a5vk: opprofile span op:Barrier n_per_frame=42.77 ms_per_frame=29.014 us_each=678.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.43 ms_per_frame=109.501 us_each=31893.6
+a5vk: opprofile span op:CopyBuffer n_per_frame=15.97 ms_per_frame=8.929 us_each=559.2
+a5vk: opprofile span op:CopyBufferToImage n_per_frame=9.27 ms_per_frame=6.396 us_each=690.2
+a5vk: opprofile span op:Draw n_per_frame=6.60 ms_per_frame=2.154 us_each=326.4
+a5vk: opprofile span op:FillBuffer n_per_frame=0.10 ms_per_frame=0.356 us_each=3555.9
+a5vk: opprofile span record:Draw n_per_frame=6.60 ms_per_frame=0.158 us_each=23.9
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=1.394 us_each=1393.9
+a5vk: opprofile span vk:CreateGraphicsPipelines n_per_frame=0.43 ms_per_frame=127.665 us_each=294612.1
+a5vk: opprofile span vk:DeviceWaitIdle n_per_frame=0.03 ms_per_frame=0.000 us_each=2.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=0.97 ms_per_frame=0.127 us_each=131.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=193.895 us_each=64631.5
+a5vk: opprofile span vk:WaitForFences n_per_frame=0.03 ms_per_frame=0.000 us_each=13.6
+a5vk: opprofile count copy_buffer_bytes per_frame=176296.1
+a5vk: opprofile count copy_buffer_regions per_frame=16.0
+2026-12-21T22:10:41.540585Z  INFO openbuild_client::app: disconnected, back to the connect screen reason=Connection to the server was lost
+a5vk: opprofile frames=30 wall_ms_per_frame=387.46
+a5vk: opprofile span clear:cpu n_per_frame=1.37 ms_per_frame=112.882 us_each=82596.5
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.37 ms_per_frame=0.309 us_each=91.8
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=22.43 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=58.00 ms_per_frame=66.612 us_each=1148.5
+a5vk: opprofile span flush_batch_end n_per_frame=3.10 ms_per_frame=0.002 us_each=0.7
+a5vk: opprofile span flush_hazards_end n_per_frame=3.10 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=29.87 ms_per_frame=2.893 us_each=96.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=4.47 ms_per_frame=0.536 us_each=119.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=29.87 ms_per_frame=13.034 us_each=436.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=4.47 ms_per_frame=65.940 us_each=14762.6
+a5vk: opprofile span op:Barrier n_per_frame=31.97 ms_per_frame=25.222 us_each=789.0
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.37 ms_per_frame=113.213 us_each=33627.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=22.43 ms_per_frame=15.659 us_each=698.0
+a5vk: opprofile span op:CopyBufferToImage n_per_frame=0.10 ms_per_frame=1.598 us_each=15982.4
+a5vk: opprofile span op:Draw n_per_frame=9.60 ms_per_frame=2.780 us_each=289.6
+a5vk: opprofile span op:FillBuffer n_per_frame=0.13 ms_per_frame=0.434 us_each=3255.8
+a5vk: opprofile span record:Draw n_per_frame=9.60 ms_per_frame=0.183 us_each=19.1
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.9
+a5vk: opprofile span vk:CreateGraphicsPipelines n_per_frame=0.03 ms_per_frame=34.762 us_each=1042853.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.140 us_each=139.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.10 ms_per_frame=226.173 us_each=72959.1
+a5vk: opprofile count copy_buffer_bytes per_frame=462535.2
+a5vk: opprofile count copy_buffer_regions per_frame=22.4
+a5vk: opprofile frames=30 wall_ms_per_frame=155.07
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=86.933 us_each=86932.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.291 us_each=96.9
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.469 us_each=1182.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.625 us_each=108.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.397 us_each=132.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.235 us_each=482.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.012 us_each=11670.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.655 us_each=803.2
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.240 us_each=29080.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.486 us_each=448.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.909 us_each=181.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.051 us_each=10.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.119 us_each=119.1
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=142.129 us_each=47376.2
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=162.57
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.349 us_each=89348.6
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.287 us_each=95.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=38.954 us_each=1298.5
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.705 us_each=113.6
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.378 us_each=126.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.969 us_each=531.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=38.512 us_each=12837.4
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.708 us_each=865.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.652 us_each=29884.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.701 us_each=470.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.934 us_each=186.8
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.043 us_each=8.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.047 us_each=46.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.126 us_each=125.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=149.324 us_each=49774.8
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.46
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.463 us_each=87462.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.302 us_each=100.8
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=40.402 us_each=1346.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.690 us_each=112.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.384 us_each=128.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.102 us_each=473.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=39.948 us_each=13316.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.898 us_each=817.5
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.783 us_each=29261.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.719 us_each=471.9
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.936 us_each=187.3
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.039 us_each=7.8
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.122 us_each=121.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=148.138 us_each=49379.2
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.21
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.876 us_each=87875.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.292 us_each=97.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.870 us_each=1195.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.595 us_each=106.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.361 us_each=120.4
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.639 us_each=509.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.443 us_each=11814.4
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.432 us_each=848.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.185 us_each=29394.9
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.800 us_each=480.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.918 us_each=183.5
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.056 us_each=11.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.132 us_each=131.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=144.613 us_each=48204.3
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.21
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.782 us_each=90781.6
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.309 us_each=102.9
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.007 us_each=0.7
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.387 us_each=1146.2
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.871 us_each=124.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.389 us_each=129.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=8.293 us_each=552.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.928 us_each=11309.4
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.732 us_each=925.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=91.109 us_each=30369.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.231 us_each=523.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.922 us_each=184.4
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.048 us_each=9.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=42.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.128 us_each=127.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.818 us_each=49272.5
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=152.18
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.924 us_each=88924.2
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.311 us_each=103.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.008 us_each=0.8
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=27.784 us_each=926.1
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.841 us_each=122.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.391 us_each=130.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.880 us_each=525.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=27.325 us_each=9108.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.376 us_each=904.5
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.252 us_each=29750.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.406 us_each=540.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.913 us_each=182.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.044 us_each=8.8
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.130 us_each=130.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=139.152 us_each=46384.0
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=152.27
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=85.577 us_each=85577.0
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.286 us_each=95.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.004 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.896 us_each=1129.9
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.570 us_each=104.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.361 us_each=120.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.398 us_each=493.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.472 us_each=11157.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.750 us_each=808.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=85.884 us_each=28628.0
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.292 us_each=429.2
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.936 us_each=187.2
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.037 us_each=7.3
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.138 us_each=137.8
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=139.131 us_each=46377.1
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=156.89
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.335 us_each=88335.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.313 us_each=104.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.058 us_each=1135.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.647 us_each=109.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.371 us_each=123.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.337 us_each=489.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.621 us_each=11207.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.411 us_each=847.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.673 us_each=29557.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.273 us_each=527.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.930 us_each=186.1
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.046 us_each=9.3
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=46.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.114 us_each=114.1
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=143.757 us_each=47919.0
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=160.37
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.859 us_each=88859.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.299 us_each=99.6
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.908 us_each=1230.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.743 us_each=116.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.401 us_each=133.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=8.022 us_each=534.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.443 us_each=12147.5
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.859 us_each=874.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.174 us_each=29724.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.801 us_each=480.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.911 us_each=182.2
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.035 us_each=7.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.042 us_each=42.3
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.125 us_each=124.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.045 us_each=49014.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=159.86
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.032 us_each=89032.0
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.297 us_each=99.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.029 us_each=1234.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.618 us_each=107.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.379 us_each=126.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.924 us_each=528.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.583 us_each=12194.4
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.640 us_each=861.2
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.347 us_each=29782.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.664 us_each=466.4
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.935 us_each=186.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.033 us_each=6.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.040 us_each=40.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.128 us_each=127.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.009 us_each=49003.1
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=156.04
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.969 us_each=87969.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.308 us_each=102.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.418 us_each=1147.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.843 us_each=122.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.402 us_each=134.1
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.435 us_each=495.6
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.951 us_each=11317.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.360 us_each=844.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.294 us_each=29431.4
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.739 us_each=473.9
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.928 us_each=185.5
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.055 us_each=11.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.3
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.123 us_each=123.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=143.132 us_each=47710.6
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=155.75
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.917 us_each=88917.0
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.292 us_each=97.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.444 us_each=1114.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.610 us_each=107.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.369 us_each=123.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.372 us_each=491.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.013 us_each=11004.3
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.010 us_each=824.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.227 us_each=29742.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.734 us_each=473.4
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.934 us_each=186.8
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.040 us_each=8.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.048 us_each=48.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.136 us_each=136.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=142.743 us_each=47581.1
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=156.70
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.865 us_each=87864.6
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.299 us_each=99.8
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.576 us_each=1152.5
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.763 us_each=117.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.412 us_each=137.4
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.596 us_each=506.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=34.097 us_each=11365.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.746 us_each=867.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.181 us_each=29393.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.960 us_each=496.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.962 us_each=192.3
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.033 us_each=6.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=46.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.120 us_each=120.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=143.830 us_each=47943.3
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=156.02
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.583 us_each=90583.0
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.316 us_each=105.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.007 us_each=0.7
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=30.449 us_each=1015.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.863 us_each=124.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.403 us_each=134.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.337 us_each=489.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=29.978 us_each=9992.6
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.948 us_each=879.3
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.917 us_each=30305.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.366 us_each=536.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.910 us_each=181.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.038 us_each=7.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=44.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.122 us_each=122.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=143.029 us_each=47676.3
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=160.92
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.753 us_each=88752.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.296 us_each=98.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.424 us_each=1247.5
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.784 us_each=119.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.395 us_each=131.8
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.933 us_each=528.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.966 us_each=12322.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.943 us_each=879.0
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.067 us_each=29688.9
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.972 us_each=497.2
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.953 us_each=190.6
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.048 us_each=9.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=45.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.124 us_each=123.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.749 us_each=49249.8
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.57
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=91.853 us_each=91852.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.325 us_each=108.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=31.358 us_each=1045.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.736 us_each=115.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.379 us_each=126.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.734 us_each=515.6
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=30.910 us_each=10303.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.910 us_each=877.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=92.195 us_each=30731.6
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.263 us_each=526.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.927 us_each=185.4
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.062 us_each=12.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.047 us_each=46.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.126 us_each=126.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.078 us_each=48359.2
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=154.98
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.328 us_each=88327.5
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.305 us_each=101.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=31.442 us_each=1048.1
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.669 us_each=111.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.379 us_each=126.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=8.013 us_each=534.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=30.998 us_each=10332.7
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.091 us_each=887.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.651 us_each=29550.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.015 us_each=501.5
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.923 us_each=184.6
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.035 us_each=7.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=45.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.131 us_each=130.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=141.528 us_each=47175.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=160.38
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.371 us_each=88370.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.305 us_each=101.6
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=38.256 us_each=1275.2
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.628 us_each=108.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.376 us_each=125.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.461 us_each=497.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=37.813 us_each=12604.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.264 us_each=839.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.693 us_each=29564.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.719 us_each=471.9
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.944 us_each=188.8
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.037 us_each=7.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.122 us_each=122.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.282 us_each=49094.0
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.58
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.654 us_each=87654.5
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.294 us_each=98.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.440 us_each=1214.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.739 us_each=115.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.402 us_each=134.1
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.591 us_each=506.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.977 us_each=11992.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.483 us_each=852.0
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.965 us_each=29321.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.831 us_each=483.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.934 us_each=186.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.049 us_each=9.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.039 us_each=39.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.123 us_each=122.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.062 us_each=48353.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=156.80
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.558 us_each=88558.3
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.301 us_each=100.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.298 us_each=1143.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.738 us_each=115.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.377 us_each=125.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.479 us_each=498.6
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.858 us_each=11285.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.359 us_each=844.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.876 us_each=29625.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.785 us_each=478.5
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.965 us_each=193.0
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.040 us_each=8.1
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.2
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.131 us_each=131.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=143.688 us_each=47895.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.06
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.760 us_each=87759.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.288 us_each=96.0
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.671 us_each=1222.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.698 us_each=113.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.362 us_each=120.8
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.395 us_each=493.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.248 us_each=12082.7
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.191 us_each=834.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.065 us_each=29355.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.701 us_each=470.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.920 us_each=184.0
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.049 us_each=9.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.048 us_each=47.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.130 us_each=130.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=144.946 us_each=48315.5
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.48
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.856 us_each=88855.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.304 us_each=101.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.121 us_each=1204.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.686 us_each=112.4
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.393 us_each=130.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.482 us_each=498.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.663 us_each=11887.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.103 us_each=829.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.177 us_each=29725.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.628 us_each=462.8
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.933 us_each=186.5
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.057 us_each=11.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=46.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.126 us_each=125.8
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.349 us_each=48449.7
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.99
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.519 us_each=90518.9
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.303 us_each=101.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.415 us_each=1213.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.713 us_each=114.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.381 us_each=126.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.907 us_each=527.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.969 us_each=11989.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.874 us_each=874.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.840 us_each=30280.0
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.960 us_each=496.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.956 us_each=191.2
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.034 us_each=6.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=45.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.128 us_each=127.9
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=148.467 us_each=49488.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.18
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.874 us_each=88874.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.301 us_each=100.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.046 us_each=1168.2
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.705 us_each=113.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.378 us_each=125.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.785 us_each=519.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=34.606 us_each=11535.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.544 us_each=855.5
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.194 us_each=29731.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.666 us_each=466.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.920 us_each=183.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.041 us_each=8.1
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.124 us_each=124.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=144.774 us_each=48257.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=157.70
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.886 us_each=87886.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.285 us_each=94.9
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.679 us_each=1189.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.788 us_each=119.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.387 us_each=128.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.412 us_each=494.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.231 us_each=11743.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.190 us_each=834.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.189 us_each=29396.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.023 us_each=502.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.908 us_each=181.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.039 us_each=7.8
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=46.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.129 us_each=128.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=144.386 us_each=48128.6
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.87
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.739 us_each=90738.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.308 us_each=102.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.970 us_each=1132.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.863 us_each=124.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.402 us_each=134.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.745 us_each=516.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.506 us_each=11168.6
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.633 us_each=860.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=91.065 us_each=30355.0
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.758 us_each=475.8
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.930 us_each=186.0
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.038 us_each=7.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.040 us_each=40.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.126 us_each=126.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.741 us_each=48580.4
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=157.89
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.710 us_each=87710.2
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.293 us_each=97.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.004 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.198 us_each=1239.9
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.605 us_each=107.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.374 us_each=124.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.428 us_each=495.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.764 us_each=12254.5
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.806 us_each=812.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.020 us_each=29339.9
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.404 us_each=440.4
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.910 us_each=182.0
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.055 us_each=11.1
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.9
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.120 us_each=120.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=144.733 us_each=48244.3
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=153.83
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=86.446 us_each=86446.0
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.300 us_each=100.0
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.007 us_each=0.7
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=34.108 us_each=1136.9
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.692 us_each=112.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.395 us_each=131.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.399 us_each=493.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.656 us_each=11218.6
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.905 us_each=817.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=86.762 us_each=28920.6
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.503 us_each=450.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.930 us_each=185.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.037 us_each=7.3
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=44.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.122 us_each=122.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=140.582 us_each=46860.7
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=164.50
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=93.196 us_each=93195.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.322 us_each=107.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.007 us_each=0.7
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.076 us_each=1169.2
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.975 us_each=131.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.397 us_each=132.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.829 us_each=521.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=34.601 us_each=11533.5
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.599 us_each=917.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=93.535 us_each=31178.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.513 us_each=551.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.942 us_each=188.5
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.048 us_each=9.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.128 us_each=128.1
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=151.102 us_each=50367.5
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=159.30
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.862 us_each=89862.4
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.303 us_each=101.0
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.209 us_each=1173.6
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.710 us_each=114.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.411 us_each=136.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.450 us_each=496.7
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=34.731 us_each=11577.1
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.511 us_each=853.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.184 us_each=30061.4
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.038 us_each=503.8
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.944 us_each=188.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.043 us_each=8.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.124 us_each=124.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=146.295 us_each=48765.1
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=155.06
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.725 us_each=88724.5
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.285 us_each=95.0
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.253 us_each=1108.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.597 us_each=106.4
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.386 us_each=128.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.496 us_each=499.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=32.804 us_each=10934.6
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.868 us_each=815.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.031 us_each=29677.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.506 us_each=450.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.935 us_each=186.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.038 us_each=7.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=42.9
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.125 us_each=124.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=141.965 us_each=47321.8
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.14
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.805 us_each=88804.7
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.298 us_each=99.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.025 us_each=1234.2
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.810 us_each=120.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.383 us_each=127.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.932 us_each=528.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.580 us_each=12193.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.049 us_each=885.2
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.122 us_each=29707.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.915 us_each=491.5
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.915 us_each=182.9
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.043 us_each=8.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=46.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.120 us_each=120.3
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=147.429 us_each=49143.0
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=154.88
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.329 us_each=87329.3
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.295 us_each=98.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.729 us_each=1124.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.621 us_each=108.1
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.368 us_each=122.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.393 us_each=492.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.293 us_each=11097.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.151 us_each=832.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.641 us_each=29213.6
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.736 us_each=473.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.954 us_each=190.8
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.045 us_each=9.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.048 us_each=47.9
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.129 us_each=129.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=141.603 us_each=47200.9
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=159.02
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.376 us_each=87376.2
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.301 us_each=100.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.795 us_each=1259.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.733 us_each=115.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.393 us_each=131.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.522 us_each=501.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=37.331 us_each=12443.7
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.376 us_each=845.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.697 us_each=29232.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.730 us_each=473.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.923 us_each=184.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.037 us_each=7.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.127 us_each=127.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.914 us_each=48638.0
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.12
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.758 us_each=89758.1
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.308 us_each=102.6
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.005 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.981 us_each=1232.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.673 us_each=111.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.382 us_each=127.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.871 us_each=524.7
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.533 us_each=12177.5
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.715 us_each=865.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.085 us_each=30028.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.880 us_each=488.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.946 us_each=189.3
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.034 us_each=6.8
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=44.2
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.140 us_each=140.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=148.007 us_each=49335.7
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=159.20
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.511 us_each=90510.9
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.299 us_each=99.6
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=32.953 us_each=1098.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.957 us_each=130.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.392 us_each=130.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=8.130 us_each=542.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=32.494 us_each=10831.3
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=15.502 us_each=911.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.828 us_each=30276.0
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.125 us_each=512.5
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.908 us_each=181.6
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.049 us_each=9.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.048 us_each=47.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.117 us_each=117.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.729 us_each=48576.3
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=159.34
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=88.497 us_each=88497.1
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.305 us_each=101.6
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=36.172 us_each=1205.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.726 us_each=115.1
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.383 us_each=127.7
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.856 us_each=523.7
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.721 us_each=11907.1
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.755 us_each=867.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=88.820 us_each=29606.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.830 us_each=483.0
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.939 us_each=187.7
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.051 us_each=10.1
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.4
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.123 us_each=122.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.930 us_each=48643.5
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=154.94
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=84.536 us_each=84536.1
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.273 us_each=91.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.004 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=38.052 us_each=1268.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.534 us_each=102.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.359 us_each=119.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.512 us_each=500.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=37.635 us_each=12545.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.601 us_each=800.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=84.824 us_each=28274.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.046 us_each=404.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.958 us_each=191.5
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.039 us_each=7.8
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.050 us_each=50.3
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.122 us_each=122.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=141.829 us_each=47276.2
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=161.93
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.561 us_each=89561.3
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.291 us_each=96.9
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=38.267 us_each=1275.6
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.678 us_each=111.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.407 us_each=135.8
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.671 us_each=511.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=37.799 us_each=12599.5
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.473 us_each=851.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=89.871 us_each=29957.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.765 us_each=476.5
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.913 us_each=182.6
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.043 us_each=8.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.127 us_each=126.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=148.682 us_each=49560.6
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.09
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=87.512 us_each=87512.1
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.286 us_each=95.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.004 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=37.121 us_each=1237.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.555 us_each=103.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.354 us_each=117.9
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=8.179 us_each=545.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=36.706 us_each=12235.4
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.461 us_each=850.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=87.813 us_each=29271.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.331 us_each=433.1
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.915 us_each=183.1
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.038 us_each=7.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.046 us_each=45.9
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.130 us_each=129.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.007 us_each=48335.6
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=158.53
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.847 us_each=90846.8
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.298 us_each=99.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=33.609 us_each=1120.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.651 us_each=110.1
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.375 us_each=125.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.514 us_each=501.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=33.171 us_each=11057.0
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.413 us_each=847.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=91.162 us_each=30387.4
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.956 us_each=495.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.945 us_each=189.1
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.040 us_each=8.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.038 us_each=38.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.127 us_each=126.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=145.498 us_each=48499.2
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=160.12
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=90.051 us_each=90051.2
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.301 us_each=100.5
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.575 us_each=1185.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.813 us_each=120.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.377 us_each=125.8
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.604 us_each=506.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.130 us_each=11709.9
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.689 us_each=864.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.370 us_each=30123.4
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=5.002 us_each=500.2
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.938 us_each=187.6
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.041 us_each=8.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.3
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.126 us_each=126.3
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=146.984 us_each=48994.6
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=153.04
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=85.156 us_each=85156.2
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.277 us_each=92.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.004 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=35.500 us_each=1183.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.582 us_each=105.4
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.356 us_each=118.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.203 us_each=480.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=35.088 us_each=11696.2
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=13.368 us_each=786.3
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=85.448 us_each=28482.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.216 us_each=421.6
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.912 us_each=182.4
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.051 us_each=10.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=44.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.127 us_each=126.9
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=139.803 us_each=46601.1
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
+a5vk: opprofile frames=30 wall_ms_per_frame=154.10
+a5vk: opprofile span clear:cpu n_per_frame=1.00 ms_per_frame=89.850 us_each=89849.9
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=0.300 us_each=99.9
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=10.00 ms_per_frame=0.006 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=30.00 ms_per_frame=29.756 us_each=991.9
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=15.00 ms_per_frame=1.732 us_each=115.5
+a5vk: opprofile span msm_submit:graphics n_per_frame=3.00 ms_per_frame=0.377 us_each=125.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=15.00 ms_per_frame=7.905 us_each=527.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=3.00 ms_per_frame=29.306 us_each=9768.8
+a5vk: opprofile span op:Barrier n_per_frame=17.00 ms_per_frame=14.788 us_each=869.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=90.172 us_each=30057.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=10.00 ms_per_frame=4.783 us_each=478.3
+a5vk: opprofile span op:Draw n_per_frame=5.00 ms_per_frame=0.916 us_each=183.2
+a5vk: opprofile span record:Draw n_per_frame=5.00 ms_per_frame=0.041 us_each=8.3
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.047 us_each=47.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.128 us_each=127.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=140.815 us_each=46938.5
+a5vk: opprofile count copy_buffer_bytes per_frame=107644.0
+a5vk: opprofile count copy_buffer_regions per_frame=10.0
