@@ -3,6 +3,12 @@
 This is the operator workflow for the private `a5vk-rs` Vulkan ICD. It is host-side
 reference material for Milestone 4/5; the ICD never depends on the OTel client.
 
+## Reported capabilities
+
+`docs/evidence/a5vk-capabilities.txt` lists the extensions, features, limits and formats that the driver reports with the default switches. A host test fails if the driver reports something else. It writes the new list to `drivers/a5vk/target/a5vk-capabilities.txt`. If the change is correct, copy that file to `docs/evidence/`.
+
+`KNOWN_GAPS` in `drivers/a5vk/src/capability_audit.rs` lists the Vulkan requirements that the driver does not meet. Remove an entry when its gap is closed.
+
 ## Environment switches
 
 The driver reads every switch once per process, at the first use
