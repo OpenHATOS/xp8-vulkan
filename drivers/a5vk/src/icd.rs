@@ -896,7 +896,7 @@ struct SubpassTargets {
 }
 
 /// Resolve of a multisampled image at the end of a subpass.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy)]
 struct ResolveTarget {
     src: u64,
     dst: u64,
