@@ -4611,16 +4611,16 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
         };
         let mut aspect = vk::ImageAspectFlags::empty();
         if *load_op == vk::AttachmentLoadOp::CLEAR {
-            aspect |= view.aspect & !vk::ImageAspectFlags::STENCIL;
+            aspect |= attachment_aspects(view.format) & !vk::ImageAspectFlags::STENCIL;
         }
         if rp.stencil_load_ops.get(i) == Some(&vk::AttachmentLoadOp::CLEAR) {
-            aspect |= view.aspect & vk::ImageAspectFlags::STENCIL;
+            aspect |= attachment_aspects(view.format) & vk::ImageAspectFlags::STENCIL;
         }
         if aspect.is_empty() {
             continue;
         }
         let value = if i < info.clear_value_count as usize && !info.p_clear_values.is_null() {
-            clear_value_words(*info.p_clear_values.add(i), view.aspect)
+            clear_value_words(*info.p_clear_values.add(i), aspect)
         } else { [0; 4] };
         cb.ops.push(CommandOp::ClearAttachmentRects {
             view: Some(*view_id), attachment: 0, aspect, value,
@@ -10581,6 +10581,16 @@ enum ClearPipelineKey {
     DepthStencil { depth_write: bool },
 }
 
+/// The aspects of a framebuffer attachment. Vulkan ignores the aspect mask of
+/// its view: an attachment always uses both depth and stencil of its image.
+fn attachment_aspects(format: vk::Format) -> vk::ImageAspectFlags {
+    match format {
+        vk::Format::D24_UNORM_S8_UINT => vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL,
+        _ if transfer::is_depth_format(format) => vk::ImageAspectFlags::DEPTH,
+        _ => vk::ImageAspectFlags::COLOR,
+    }
+}
+
 /// The clear pipeline for an attachment aspect and view format, or `None`
 /// when the clear cannot be done by a draw.
 fn clear_pipeline_key(aspect: vk::ImageAspectFlags, format: vk::Format) -> Option<ClearPipelineKey> {
@@ -10695,7 +10705,7 @@ fn try_gpu_clear_attachment_rects(
         let Some(image) = state.images.get(&view.image) else { return Ok(false); };
         if image.image_type != vk::ImageType::TYPE_2D
             || view.format != image.format
-            || !view.aspect.contains(aspect)
+            || !attachment_aspects(view.format).contains(aspect)
             || image.samples != 1
             || image.memory.is_none()
             || view.layer_count != 1
@@ -10800,7 +10810,7 @@ fn execute_clear_attachment_rects(
         vk::Result::ERROR_UNKNOWN
     })?;
     if bound.offset.checked_add(image.size).is_none_or(|end| end > memory.size)
-        || !view.aspect.contains(aspect) {
+        || !attachment_aspects(view.format).contains(aspect) {
         if settings::get().debug {
             eprintln!(
                 "a5vk: clear_attachment_rects guard failed bound_end={} mem_size={} view_aspect={} aspect={}",
@@ -13260,6 +13270,15 @@ mod tests {
             keys.insert(clear_pipeline_key(vk::ImageAspectFlags::COLOR, vk::Format::B8G8R8A8_SRGB).unwrap());
         }
         assert_eq!(keys.len(), 1);
+    }
+
+    #[test]
+    fn an_attachment_has_all_aspects_of_its_format() {
+        use vk::ImageAspectFlags as Aspect;
+        assert_eq!(attachment_aspects(vk::Format::D24_UNORM_S8_UINT), Aspect::DEPTH | Aspect::STENCIL);
+        assert_eq!(attachment_aspects(vk::Format::D16_UNORM), Aspect::DEPTH);
+        assert_eq!(attachment_aspects(vk::Format::D32_SFLOAT), Aspect::DEPTH);
+        assert_eq!(attachment_aspects(vk::Format::R8G8B8A8_UNORM), Aspect::COLOR);
     }
 
     #[test]
