@@ -16,6 +16,7 @@ mod clear_shaders;
 pub mod compiler;
 pub mod compute;
 pub mod core_queries;
+mod descriptor_set;
 pub mod descriptor_template;
 pub mod diagnostics;
 mod entrypoints;

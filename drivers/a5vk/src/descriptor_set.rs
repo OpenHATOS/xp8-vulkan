@@ -1,0 +1,337 @@
+//! Descriptor sets as one flat array.
+//!
+//! A slot is the position of a descriptor when the bindings of the layout are
+//! put one after the other. A write that continues in the next binding is
+//! therefore one range of slots.
+
+use ash::vk::{self, Handle};
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Bindings in ascending order, each with at least one descriptor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DescriptorLayout {
+    pub bindings: Vec<LayoutBinding>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LayoutBinding {
+    pub binding: u32,
+    pub ty: vk::DescriptorType,
+    pub count: u32,
+    pub stages: vk::ShaderStageFlags,
+}
+
+impl std::fmt::Debug for LayoutBinding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutBinding")
+            .field("binding", &self.binding)
+            .field("ty", &self.ty.as_raw())
+            .field("count", &self.count)
+            .field("stages", &self.stages.as_raw())
+            .finish()
+    }
+}
+
+impl DescriptorLayout {
+    fn slot_count(&self) -> usize {
+        self.bindings.iter().map(|b| b.count as usize).sum()
+    }
+
+    fn slot(&self, binding: u32, element: u32) -> Option<usize> {
+        let mut first = 0usize;
+        for b in &self.bindings {
+            if b.binding == binding {
+                return (element < b.count).then(|| first + element as usize);
+            }
+            first += b.count as usize;
+        }
+        None
+    }
+
+    /// The slots of a write or copy. It can continue in the next bindings
+    /// while they have the same type. The range is shorter than `count` if
+    /// those bindings end first.
+    fn slots(&self, binding: u32, element: u32, count: u32) -> Range<usize> {
+        let Some(at) = self.bindings.iter().position(|b| b.binding == binding) else {
+            return 0..0;
+        };
+        let first: usize = self.bindings[..at].iter().map(|b| b.count as usize).sum();
+        let ty = self.bindings[at].ty;
+        // An element past the end of the first binding starts at the next one.
+        let start = first + element.min(self.bindings[at].count) as usize;
+        let end = first + self.bindings[at..].iter().take_while(|b| b.ty == ty)
+            .map(|b| b.count as usize).sum::<usize>();
+        start..end.min(start.saturating_add(count as usize))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BufferBinding {
+    pub buffer: u64,
+    pub offset: u64,
+    pub range: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ImageBinding {
+    pub image_view: u64,
+    pub sampler: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Descriptor {
+    #[default]
+    Empty,
+    Buffer(BufferBinding),
+    Image(ImageBinding),
+    TexelView(u64),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DescriptorSet {
+    pub layout: Arc<DescriptorLayout>,
+    slots: Vec<Descriptor>,
+}
+
+impl DescriptorSet {
+    /// An empty set. The application chooses the size, so a failed allocation
+    /// is an error and not an abort.
+    pub fn new(layout: Arc<DescriptorLayout>) -> Result<Self, vk::Result> {
+        let count = layout.slot_count();
+        let mut slots = Vec::new();
+        slots.try_reserve_exact(count).map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
+        slots.resize(count, Descriptor::Empty);
+        Ok(Self { layout, slots })
+    }
+
+    fn get(&self, binding: u32, element: u32) -> Descriptor {
+        self.layout.slot(binding, element).map_or(Descriptor::Empty, |slot| self.slots[slot])
+    }
+
+    pub fn buffer(&self, binding: u32, element: u32) -> Option<BufferBinding> {
+        match self.get(binding, element) {
+            Descriptor::Buffer(buffer) => Some(buffer),
+            _ => None,
+        }
+    }
+
+    pub fn image(&self, binding: u32, element: u32) -> Option<ImageBinding> {
+        match self.get(binding, element) {
+            Descriptor::Image(image) => Some(image),
+            _ => None,
+        }
+    }
+
+    pub fn texel_view(&self, binding: u32, element: u32) -> Option<u64> {
+        match self.get(binding, element) {
+            Descriptor::TexelView(view) => Some(view),
+            _ => None,
+        }
+    }
+
+    /// Apply one write.
+    ///
+    /// # Safety
+    /// The array of `write` for its descriptor type must be null or have
+    /// `descriptor_count` valid elements.
+    pub unsafe fn write(&mut self, write: &vk::WriteDescriptorSet<'_>) {
+        let range = self.layout.slots(write.dst_binding, write.dst_array_element, write.descriptor_count);
+        let slots = &mut self.slots[range];
+        match write.descriptor_type {
+            vk::DescriptorType::UNIFORM_BUFFER
+            | vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC
+            | vk::DescriptorType::STORAGE_BUFFER
+            | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC if !write.p_buffer_info.is_null() => {
+                for (i, slot) in slots.iter_mut().enumerate() {
+                    let info = &*write.p_buffer_info.add(i);
+                    *slot = Descriptor::Buffer(BufferBinding {
+                        buffer: info.buffer.as_raw(),
+                        offset: info.offset,
+                        range: info.range,
+                    });
+                }
+            }
+            vk::DescriptorType::UNIFORM_TEXEL_BUFFER
+            | vk::DescriptorType::STORAGE_TEXEL_BUFFER if !write.p_texel_buffer_view.is_null() => {
+                for (i, slot) in slots.iter_mut().enumerate() {
+                    *slot = Descriptor::TexelView((*write.p_texel_buffer_view.add(i)).as_raw());
+                }
+            }
+            vk::DescriptorType::SAMPLED_IMAGE
+            | vk::DescriptorType::STORAGE_IMAGE
+            | vk::DescriptorType::SAMPLER
+            | vk::DescriptorType::COMBINED_IMAGE_SAMPLER if !write.p_image_info.is_null() => {
+                for (i, slot) in slots.iter_mut().enumerate() {
+                    let info = &*write.p_image_info.add(i);
+                    *slot = Descriptor::Image(ImageBinding {
+                        image_view: info.image_view.as_raw(),
+                        sampler: info.sampler.as_raw(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The source of a copy, also its empty descriptors. It is a snapshot,
+    /// because source and destination can be the same set.
+    pub fn snapshot(&self, copy: &vk::CopyDescriptorSet<'_>) -> DescriptorValues {
+        let range = self.layout.slots(copy.src_binding, copy.src_array_element, copy.descriptor_count);
+        DescriptorValues(self.slots[range].to_vec())
+    }
+
+    pub fn paste(&mut self, copy: &vk::CopyDescriptorSet<'_>, values: &DescriptorValues) {
+        let range = self.layout.slots(copy.dst_binding, copy.dst_array_element, copy.descriptor_count);
+        for (slot, value) in self.slots[range].iter_mut().zip(&values.0) {
+            *slot = *value;
+        }
+    }
+}
+
+pub(crate) struct DescriptorValues(Vec<Descriptor>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    const TYPES: [vk::DescriptorType; 3] = [
+        vk::DescriptorType::UNIFORM_BUFFER,
+        vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+        vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
+    ];
+
+    fn layout(bindings: &[(u32, usize, u32)]) -> Arc<DescriptorLayout> {
+        Arc::new(DescriptorLayout {
+            bindings: bindings.iter().map(|&(binding, ty, count)| LayoutBinding {
+                binding, ty: TYPES[ty], count, stages: vk::ShaderStageFlags::ALL,
+            }).collect(),
+        })
+    }
+
+    /// The keys that the map-based sets used before 2026-12-22.
+    fn reference_keys(layout: &DescriptorLayout, binding: u32, element: u32, count: u32) -> Vec<(u32, u32)> {
+        let mut bindings = layout.bindings.iter().skip_while(|b| b.binding < binding).peekable();
+        let Some(first) = bindings.peek().filter(|b| b.binding == binding) else {
+            return Vec::new();
+        };
+        let ty = first.ty;
+        let mut keys = Vec::new();
+        for b in bindings.take_while(|b| b.ty == ty) {
+            let start = if b.binding == binding { element } else { 0 };
+            for i in start..b.count {
+                if keys.len() == count as usize {
+                    return keys;
+                }
+                keys.push((b.binding, i));
+            }
+        }
+        keys
+    }
+
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: u32) -> u32 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((self.0 >> 33) % u64::from(limit)) as u32
+        }
+    }
+
+    #[test]
+    fn random_writes_and_copies_match_a_map() {
+        let mut random = Random(1);
+        for _ in 0..500 {
+            let mut bindings = Vec::new();
+            let mut number = 0;
+            for _ in 0..1 + random.below(6) {
+                number += 1 + random.below(3);
+                bindings.push((number, random.below(2) as usize, 1 + random.below(4)));
+            }
+            let layout = layout(&bindings);
+            let mut set = DescriptorSet::new(layout.clone()).unwrap();
+            let mut map: HashMap<(u32, u32), Descriptor> = HashMap::new();
+            for step in 1..60u64 {
+                // Also bindings and elements that do not exist.
+                let (binding, element, count) = (random.below(number + 2), random.below(5), random.below(8));
+                let keys = reference_keys(&layout, binding, element, count);
+                if random.below(3) == 0 {
+                    let source = (random.below(number + 2), random.below(5));
+                    let copy = vk::CopyDescriptorSet::default()
+                        .src_binding(source.0).src_array_element(source.1)
+                        .dst_binding(binding).dst_array_element(element).descriptor_count(count);
+                    let values: Vec<_> = reference_keys(&layout, source.0, source.1, count).iter()
+                        .map(|key| map.get(key).copied().unwrap_or_default()).collect();
+                    for (key, value) in keys.into_iter().zip(values) {
+                        map.insert(key, value);
+                    }
+                    let values = set.snapshot(&copy);
+                    set.paste(&copy, &values);
+                    continue;
+                }
+                let Some(ty) = layout.bindings.iter().find(|b| b.binding == binding).map(|b| b.ty) else {
+                    let info = [vk::DescriptorBufferInfo::default(); 8];
+                    let mut write = vk::WriteDescriptorSet::default().dst_binding(binding)
+                        .descriptor_type(TYPES[0]).buffer_info(&info);
+                    write.descriptor_count = count;
+                    unsafe { set.write(&write) };
+                    continue;
+                };
+                let handle = |i: usize| step * 100 + i as u64;
+                let buffers: [_; 8] = std::array::from_fn(|i| vk::DescriptorBufferInfo::default()
+                    .buffer(vk::Buffer::from_raw(handle(i))).offset(step).range(i as u64));
+                let images: [_; 8] = std::array::from_fn(|i| vk::DescriptorImageInfo::default()
+                    .image_view(vk::ImageView::from_raw(handle(i))).sampler(vk::Sampler::from_raw(step)));
+                let mut write = vk::WriteDescriptorSet::default()
+                    .dst_binding(binding).dst_array_element(element).descriptor_type(ty)
+                    .buffer_info(&buffers).image_info(&images);
+                write.descriptor_count = count;
+                for (i, key) in keys.into_iter().enumerate() {
+                    map.insert(key, if ty == TYPES[0] {
+                        Descriptor::Buffer(BufferBinding { buffer: handle(i), offset: step, range: i as u64 })
+                    } else {
+                        Descriptor::Image(ImageBinding { image_view: handle(i), sampler: step })
+                    });
+                }
+                unsafe { set.write(&write) };
+            }
+            for binding in 0..number + 2 {
+                for element in 0..6 {
+                    assert_eq!(set.get(binding, element),
+                        map.get(&(binding, element)).copied().unwrap_or_default(),
+                        "{bindings:?} binding {binding} element {element}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_inside_one_set_reads_the_old_values() {
+        let views: Vec<_> = (1..=4).map(vk::BufferView::from_raw).collect();
+        let mut set = DescriptorSet::new(layout(&[(0, 2, 4)])).unwrap();
+        let write = vk::WriteDescriptorSet::default().descriptor_type(TYPES[2]).texel_buffer_view(&views);
+        unsafe { set.write(&write) };
+        let copy = vk::CopyDescriptorSet::default().dst_array_element(1).descriptor_count(3);
+        let values = set.snapshot(&copy);
+        set.paste(&copy, &values);
+        let result: Vec<_> = (0..4).map(|element| set.texel_view(0, element).unwrap()).collect();
+        assert_eq!(result, [1, 1, 2, 3]);
+    }
+
+    #[test]
+    fn slot_positions_do_not_overflow() {
+        let huge = layout(&[(0, 0, u32::MAX), (1, 0, u32::MAX)]);
+        assert_eq!(huge.slot_count(), 2 * u32::MAX as usize);
+        assert_eq!(huge.slots(0, 7, u32::MAX), 7..7 + u32::MAX as usize);
+    }
+
+    #[test]
+    fn null_arrays_change_nothing() {
+        let mut set = DescriptorSet::new(layout(&[(0, 0, 1)])).unwrap();
+        let mut write = vk::WriteDescriptorSet::default().descriptor_type(TYPES[0]);
+        write.descriptor_count = 1;
+        unsafe { set.write(&write) };
+        assert_eq!(set.buffer(0, 0), None);
+    }
+}
