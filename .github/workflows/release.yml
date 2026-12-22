@@ -1,0 +1,150 @@
+name: Build and release
+
+# Builds the complete a5vk runtime for the phone (AArch64 musl).
+# - Pull requests and pushes to main: build and keep the archive as a
+#   workflow artifact.
+# - Tags named v<version>: also publish the archive on a GitHub release.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  RUST_TOOLCHAIN: 1.100.0
+  CARGO_AUDIT_VERSION: 0.22.2
+  CARGO_DENY_VERSION: 0.20.2
+  MESA_ARCHIVE_URL: https://archive.mesa3d.org/mesa-26.3.1.tar.xz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work out the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' drivers/a5vk/Cargo.toml | head -n 1)
+          if [ "$REF_TYPE" = tag ]; then
+            version=${REF_NAME#v}
+            if [ "$version" != "$crate" ]; then
+              echo "tag $REF_NAME does not match crate version $crate" >&2
+              exit 1
+            fi
+          else
+            version="$crate-dev.$(printf '%s' "$SHA" | cut -c1-7)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld llvm ninja-build bison flex pkg-config python3-venv shellcheck
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --no-cache-dir \
+            meson==1.12.1 mako==1.4.3 pyyaml==6.0.5 packaging==26.4
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+            --target aarch64-unknown-linux-musl
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Cache audit tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-audit
+            ~/.cargo/bin/cargo-deny
+          key: audit-tools-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CARGO_AUDIT_VERSION }}-${{ env.CARGO_DENY_VERSION }}
+
+      - name: Install audit tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked "cargo-audit@$CARGO_AUDIT_VERSION"
+          cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
+
+      - name: Check scripts
+        run: |
+          # The older scripts have known warnings; check the release path.
+          shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh
+          sh graphics/a5vk/test-runtime.sh
+
+      - name: Host tests
+        run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib
+
+      - name: Fetch crates and audit
+        run: |
+          cargo fetch --locked --manifest-path drivers/a5vk/Cargo.toml
+          # This also downloads the advisory database that build.sh reads.
+          cargo audit --file drivers/a5vk/Cargo.lock
+
+      - name: Create the Alpine AArch64 sysroot
+        run: graphics/a5vk/ci/sysroot.sh "$RUNNER_TEMP/sysroot"
+
+      - name: Build the compiler shim from Mesa
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mesa-26.3.1.tar.xz" "$MESA_ARCHIVE_URL"
+          # cross-build.sh checks the archive's SHA-256 before unpacking it.
+          graphics/a5vk/compiler-shim/cross-build.sh \
+            "$RUNNER_TEMP/mesa-26.3.1.tar.xz" "$RUNNER_TEMP/sysroot" "$RUNNER_TEMP/mesa"
+
+      - name: Build the runtime
+        run: |
+          A5VK_COMPILER_SHIM="$RUNNER_TEMP/mesa/shim/liba5vk_compiler.so" \
+            graphics/a5vk/build.sh "$RUNNER_TEMP/sysroot"
+
+      - name: Pack the archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          graphics/a5vk/release.sh "$VERSION" dist
+          cat graphics/a5vk/runtime/SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a5vk-runtime-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: a5vk-runtime-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum -c ./*.sha256)
+          gh release create "$TAG" dist/* --verify-tag --generate-notes \
+            --title "a5vk $TAG"

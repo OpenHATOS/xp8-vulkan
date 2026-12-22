@@ -29,6 +29,19 @@ Cross-build for the phone (AArch64 musl). This needs a sysroot copied from the p
 graphics/a5vk/build.sh --icd-only
 ```
 
+## Releases
+
+Tagged releases carry a prebuilt runtime, built by GitHub Actions (`.github/workflows/release.yml`):
+
+- `a5vk-runtime-<version>-aarch64-musl.tar.gz`: the driver, the compiler shim, the compiler worker, the ICD manifest, a `SHA256SUMS` file for those four, and the Iced shell launcher files under `shell/`.
+- `a5vk-runtime-<version>-aarch64-musl.tar.gz.sha256`: the archive's SHA-256.
+
+To cut a release, set `version` in `drivers/a5vk/Cargo.toml`, merge, then push a tag `v<version>`. The workflow refuses a tag that does not match the crate version.
+
+Every pull request and every push to `main` runs the same build and keeps the archive as a workflow artifact.
+
+The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone.
+
 ## History
 
 This repository starts from a snapshot of a private development repository at commit `e3c9c08` (2026-12-21). Earlier history is not published.
