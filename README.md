@@ -45,7 +45,7 @@ To cut a release, set `version` in `drivers/a5vk/Cargo.toml`, merge, then push a
 
 Every pull request and every push to `main` runs the same build and keeps the archive as a workflow artifact.
 
-The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone. Release 0.1.0 was installed on an XP8 on 2026-12-21 and runs the Iced shell there.
+The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone. Release 0.1.0 was installed on an XP8 on 2026-12-21 and runs the Iced shell there. The driver source of release 0.2.0 passed a smoke test on the phone on 2026-12-22, with the limits given in [the record](docs/evidence/vulkan-gpu/phone-20261222/README.md); the release archive itself has not run there.
 
 Releases after 0.1.0 have a signed build provenance. To check that this repository's workflow built an archive:
 
