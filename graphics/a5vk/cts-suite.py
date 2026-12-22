@@ -71,6 +71,12 @@ def select(cases, fraction, start):
             if int.from_bytes(hashlib.sha256(case.encode()).digest()[:8], "big") % fraction == start - 1]
 
 
+def select_block(cases, count, number):
+    """Block NUMBER of COUNT blocks of the sorted list, all of a similar size."""
+    cases = sorted(cases)
+    return cases[len(cases) * (number - 1) // count:len(cases) * number // count]
+
+
 def parse_fails(path):
     fails, problems = {}, []
     for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -220,7 +226,8 @@ def wait_for_guard(args, stage):
 def run(args):
     if args.out.exists() and any(args.out.iterdir()):
         raise RuntimeError("the output directory is not empty")
-    cases = select(read_caselist(args.caselist), args.fraction, args.fraction_start)
+    choose = select_block if args.contiguous else select
+    cases = choose(read_caselist(args.caselist), args.fraction, args.fraction_start)
     if not cases:
         raise RuntimeError("this fraction has no cases")
     inputs = read_inputs(args)
@@ -236,6 +243,7 @@ def run(args):
         "caselist_cases": len(cases),
         "cases_sha256": digest(("\n".join(cases) + "\n").encode()),
         "fraction": f"{args.fraction_start}/{args.fraction}",
+        "contiguous": args.contiguous,
         "cts_revision": args.cts_revision,
         "deqp_vk_sha256": require(args.ssh_target, f"sha256sum {args.cts_dir}/deqp-vk",
                                   timeout=120).decode().split()[0],
@@ -304,6 +312,8 @@ def main():
     start.add_argument("--cts-revision", required=True, help="VK-GL-CTS commit (40 hexadecimal characters)")
     start.add_argument("--fraction", type=int, default=1, help="divide the list into this many parts")
     start.add_argument("--fraction-start", type=int, default=1, help="part to run, from 1")
+    start.add_argument("--contiguous", action="store_true",
+                       help="make each part a block of the sorted list, which is much faster than a sample")
     start.add_argument("--budget-seconds", type=int, required=True, help="stop the run after this time")
     start.add_argument("--out", required=True, type=Path, help="new host directory for the results")
     args = parser.parse_args()

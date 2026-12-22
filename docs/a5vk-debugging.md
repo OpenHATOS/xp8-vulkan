@@ -334,6 +334,13 @@ uv run --offline --no-project graphics/a5vk/cts-suite.py run \
   --fraction 1000 --fraction-start 1 --budget-seconds 3600 --out NEW_RESULTS_DIR
 ```
 
+This takes a sample from the full list. `deqp-vk` builds the tree of all test
+groups in its list at each start, which takes about a minute for a sample. For
+the full list, add `--contiguous` and use blocks of about 20,000 cases
+(`--fraction 161`). Such a block has few groups, and on the phone one block ran
+in 86 seconds. A sample of 3,263 cases needed 22 minutes, with 19 seconds of
+test time.
+
 The program puts the driver, shim, worker and expectation files in a new
 `/tmp/a5vk-cts-*` directory. It does not use the installed runtime. A guard on
 the phone stops the run when the kernel logs a new GPU fault, when a device

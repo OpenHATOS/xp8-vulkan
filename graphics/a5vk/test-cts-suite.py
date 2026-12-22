@@ -23,6 +23,14 @@ A, B, C = (f"dEQP-VK.api.smoke.{name}" for name in ("a", "b", "c"))
 
 
 class SelectionTests(unittest.TestCase):
+    def test_blocks_are_contiguous_disjoint_and_complete(self):
+        cases = [f"dEQP-VK.x.{number:03}" for number in range(100)]
+        blocks = [suite.select_block(cases[::-1], 7, number) for number in range(1, 8)]
+        self.assertEqual([case for block in blocks for case in block], cases)
+        self.assertLessEqual({len(block) for block in blocks}, {14, 15})
+        self.assertEqual(suite.select_block(cases, 1, 1), cases)
+        self.assertEqual(suite.select_block([A], 2, 1), [])
+
     def test_fractions_are_disjoint_and_complete(self):
         cases = [f"dEQP-VK.x.{i}" for i in range(1000)]
         parts = [suite.select(cases, 7, start) for start in range(1, 8)]
@@ -221,7 +229,7 @@ class RunTests(unittest.TestCase):
         self.args = argparse.Namespace(
             ssh_target="mock", cts_dir="/root/cts-stage", runtime=runtime,
             deqp_runner=self.root / "deqp-runner", caselist=self.root / "cases.txt",
-            cts_revision="0" * 40, fraction=1, fraction_start=1, budget_seconds=60,
+            cts_revision="0" * 40, fraction=1, fraction_start=1, contiguous=False, budget_seconds=60,
             out=self.root / "out", poll_seconds=0)
 
     def test_stage_never_names_the_installed_runtime(self):
