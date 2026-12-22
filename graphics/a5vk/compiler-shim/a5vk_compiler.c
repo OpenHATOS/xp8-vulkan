@@ -650,6 +650,48 @@ static bool lower_input_attachment(nir_builder *b, nir_intrinsic_instr *intr,
     return true;
 }
 
+/* Graphics stages only read storage images and storage texel buffers, because
+ * the driver does not report stores from them. A read is a texel fetch. Other
+ * operations stay in the shader and make the compilation fail. */
+static bool lower_graphics_image_read(nir_builder *b, nir_intrinsic_instr *intr,
+                                      void *data)
+{
+    (void)data;
+    bool size = intr->intrinsic == nir_intrinsic_image_deref_size;
+    if (!size && intr->intrinsic != nir_intrinsic_image_deref_load)
+        return false;
+    enum glsl_sampler_dim dim = nir_intrinsic_image_dim(intr);
+    unsigned components;
+    switch (dim) {
+    case GLSL_SAMPLER_DIM_1D: case GLSL_SAMPLER_DIM_BUF: components = 1; break;
+    case GLSL_SAMPLER_DIM_2D: components = 2; break;
+    case GLSL_SAMPLER_DIM_3D: components = 3; break;
+    default: return false;
+    }
+    bool array = nir_intrinsic_image_array(intr);
+    components += array;
+    b->cursor = nir_before_instr(&intr->instr);
+    bool lod = dim != GLSL_SAMPLER_DIM_BUF;
+    nir_tex_instr *tex = nir_tex_instr_create(b->shader, 1 + !size + lod);
+    tex->op = size ? nir_texop_txs : nir_texop_txf;
+    tex->sampler_dim = dim;
+    tex->is_array = array;
+    tex->dest_type = size ? nir_type_int32 : nir_intrinsic_dest_type(intr);
+    unsigned src = 0;
+    tex->src[src++] = nir_tex_src_for_ssa(nir_tex_src_texture_deref, intr->src[0].ssa);
+    if (!size) {
+        tex->coord_components = components;
+        tex->src[src++] = nir_tex_src_for_ssa(nir_tex_src_coord,
+            nir_trim_vector(b, intr->src[1].ssa, components));
+    }
+    if (lod)
+        tex->src[src++] = nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(b, 0));
+    nir_def_init(&tex->instr, &tex->def, nir_tex_instr_dest_size(tex), 32);
+    nir_builder_instr_insert(b, &tex->instr);
+    nir_def_replace(&intr->def, nir_trim_vector(b, &tex->def, intr->def.num_components));
+    return true;
+}
+
 /* These logical operations must be lowered before entering ir3. Returning
  * an error here avoids its fatal unsupported-intrinsic path for shaders
  * whose resource layout the current bridge cannot resolve. */
@@ -791,6 +833,9 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     /* This must come before the texture derefs get their table slots. */
     if (stage == MESA_SHADER_FRAGMENT)
         nir_shader_intrinsics_pass(nir, lower_input_attachment,
+                                   nir_metadata_control_flow, NULL);
+    if (stage != MESA_SHADER_COMPUTE)
+        nir_shader_intrinsics_pass(nir, lower_graphics_image_read,
                                    nir_metadata_control_flow, NULL);
 
     /* SPIR-V translation alone does not populate fragment helper-lane
