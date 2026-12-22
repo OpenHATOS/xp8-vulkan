@@ -124,7 +124,7 @@ Ranked by estimated gain for the effort.
 ### C2. Check the dispatch table against the registry
 
 - **Upstream:** Mesa generates entry points and dispatch tables from the Vulkan registry (`vk_entrypoints_gen.py`, `vk_dispatch_table_gen.py`). Disabled extensions are hidden and aliases come for free.
-- **a5vk:** `gen-entrypoints.py` writes the advertised extensions, the command lists and the aliases from `vk.xml` to `src/entrypoints.rs`. A host test fails if a listed command has no entry point. Commands of extensions that an application did not enable are not hidden.
+- **a5vk:** `gen-entrypoints.py` writes the advertised extensions, the command lists and the aliases from `vk.xml` to `src/entrypoints.rs`. A host test fails if a listed command has no entry point. `vkGetDeviceProcAddr` returns null for commands of extensions that the application did not enable.
 
 ### C3. Advertise what already works
 

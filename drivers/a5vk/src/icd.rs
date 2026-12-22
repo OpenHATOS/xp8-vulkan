@@ -90,6 +90,8 @@ struct Device {
     sync: Arc<SyncState>,
     executor: QueueExecutor,
     queue: Box<Queue>,
+    /// Names from `DEVICE_EXTENSIONS` that the application enabled.
+    extensions: Vec<&'static str>,
 }
 
 struct DeviceState {
@@ -1262,6 +1264,24 @@ fn image_geometry(
 
 fn extension_listed(extensions: &[Extension], name: &CStr) -> bool {
     extensions.iter().any(|extension| extension.name.as_bytes() == name.to_bytes())
+}
+
+/// The enabled device extensions. `has_extension` has checked the names.
+unsafe fn enabled_extensions(info: &vk::DeviceCreateInfo<'_>) -> Vec<&'static str> {
+    (0..info.enabled_extension_count as usize)
+        .filter_map(|i| {
+            let name = CStr::from_ptr(*info.pp_enabled_extension_names.add(i)).to_bytes();
+            DEVICE_EXTENSIONS.iter().map(|extension| extension.name).find(|known| known.as_bytes() == name)
+        })
+        .collect()
+}
+
+/// False for a command that belongs only to extensions that are not enabled.
+fn command_enabled(name: &CStr, enabled: &[&str]) -> bool {
+    let mut owners = DEVICE_EXTENSIONS.iter()
+        .filter(|extension| extension.commands.iter().any(|command| command.as_bytes() == name.to_bytes()))
+        .peekable();
+    owners.peek().is_none() || owners.any(|extension| enabled.contains(&extension.name))
 }
 
 /// Common part of the two extension enumeration commands.
@@ -3132,6 +3152,7 @@ unsafe extern "system" fn vkCreateDevice(
         sync,
         executor,
         queue,
+        extensions: enabled_extensions(info),
     });
     device.queue.device = &mut *device as *mut Device;
     *p_device = vk::Device::from_raw(handle_from_box(device));
@@ -12607,13 +12628,18 @@ pub unsafe extern "system" fn vk_icdGetPhysicalDeviceProcAddr(
 
 #[no_mangle]
 pub unsafe extern "system" fn vkGetDeviceProcAddr(
-    _device: vk::Device,
+    device: vk::Device,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
     if p_name.is_null() {
         return None;
     }
-    lookup_proc(CStr::from_ptr(p_name))
+    let name = CStr::from_ptr(p_name);
+    // Vulkan requires null for a command of an extension that is not enabled.
+    if device_from_handle(device).is_some_and(|device| !command_enabled(name, &device.extensions)) {
+        return None;
+    }
+    lookup_proc(name)
 }
 
 
@@ -13244,6 +13270,27 @@ mod tests {
     }
 
     #[test]
+    fn device_commands_need_their_extension() {
+        assert!(command_enabled(c"vkBindBufferMemory2", &[]));
+        assert!(!command_enabled(c"vkBindBufferMemory2KHR", &[]));
+        assert!(command_enabled(c"vkBindBufferMemory2KHR", &["VK_KHR_bind_memory2"]));
+        assert!(!command_enabled(c"vkQueuePresentKHR", &["VK_KHR_bind_memory2"]));
+        // Two extensions define this command; one of them is enough.
+        let shared = c"vkCmdPushDescriptorSetWithTemplateKHR";
+        assert!(!command_enabled(shared, &[]));
+        assert!(command_enabled(shared, &["VK_KHR_push_descriptor"]));
+        assert!(command_enabled(shared, &["VK_KHR_descriptor_update_template"]));
+    }
+
+    #[test]
+    fn enabled_extension_names_are_collected() {
+        let names = [c"VK_KHR_swapchain".as_ptr(), c"VK_KHR_maintenance1".as_ptr()];
+        let info = vk::DeviceCreateInfo::default().enabled_extension_names(&names);
+        assert_eq!(unsafe { enabled_extensions(&info) }, ["VK_KHR_swapchain", "VK_KHR_maintenance1"]);
+        assert!(unsafe { enabled_extensions(&vk::DeviceCreateInfo::default()) }.is_empty());
+    }
+
+    #[test]
     fn full_descriptor_pool_has_its_own_error() {
         let pool = DescriptorPool { max_sets: 3, sets: vec![1, 2] };
         assert_eq!(pool.check_room(1), Ok(()));
@@ -13261,7 +13308,7 @@ mod tests {
         assert_eq!(result, vk::Result::SUCCESS);
         assert_eq!(capabilities.present_mask[0], 1);
         assert!(capabilities.present_mask[1..].iter().all(|mask| *mask == 0));
-        assert_eq!(capabilities.modes, vk::DeviceGroupPresentModeFlagsKHR::LOCAL);
+        assert_eq!(capabilities.modes.as_raw(), vk::DeviceGroupPresentModeFlagsKHR::LOCAL.as_raw());
     }
 
     #[test]
