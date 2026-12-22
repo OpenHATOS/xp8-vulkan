@@ -29,7 +29,6 @@ const KNOWN_GAPS: &[(&str, &str)] = &[
     ("limit maxMultiviewViewCount", "#30"),
     ("limit sampled_image_depth_sample_counts", "#30"),
     ("limit sampled_image_stencil_sample_counts", "#30"),
-    ("subgroup basic operations", "#30"),
 ];
 
 enum Bound {

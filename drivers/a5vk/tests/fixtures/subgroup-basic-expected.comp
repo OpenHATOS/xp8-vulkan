@@ -1,0 +1,15 @@
+#version 450
+// subgroup-basic.comp for subgroups of one invocation.
+layout(local_size_x = 4, local_size_y = 3, local_size_z = 2) in;
+layout(set = 0, binding = 0) buffer Data { uint data[]; };
+shared uint total;
+void main() {
+    uint base = gl_LocalInvocationIndex * 5;
+    data[base] = 1;
+    data[base + 1] = 0;
+    data[base + 2] = gl_LocalInvocationIndex;
+    data[base + 3] = 24;
+    atomicAdd(total, 1);
+    barrier();
+    data[base + 4] = total;
+}

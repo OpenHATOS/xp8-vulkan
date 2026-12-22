@@ -562,6 +562,48 @@ static void shared_type_info(const struct glsl_type *type, unsigned *size,
     *alignment = component_size;
 }
 
+/* The driver reports subgroups of one invocation, which Vulkan permits. Each
+ * basic operation is then a constant or a value that the shader has. */
+static bool lower_basic_subgroups(nir_builder *b, nir_intrinsic_instr *intr,
+                                  void *data)
+{
+    (void)data;
+    b->cursor = nir_before_instr(&intr->instr);
+    nir_def *value;
+    switch (intr->intrinsic) {
+    case nir_intrinsic_load_subgroup_size:
+        value = nir_imm_int(b, 1);
+        break;
+    case nir_intrinsic_load_subgroup_invocation:
+        value = nir_imm_int(b, 0);
+        break;
+    case nir_intrinsic_load_subgroup_id:
+        value = nir_load_local_invocation_index(b);
+        break;
+    case nir_intrinsic_load_num_subgroups: {
+        nir_def *size = nir_load_workgroup_size(b);
+        value = nir_imul(b, nir_imul(b, nir_channel(b, size, 0),
+                                     nir_channel(b, size, 1)),
+                         nir_channel(b, size, 2));
+        break;
+    }
+    case nir_intrinsic_elect:
+        value = nir_imm_true(b);
+        break;
+    case nir_intrinsic_barrier:
+        /* One invocation does not wait for itself and sees its own writes. */
+        if (nir_intrinsic_execution_scope(intr) > SCOPE_SUBGROUP ||
+            nir_intrinsic_memory_scope(intr) > SCOPE_SUBGROUP)
+            return false;
+        nir_instr_remove(&intr->instr);
+        return true;
+    default:
+        return false;
+    }
+    nir_def_replace(&intr->def, value);
+    return true;
+}
+
 /* An input attachment is a texture that a fragment reads at its own position.
  * The driver draws to one layer, so the fetch has no layer coordinate. */
 static bool lower_input_attachment(nir_builder *b, nir_intrinsic_instr *intr,
@@ -774,6 +816,8 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
                  nir_var_mem_shared, shared_type_info);
         NIR_PASS(progress, nir, nir_lower_explicit_io, nir_var_mem_shared,
                  nir_address_format_32bit_offset);
+        nir_shader_intrinsics_pass(nir, lower_basic_subgroups,
+                                   nir_metadata_control_flow, NULL);
         const nir_lower_compute_system_values_options compute_opts = {
             .has_base_workgroup_id = true,
         };

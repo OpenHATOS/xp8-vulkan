@@ -342,6 +342,19 @@ fn lowers_workgroup_shared_atomics_and_barriers() {
 }
 
 #[test]
+fn a_subgroup_is_one_invocation() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let binding = [RawBindingMap { set: 0, binding: 0, flat_slot: 0, kind: 1, sampler_slot: 0 }];
+    let compile = |spirv: &[u8]| compile_spirv(spirv, Stage::Compute, &binding).unwrap();
+    let subgroups = compile(include_bytes!("fixtures/subgroup-basic.comp.spv"));
+    let expected = compile(include_bytes!("fixtures/subgroup-basic-expected.comp.spv"));
+    assert_eq!(subgroups.workgroup_size, [4, 3, 2]);
+    assert_eq!(subgroups.code, expected.code);
+}
+
+#[test]
 fn retains_compiler_constant_data_after_instructions() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;

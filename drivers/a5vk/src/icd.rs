@@ -1566,11 +1566,11 @@ pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size:
             vk::StructureType::PHYSICAL_DEVICE_SUBGROUP_PROPERTIES => {
                 let props = base as *mut vk::PhysicalDeviceSubgroupProperties<'_>;
                 unsafe {
-                    (*props).subgroup_size = 32;
-                    (*props).supported_stages = vk::ShaderStageFlags::VERTEX
-                        | vk::ShaderStageFlags::FRAGMENT
-                        | vk::ShaderStageFlags::COMPUTE;
-                    (*props).supported_operations = vk::SubgroupFeatureFlags::empty();
+                    // `lower_basic_subgroups` in the compiler shim depends on
+                    // this size.
+                    (*props).subgroup_size = 1;
+                    (*props).supported_stages = vk::ShaderStageFlags::COMPUTE;
+                    (*props).supported_operations = vk::SubgroupFeatureFlags::BASIC;
                     (*props).quad_operations_in_all_stages = vk::FALSE;
                 }
             }
@@ -13674,10 +13674,9 @@ mod tests {
         );
         assert_eq!(maintenance.max_per_set_descriptors, 4096);
         assert_eq!(maintenance.max_memory_allocation_size, 256 * 1024 * 1024);
-        assert_eq!(subgroup.subgroup_size, 32);
-        assert!(subgroup
-            .supported_stages
-            .contains(vk::ShaderStageFlags::COMPUTE));
+        assert_eq!(subgroup.subgroup_size, 1);
+        assert_eq!(subgroup.supported_stages, vk::ShaderStageFlags::COMPUTE);
+        assert_eq!(subgroup.supported_operations, vk::SubgroupFeatureFlags::BASIC);
         assert_eq!(id.device_uuid, *b"a5vk-adreno-0508");
         assert_eq!(id.driver_uuid, *b"a5vk-xp8800-vk11");
         assert_eq!(id.device_luid, [0; 8]);
