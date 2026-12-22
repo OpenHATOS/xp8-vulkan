@@ -888,9 +888,17 @@ struct ResolveTarget {
 }
 
 struct Framebuffer {
-    render_pass: u64,
     attachments: Vec<u64>,
+    attachment_samples: Vec<u32>,
     layers: u32,
+}
+
+impl Framebuffer {
+    /// Whether the framebuffer can be used with a render pass. It can be another
+    /// one than at its creation, when the two are compatible.
+    fn fits(&self, render_pass: &RenderPass) -> bool {
+        self.attachment_samples == render_pass.attachment_samples
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -4570,12 +4578,13 @@ unsafe extern "system" fn vkCreateFramebuffer(
         }
         attachments.push(view);
     }
+    let attachment_samples = render_pass.attachment_samples.clone();
     let id = state.next_handle();
     state.framebuffers.insert(
         id,
         Framebuffer {
-            render_pass: info.render_pass.as_raw(),
             attachments,
+            attachment_samples,
             layers: info.layers,
         },
     );
@@ -4619,12 +4628,12 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
     let Some(fb) = state.framebuffers.get(&info.framebuffer.as_raw()) else {
         return;
     };
-    if fb.render_pass != info.render_pass.as_raw() {
-        return;
-    }
-    let Some(rp) = state.render_passes.get(&fb.render_pass) else {
+    let Some(rp) = state.render_passes.get(&info.render_pass.as_raw()) else {
         return;
     };
+    if !fb.fits(rp) {
+        return;
+    }
     cb.render_extent = Some((
         info.render_area.extent.width.max(1),
         info.render_area.extent.height.max(1),
@@ -13099,6 +13108,21 @@ mod tests {
         assert_eq!((region.dst_mip_level, region.dst_base_array_layer), (3, 5));
         assert_eq!((region.src_layer_count, region.dst_layer_count), (1, 1));
         assert!(region.extent == extent(32, 16));
+    }
+
+    #[test]
+    fn a_framebuffer_fits_each_compatible_render_pass() {
+        let pass = |samples: &[u32], resolves| RenderPass {
+            attachments: vec![vk::AttachmentLoadOp::DONT_CARE; samples.len()],
+            stencil_load_ops: vec![vk::AttachmentLoadOp::DONT_CARE; samples.len()],
+            attachment_samples: samples.to_vec(),
+            subpasses: vec![Subpass { resolves, ..Default::default() }],
+        };
+        let framebuffer = Framebuffer { attachments: vec![1, 2], attachment_samples: vec![4, 1], layers: 1 };
+        assert!(framebuffer.fits(&pass(&[4, 1], vec![])));
+        assert!(framebuffer.fits(&pass(&[4, 1], vec![(0, 1)])));
+        assert!(!framebuffer.fits(&pass(&[2, 1], vec![])));
+        assert!(!framebuffer.fits(&pass(&[4], vec![])));
     }
 
     #[test]
