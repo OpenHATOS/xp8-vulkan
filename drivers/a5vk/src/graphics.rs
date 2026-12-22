@@ -1554,8 +1554,14 @@ pub fn emit_graphics_with_query_and_border(
         return Err(Pm4Error("too many color targets".into()));
     }
     let color_targets = &job.color_targets[..target_count];
+    // Alpha-to-coverage uses the alpha of location 0, also when that location
+    // has no attachment. The output then goes to the hardware but not to memory.
+    let alpha_without_target = job.coverage.alpha_to_coverage
+        && color_targets.first().map_or(true, Option::is_none)
+        && color_output_regid(job.fs, 0) & 0xff != INVALID_REG;
+    let output_count = target_count.max(usize::from(alpha_without_target));
     emit_framebuffer(&mut b, color_targets, job.render_width, job.render_height, job.samples, job.depth_target)?;
-    emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, target_count as u32)?;
+    emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, output_count as u32)?;
     // The program's HLSQ_UPDATE_CNTL discards unbound state loaded before it,
     // so load sampler/texture state after emit_vs_fs_program.
     if border_color_addr != 0 && (!job.vs_samplers.is_empty() || !job.fs_samplers.is_empty()) {
@@ -1663,6 +1669,11 @@ pub fn emit_graphics_with_query_and_border(
         }
         emit_reg(&mut b, 0xe150 + index as u32 * 7, control)?; // REG_A5XX_RB_MRT_CONTROL(i)
         emit_reg(&mut b, 0xe151 + index as u32 * 7, blend_control)?; // RB_MRT_BLEND_CONTROL(i)
+    }
+    if alpha_without_target {
+        components |= 0xf;
+        let format = field(ColorFormat::Rgba8Unorm.rb5(), A5XX_SP_FS_MRT_REG_COLOR_FORMAT__SHIFT, A5XX_SP_FS_MRT_REG_COLOR_FORMAT__MASK);
+        emit_reg(&mut b, 0xe5d3, format)?; // REG_A5XX_SP_FS_MRT_REG(0)
     }
     emit_reg(&mut b, REG_A5XX_RB_RENDER_COMPONENTS, components)?;
     let mut outputs = color_targets.iter().flatten().map(|target| target.output);
@@ -2794,6 +2805,35 @@ mod tests {
                 && w[1] == u32::MAX
                 && w[2] == 3
         }));
+    }
+
+    #[test]
+    fn alpha_to_coverage_uses_an_output_without_a_target() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        let draw = DrawParameters { vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed: None };
+        // The last write of a register is the one that the draw uses.
+        let state = |targets: &[Option<ColorTarget>], alpha_to_coverage| {
+            let mut job = minimal_job(&vs, &fs, draw);
+            job.color_targets = targets;
+            job.coverage = Coverage { sample_mask: 0xffff, alpha_to_coverage };
+            let words = emit_graphics(&job).unwrap();
+            let value = |reg| {
+                let header = crate::pm4::pkt4_hdr(reg, 1).unwrap();
+                words.windows(2).rfind(|w| w[0] == header).unwrap()[1]
+            };
+            [
+                value(REG_A5XX_RB_RENDER_COMPONENTS),
+                value(REG_A5XX_RB_FS_OUTPUT_CNTL) & A5XX_RB_FS_OUTPUT_CNTL_MRT__MASK,
+                value(0xe5d3), // SP_FS_MRT_REG(0)
+                value(0xe150), // RB_MRT_CONTROL(0)
+            ]
+        };
+        let format = ColorFormat::Rgba8Unorm.rb5();
+        assert_eq!(state(&[None, Some(TEST_TARGET)], true), [0xff, 2, format, 0]);
+        assert_eq!(state(&[None, Some(TEST_TARGET)], false), [0xf0, 2, 0, 0]);
+        assert_eq!(state(&[], true), [0xf, 1, format, 0]);
+        assert_eq!(state(&[], false), [0, 0, 0, 0]);
     }
 
     #[test]
