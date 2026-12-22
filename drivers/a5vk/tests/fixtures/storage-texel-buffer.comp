@@ -1,0 +1,31 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, rgba8) uniform imageBuffer texels;
+layout(set = 0, binding = 2) uniform samplerBuffer input_texels;
+layout(set = 0, binding = 1, std430) buffer Result {
+    vec4 fetched0;
+    vec4 fetched1;
+    vec4 loaded0;
+    vec4 loaded1;
+    vec4 fetched_last;
+    vec4 loaded_last;
+    int size;
+    int input_size;
+} result;
+void main() {
+    vec4 first = texelFetch(input_texels, 0);
+    vec4 second = texelFetch(input_texels, 1);
+    imageStore(texels, 0, vec4(1.0, 0.25, 0.5, 1.0));
+    imageStore(texels, 1, second);
+    int last = imageSize(texels) - 1;
+    imageStore(texels, last, vec4(0.25, 1.0, 0.75, 1.0));
+    memoryBarrierImage();
+    result.fetched0 = first;
+    result.fetched1 = second;
+    result.loaded0 = imageLoad(texels, 0);
+    result.loaded1 = imageLoad(texels, 1);
+    result.fetched_last = texelFetch(input_texels, textureSize(input_texels) - 1);
+    result.loaded_last = imageLoad(texels, last);
+    result.size = imageSize(texels);
+    result.input_size = textureSize(input_texels);
+}

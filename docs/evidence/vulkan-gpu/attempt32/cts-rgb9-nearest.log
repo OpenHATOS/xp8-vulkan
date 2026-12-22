@@ -1,0 +1,16 @@
+Writing test log into /tmp/xp8-render-rgb9-cts/rgb9-nearest.qpa
+dEQP Core unknown (0xcafebabe) starting..
+  target implementation = 'Vulkan Headless'
+
+Test case 'dEQP-VK.texture.filtering.3d.formats.e5b9g9r9_ufloat.e5b9g9r9_ufloat_nearest'..
+  Pass (Pass)
+
+DONE!
+
+Test run totals:
+  Passed:        1/1 (100.0%)
+  Failed:        0/1 (0.0%)
+  Not supported: 0/1 (0.0%)
+  Warnings:      0/1 (0.0%)
+  Waived:        0/1 (0.0%)
+exit=0

@@ -1,0 +1,16 @@
+#version 450
+layout(local_size_x=1) in;
+layout(set=0,binding=0,r32i) uniform iimageBuffer sint_buf;
+layout(set=0,binding=1,r32ui) uniform uimageBuffer uint_buf;
+layout(set=0,binding=2,r32f) uniform imageBuffer float_buf;
+void main() {
+    int x = int(gl_GlobalInvocationID.x);
+    ivec4 s = imageLoad(sint_buf, x);
+    imageAtomicAdd(sint_buf, x, -1);
+    imageStore(sint_buf, x, s);
+    uvec4 u = imageLoad(uint_buf, x);
+    imageAtomicCompSwap(uint_buf, x, 2u, 5u);
+    imageStore(uint_buf, x, u);
+    vec4 f = imageLoad(float_buf, x);
+    imageStore(float_buf, x, f + vec4(0.5));
+}

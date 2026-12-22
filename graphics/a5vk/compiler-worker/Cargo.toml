@@ -1,0 +1,8 @@
+[package]
+name = "a5vk-compiler-worker"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Isolated out-of-process shader compiler worker protocol prototype for a5vk (#71)"
+
+[dependencies]

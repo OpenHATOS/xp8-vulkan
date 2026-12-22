@@ -1,0 +1,15 @@
+[package]
+name = "xp8-vkprobe"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Probe wgpu's Vulkan adapter requirements on the XP8"
+
+[dependencies]
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+
+[profile.release]
+opt-level = "s"
+debug = "line-tables-only"
+strip = "none"
+panic = "abort"

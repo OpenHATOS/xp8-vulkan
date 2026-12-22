@@ -1,0 +1,13 @@
+#version 450
+layout(local_size_x = 3) in;
+layout(set = 0, binding = 0, std430) buffer Result { uint result; } output_data;
+shared uint counter;
+void main() {
+    if (gl_LocalInvocationIndex == 0)
+        atomicExchange(counter, 5);
+    barrier();
+    atomicAdd(counter, 2);
+    barrier();
+    if (gl_LocalInvocationIndex == 0)
+        output_data.result = atomicExchange(counter, 0);
+}

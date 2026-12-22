@@ -1,0 +1,16 @@
+#version 450
+layout(local_size_x=1) in;
+layout(set=0, binding=0) uniform sampler2DMS multisample_image;
+layout(set=0, binding=1) uniform samplerCubeArray cube_array;
+layout(set=0, binding=2, std430) buffer Result {
+    vec4 samples[4];
+    vec4 cube;
+    int sample_count;
+} result;
+void main() {
+    for (int sample_index = 0; sample_index < 4; ++sample_index) {
+        result.samples[sample_index] = texelFetch(multisample_image, ivec2(1, 2), sample_index);
+    }
+    result.cube = textureLod(cube_array, vec4(1.0, 0.0, 0.0, 1.0), 0.0);
+    result.sample_count = textureSamples(multisample_image);
+}

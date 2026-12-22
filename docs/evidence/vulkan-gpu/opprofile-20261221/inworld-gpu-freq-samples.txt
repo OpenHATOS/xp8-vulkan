@@ -1,0 +1,33 @@
+t=70 gpu_hz=160000000 load=1.24
+t=80 gpu_hz=19200000 load=1.13
+t=90 gpu_hz=700000000 load=1.27
+t=100 gpu_hz=700000000 load=1.23
+t=110 gpu_hz=19200000 load=1.73
+t=120 gpu_hz=19200000 load=1.63
+t=130 gpu_hz=700000000 load=1.60
+t=140 gpu_hz=700000000 load=1.59
+t=150 gpu_hz=19200000 load=1.57
+t=160 gpu_hz=700000000 load=1.72
+t=170 gpu_hz=19200000 load=1.54
+t=180 gpu_hz=19200000 load=1.37
+t=190 gpu_hz=19200000 load=1.31
+t=200 gpu_hz=19200000 load=1.27
+t=210 gpu_hz=700000000 load=1.08
+t=220 gpu_hz=19200000 load=1.06
+t=230 gpu_hz=700000000 load=1.13
+t=240 gpu_hz=19200000 load=1.11
+t=250 gpu_hz=700000000 load=1.62
+t=260 gpu_hz=19200000 load=1.44
+THREADS
+1632036   1 root     S     298m   8%   1   7% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632037   1 root     R     298m   8%   6   4% {Render thread} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632035   1 root     S     298m   8%   4   1% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632033   1 root     S     298m   8%   6   1% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632601 1632166 root S      772   0%   7   0% grep -i openbuild\|bevy\|Compute\|Async\|IO Task
+1632166 1632165 root S      816   0%   6   0% sh -c for i in $(seq 1 20); do echo "t=$((60+i*10)) gpu_hz=$(cat /sys/class/devfreq/5000000.gpu/cur_freq) load=$(cut -d" " -f1 /proc/loadavg)"; sleep 10; done; echo THREADS; top -H -b -n1 | grep -i "openbuild\|bevy\|Compute\|Async\|IO Task" | sort -k8 -rn | head -12
+1632054   1 root     S     298m   8%   3   0% {openbuild-clien} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632051   1 root     S     298m   8%   6   0% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632050   1 root     S     298m   8%   1   0% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632034   1 root     S     298m   8%   0   0% {Compute Task Po} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632032   1 root     S     298m   8%   5   0% {Async Compute T} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test
+1632031   1 root     S     298m   8%   4   0% {Async Compute T} ./openbuild-flat --addr HOST_USB_IP:25565 --name xp8test

@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x = 8) in;
+layout(set = 0, binding = 0, std430) buffer Output { uint data[]; } output_data;
+layout(set = 0, binding = 1, r32ui) coherent uniform uimage2D test_image;
+
+void main() {
+    ivec2 p = ivec2(gl_WorkGroupID.xy);
+    if (gl_LocalInvocationIndex == 0)
+        imageStore(test_image, p, uvec4(0));
+    memoryBarrierImage();
+    barrier();
+    uint old = imageAtomicAdd(test_image, p, 1);
+    output_data.data[gl_GlobalInvocationID.x] = old + imageLoad(test_image, p).x;
+}

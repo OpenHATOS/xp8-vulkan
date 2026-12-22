@@ -1,0 +1,7 @@
+microSD wireless service:
+active
+Installed shell ICD SHA-256:
+3f54566570a8a7c566b6aab31f8402d625c0cf8c3d094a972a8ec5a5fa37193d  /usr/local/lib/xp8-vulkan/libvulkan_a5vk.so
+OpenBuild mapped private runtime:
+/tmp/cand-xp8/liba5vk_compiler.so
+/tmp/cand-xp8/libvulkan_a5vk.so

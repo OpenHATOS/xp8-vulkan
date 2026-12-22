@@ -1,0 +1,721 @@
+Assets unavailable; using flat-colour fallback. Run: cargo run -p openbuild-client --bin openbuild-assets
+[2m2026-12-21T18:46:07.406595Z[0m [32m INFO[0m [2mbevy_app::terminal_ctrl_c_handler[0m[2m:[0m Skipping installing `Ctrl+C` handler as one was already installed. Please call `TerminalCtrlCHandlerPlugin::gracefully_exit` in your own `Ctrl+C` handler if you want Bevy to gracefully exit on `Ctrl+C`.
+[2m2026-12-21T18:46:07.442797Z[0m [32m INFO[0m [2mbevy_render::renderer[0m[2m:[0m AdapterInfo { name: "Adreno 508 (a5vk-rs)", vendor: 20803, device: 1288, device_type: IntegratedGpu, device_pci_bus_id: "", driver: "?", driver_info: "?", backend: Vulkan, subgroup_min_size: 4, subgroup_max_size: 128, transient_saves_memory: Some(false), limit_bucket: None }
+[2m2026-12-21T18:46:07.807847Z[0m [32m INFO[0m [2mopenbuild_client[0m[2m:[0m telemetry enabled [3mservice[0m[2m=[0m"openbuild-client" [3mendpoint[0m[2m=[0m"http://127.0.0.1:4318"
+[2m2026-12-21T18:46:07.810899Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_core_pipeline::oit::resolve[0m[2m:[0m OrderIndependentTransparencyPlugin not loaded. GPU lacks support: DownlevelFlags::FRAGMENT_WRITABLE_STORAGE.
+[2m2026-12-21T18:46:07.810982Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_core_pipeline::prepass::background_motion_vectors[0m[2m:[0m BackgroundMotionVectorsPlugin not loaded. GPU lacks support for required downlevel capability flags: DownlevelFlags(INDEPENDENT_BLEND).
+[2m2026-12-21T18:46:07.811847Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::cluster[0m[2m:[0m GPU clustering isn't supported on this device; falling back to CPU clustering.
+[2m2026-12-21T18:46:07.812044Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_render::batching::gpu_preprocessing[0m[2m:[0m GPU preprocessing is not supported on this device. Falling back to CPU preprocessing.
+[2m2026-12-21T18:46:07.812663Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::ssao[0m[2m:[0m ScreenSpaceAmbientOcclusionPlugin not loaded. GPU lacks support: Limits::max_storage_textures_per_shader_stage is less than 5.
+[2m2026-12-21T18:46:07.812797Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::light_probe::generate[0m[2m:[0m Disabling EnvironmentMapGenerationPlugin because compute is not supported on this platform. This is safe to ignore if you are not using EnvironmentMapGenerationPlugin.
+[2m2026-12-21T18:46:07.812991Z[0m [33m WARN[0m [1mclient.run[0m[2m:[0m [2mbevy_pbr::atmosphere[0m[2m:[0m AtmospherePlugin not loaded. GPU lacks support: `max_storage_textures_per_shader_stage` is 0
+[2m2026-12-21T18:46:07.813632Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_winit::system[0m[2m:[0m Creating new window OpenBuild (66v0)
+[2m2026-12-21T18:46:07.885005Z[0m [32m INFO[0m [2mopenbuild_client::official_sync[0m[2m:[0m official Minecraft asset sync finished: Official Minecraft assets: sign in with Microsoft (join an online-mode server) to download
+[2m2026-12-21T18:46:07.890108Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m connecting [3maddr[0m[2m=[0mHOST_USB_IP:25565 [3mnickname[0m[2m=[0mxp8test
+[2m2026-12-21T18:46:08.173374Z[0m [32m INFO[0m [1mclient.run[0m[2m:[0m [2mbevy_render::render_resource::sparse_buffer_vec[0m[2m:[0m Sparse buffer updates disabled. RenderDevice lacks support: max_storage_buffers_per_shader_stage (0) < 3.
+[2m2026-12-21T18:46:08.368238Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m256.972989
+[2m2026-12-21T18:46:08.998718Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m630.3023469999999
+[2m2026-12-21T18:46:09.297888Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m299.252517
+[2m2026-12-21T18:46:09.520600Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m222.73573299999998
+[2m2026-12-21T18:46:09.730212Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m209.672641
+[2m2026-12-21T18:46:09.986373Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m256.08497
+[2m2026-12-21T18:46:10.199571Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m213.29664300000002
+[2m2026-12-21T18:46:10.316724Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m117.157773
+[2m2026-12-21T18:46:10.517821Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m201.09125699999998
+[2m2026-12-21T18:46:10.668890Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m151.058
+[2m2026-12-21T18:46:10.838433Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m169.522796
+[2m2026-12-21T18:46:10.978956Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m140.52500500000002
+[2m2026-12-21T18:46:11.123267Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m144.322392
+[2m2026-12-21T18:46:11.258191Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m134.919186
+[2m2026-12-21T18:46:11.385567Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m127.40306000000001
+[2m2026-12-21T18:46:11.517442Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m131.872997
+[2m2026-12-21T18:46:11.644857Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m127.409726
+[2m2026-12-21T18:46:11.841377Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m196.51939399999998
+[2m2026-12-21T18:46:11.972157Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m130.790707
+[2m2026-12-21T18:46:12.174644Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m connected [3mplayer_id[0m[2m=[0m25 [3mnickname[0m[2m=[0mxp8test [3mduration_ms[0m[2m=[0m4281.237966
+[2m2026-12-21T18:46:12.182881Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m210.640712
+[2m2026-12-21T18:46:12.374219Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m entered Playing as xp8test (id 25)
+[2m2026-12-21T18:46:12.462733Z[0m [32m INFO[0m [2mopenbuild_client::official_sync[0m[2m:[0m official Minecraft asset sync finished: Official Minecraft assets: sign in with Microsoft (join an online-mode server) to download
+[2m2026-12-21T18:46:12.462846Z[0m [32m INFO[0m [2mopenbuild_client::chat::systems[0m[2m:[0m Connections sign outbound Java chat and commands with a Mojang profile key when signed in; offline connections stay unsigned and enforcing servers reject unsigned chat. Reports are submitted to Mojang when an authenticated session and the required evidence are available, otherwise saved locally with the reason shown. Inbound signatures are matched for deletion but are not cryptographically verified.
+[2m2026-12-21T18:46:12.494033Z[0m [32m INFO[0m [2mopenbuild_client::mods_runtime[0m[2m:[0m client mods loaded [3mserver[0m[2m=[0mHOST_USB_IP:25565 [3mmods[0m[2m=[0m[] [3mdisabled[0m[2m=[0m[]
+[2m2026-12-21T18:46:12.602000Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m419.138721
+[2m2026-12-21T18:46:12.637765Z[0m [32m INFO[0m [2mopenbuild_client::mods_flow[0m[2m:[0m client mods ready sent [3menabled[0m[2m=[0m[]
+[2m2026-12-21T18:46:17.727092Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m world loaded under the player at [0, 72, 0], physics started
+[2m2026-12-21T18:46:18.163839Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m5493.668153
+[2m2026-12-21T18:46:18.549363Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m385.53880699999996
+[2m2026-12-21T18:46:18.888370Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 171 chunks loaded, 5 meshed, 155 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:18.911764Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m362.387929
+[2m2026-12-21T18:46:19.196766Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 3 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:19.311289Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m399.531375
+[2m2026-12-21T18:46:19.668473Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m357.193879
+[2m2026-12-21T18:46:21.158838Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m1490.3481219999999
+[2m2026-12-21T18:46:21.495371Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 413 chunks loaded, 19 meshed, 371 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:21.509801Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m350.99024899999995
+[2m2026-12-21T18:46:22.163242Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:22.236193Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m726.377312
+[2m2026-12-21T18:46:22.967350Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m731.170477
+[2m2026-12-21T18:46:23.414456Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m447.103285
+[2m2026-12-21T18:46:24.194605Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 880 chunks loaded, 31 meshed, 806 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:24.213397Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m798.9426480000001
+[2m2026-12-21T18:46:24.479475Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:24.589567Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m376.151904
+[2m2026-12-21T18:46:25.027304Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m437.715289
+[2m2026-12-21T18:46:25.436403Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m409.12432
+[2m2026-12-21T18:46:25.976462Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1131 chunks loaded, 46 meshed, 1025 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:25.993697Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m557.295556
+[2m2026-12-21T18:46:26.329195Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:26.402242Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m408.53703
+[2m2026-12-21T18:46:26.757086Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m354.862428
+[2m2026-12-21T18:46:27.199597Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m442.517047
+[2m2026-12-21T18:46:27.917478Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1437 chunks loaded, 56 meshed, 1299 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:27.928457Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m728.856317
+[2m2026-12-21T18:46:28.217939Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:28.292264Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m363.795321
+[2m2026-12-21T18:46:28.557543Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m265.277396
+[2m2026-12-21T18:46:28.850914Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m293.370189
+[2m2026-12-21T18:46:29.220004Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 63 meshed, 1346 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:29.241216Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m390.31806600000004
+[2m2026-12-21T18:46:29.739508Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:29.812917Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m571.703489
+[2m2026-12-21T18:46:30.193701Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m380.763038
+[2m2026-12-21T18:46:30.700900Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m507.20631000000003
+[2m2026-12-21T18:46:31.143438Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 76 meshed, 1314 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:31.160162Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m459.24158900000003
+[2m2026-12-21T18:46:31.547064Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:31.627473Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m467.337557
+[2m2026-12-21T18:46:32.062127Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m434.642693
+[2m2026-12-21T18:46:32.556586Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m494.476759
+[2m2026-12-21T18:46:32.970473Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 84 meshed, 1282 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:32.985591Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m428.989218
+[2m2026-12-21T18:46:33.420201Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:33.536496Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m550.874584
+[2m2026-12-21T18:46:33.986021Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m449.548905
+[2m2026-12-21T18:46:34.415206Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m429.194686
+[2m2026-12-21T18:46:34.850630Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 90 meshed, 1250 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:34.865438Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m450.210414
+[2m2026-12-21T18:46:35.252045Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:35.327915Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m462.491736
+[2m2026-12-21T18:46:35.804700Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m476.78493
+[2m2026-12-21T18:46:36.257655Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m452.958792
+[2m2026-12-21T18:46:36.688720Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 96 meshed, 1218 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:36.707936Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m450.29208
+[2m2026-12-21T18:46:37.150407Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:37.271040Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m563.09747
+[2m2026-12-21T18:46:37.678207Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m407.166305
+[2m2026-12-21T18:46:38.330260Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m652.037712
+[2m2026-12-21T18:46:38.756529Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 109 meshed, 1186 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:38.773870Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m443.633868
+[2m2026-12-21T18:46:39.139439Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:39.208681Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m434.8116
+[2m2026-12-21T18:46:39.657610Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m448.918021
+[2m2026-12-21T18:46:40.171271Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m513.65895
+[2m2026-12-21T18:46:40.620285Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 121 meshed, 1154 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:40.633366Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m462.087989
+[2m2026-12-21T18:46:40.969662Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:41.043557Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m410.20687
+[2m2026-12-21T18:46:41.521103Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m477.535918
+[2m2026-12-21T18:46:41.950799Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m429.695779
+[2m2026-12-21T18:46:42.393724Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 126 meshed, 1122 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:42.409624Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m458.8256
+[2m2026-12-21T18:46:42.739308Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:42.852935Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m443.31288
+[2m2026-12-21T18:46:43.327877Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m474.89826800000003
+[2m2026-12-21T18:46:43.725401Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m397.551226
+[2m2026-12-21T18:46:44.193150Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 135 meshed, 1090 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:44.205568Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m480.18075500000003
+[2m2026-12-21T18:46:44.558316Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:44.637702Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m432.14493999999996
+[2m2026-12-21T18:46:45.115040Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m477.293626
+[2m2026-12-21T18:46:45.655993Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m540.989819
+[2m2026-12-21T18:46:46.094117Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 143 meshed, 1058 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:46.109440Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m453.430823
+[2m2026-12-21T18:46:46.501223Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:46.568082Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m458.65284099999997
+[2m2026-12-21T18:46:47.096515Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m528.449174
+[2m2026-12-21T18:46:47.514987Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m418.43976599999996
+[2m2026-12-21T18:46:47.993814Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 152 meshed, 1026 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:48.009138Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m494.183584
+[2m2026-12-21T18:46:48.382712Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:48.459748Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m450.47947700000003
+[2m2026-12-21T18:46:48.996011Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m536.375039
+[2m2026-12-21T18:46:49.424060Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m428.067502
+[2m2026-12-21T18:46:49.850190Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 158 meshed, 994 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:49.871331Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m447.253495
+[2m2026-12-21T18:46:50.274101Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:50.379647Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m508.31542399999995
+[2m2026-12-21T18:46:50.847153Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m467.523756
+[2m2026-12-21T18:46:51.504950Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m657.778323
+[2m2026-12-21T18:46:52.013097Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 173 meshed, 962 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:52.028549Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m523.618145
+[2m2026-12-21T18:46:52.372480Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:52.495355Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m466.783393
+[2m2026-12-21T18:46:52.913719Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m418.358778
+[2m2026-12-21T18:46:53.418694Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m504.990796
+[2m2026-12-21T18:46:53.886098Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 185 meshed, 930 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:53.904810Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m486.110584
+[2m2026-12-21T18:46:54.322977Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:54.424461Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m519.654562
+[2m2026-12-21T18:46:54.926925Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m502.458563
+[2m2026-12-21T18:46:55.467212Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m540.305811
+[2m2026-12-21T18:46:55.976824Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 202 meshed, 898 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:55.990219Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m522.995021
+[2m2026-12-21T18:46:56.395295Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:56.514841Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m524.6230899999999
+[2m2026-12-21T18:46:56.955621Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m440.772575
+[2m2026-12-21T18:46:57.415463Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m459.84736999999996
+[2m2026-12-21T18:46:57.890967Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 216 meshed, 866 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:46:57.909338Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m493.871659
+[2m2026-12-21T18:46:58.376003Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:46:58.496740Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m587.385951
+[2m2026-12-21T18:46:59.006489Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m509.775524
+[2m2026-12-21T18:46:59.467557Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m461.057159
+[2m2026-12-21T18:46:59.988968Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 222 meshed, 834 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:00.003666Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m536.112384
+[2m2026-12-21T18:47:00.382496Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:00.449936Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m446.274905
+[2m2026-12-21T18:47:00.954361Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m504.426111
+[2m2026-12-21T18:47:01.591147Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m636.796555
+[2m2026-12-21T18:47:02.018582Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 235 meshed, 802 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:02.035074Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m443.908557
+[2m2026-12-21T18:47:02.399220Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:02.524493Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m489.420368
+[2m2026-12-21T18:47:03.015753Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m491.275259
+[2m2026-12-21T18:47:03.461915Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m446.143291
+[2m2026-12-21T18:47:03.974044Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 248 meshed, 770 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:03.989686Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m527.782041
+[2m2026-12-21T18:47:04.482795Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:04.606212Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m616.520148
+[2m2026-12-21T18:47:05.092831Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m486.605845
+[2m2026-12-21T18:47:05.675998Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m583.179556
+[2m2026-12-21T18:47:06.202082Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 266 meshed, 738 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:06.217458Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m541.451486
+[2m2026-12-21T18:47:06.689949Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:06.802021Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m584.581845
+[2m2026-12-21T18:47:07.300757Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m498.740032
+[2m2026-12-21T18:47:08.193919Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m893.14335
+[2m2026-12-21T18:47:08.729296Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 274 meshed, 706 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:08.744368Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m550.447609
+[2m2026-12-21T18:47:09.145611Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:09.256542Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m512.1929670000001
+[2m2026-12-21T18:47:09.814625Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m558.064621
+[2m2026-12-21T18:47:10.364770Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m550.1607349999999
+[2m2026-12-21T18:47:10.838834Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 283 meshed, 674 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:10.854128Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m489.363129
+[2m2026-12-21T18:47:11.270102Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:11.338379Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m484.243246
+[2m2026-12-21T18:47:11.982652Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m644.248933
+[2m2026-12-21T18:47:12.533810Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m551.163857
+[2m2026-12-21T18:47:13.132233Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 301 meshed, 642 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:13.148564Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m614.768696
+[2m2026-12-21T18:47:13.526613Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:13.614236Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m465.676731
+[2m2026-12-21T18:47:14.202964Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m588.7160540000001
+[2m2026-12-21T18:47:14.763280Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m560.317167
+[2m2026-12-21T18:47:15.202608Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 312 meshed, 610 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:15.223427Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m460.144402
+[2m2026-12-21T18:47:15.709465Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:15.828021Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m604.58893
+[2m2026-12-21T18:47:16.336577Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m508.56354999999996
+[2m2026-12-21T18:47:16.989753Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m653.170056
+[2m2026-12-21T18:47:17.462709Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 331 meshed, 578 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:17.480116Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m490.371096
+[2m2026-12-21T18:47:17.958081Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:18.076841Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m596.738169
+[2m2026-12-21T18:47:18.631346Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m554.4975989999999
+[2m2026-12-21T18:47:19.128004Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m496.66238200000004
+[2m2026-12-21T18:47:19.638383Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 331 meshed, 546 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:19.650145Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m522.1446090000001
+[2m2026-12-21T18:47:20.071828Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:20.134531Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m484.382674
+[2m2026-12-21T18:47:20.658377Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m523.847782
+[2m2026-12-21T18:47:21.218311Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m559.880763
+[2m2026-12-21T18:47:21.787749Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 347 meshed, 514 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:21.804793Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m586.508924
+[2m2026-12-21T18:47:22.279687Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:22.387602Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m582.829351
+[2m2026-12-21T18:47:22.957554Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m569.935737
+[2m2026-12-21T18:47:23.465332Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m507.799125
+[2m2026-12-21T18:47:24.018218Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 366 meshed, 482 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:24.037415Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m572.069326
+[2m2026-12-21T18:47:24.521173Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:24.601950Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m564.515074
+[2m2026-12-21T18:47:25.290347Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m688.359291
+[2m2026-12-21T18:47:25.874538Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m584.248462
+[2m2026-12-21T18:47:26.485075Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 386 meshed, 450 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:26.498863Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m624.314453
+[2m2026-12-21T18:47:27.005982Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:27.089763Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m590.800737
+[2m2026-12-21T18:47:27.725916Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m636.257705
+[2m2026-12-21T18:47:28.337531Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m611.6221419999999
+[2m2026-12-21T18:47:28.818858Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 399 meshed, 418 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:28.833527Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m496.004781
+[2m2026-12-21T18:47:29.225781Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:29.348475Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m514.952701
+[2m2026-12-21T18:47:29.911645Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m563.1519010000001
+[2m2026-12-21T18:47:30.440142Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m528.497927
+[2m2026-12-21T18:47:31.036234Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 413 meshed, 386 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:31.052854Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m612.7085460000001
+[2m2026-12-21T18:47:31.431815Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:31.512153Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m459.317113
+[2m2026-12-21T18:47:32.046989Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m534.817182
+[2m2026-12-21T18:47:32.666866Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m619.894413
+[2m2026-12-21T18:47:33.301964Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 432 meshed, 354 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:33.324470Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m657.5905680000001
+[2m2026-12-21T18:47:33.820465Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:33.935261Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m610.77527
+[2m2026-12-21T18:47:34.581308Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m646.068774
+[2m2026-12-21T18:47:35.269611Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m688.274448
+[2m2026-12-21T18:47:35.830451Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 462 meshed, 322 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:35.846361Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m576.7345240000001
+[2m2026-12-21T18:47:36.742045Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:36.859660Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m1013.3440899999999
+[2m2026-12-21T18:47:37.472621Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m612.919744
+[2m2026-12-21T18:47:38.064073Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m591.4910490000001
+[2m2026-12-21T18:47:38.653040Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 472 meshed, 290 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:38.671475Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m607.39955
+[2m2026-12-21T18:47:39.137278Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:39.214044Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m542.584714
+[2m2026-12-21T18:47:39.809071Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m594.998071
+[2m2026-12-21T18:47:40.428817Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m619.776238
+[2m2026-12-21T18:47:40.948245Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 498 meshed, 258 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:40.969724Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m540.8855
+[2m2026-12-21T18:47:41.420413Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:41.537979Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m568.271577
+[2m2026-12-21T18:47:42.058783Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m520.8085719999999
+[2m2026-12-21T18:47:42.711533Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m652.735633
+[2m2026-12-21T18:47:43.184438Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 518 meshed, 226 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:43.198494Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m486.96777299999997
+[2m2026-12-21T18:47:43.745101Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:43.818071Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m619.5626960000001
+[2m2026-12-21T18:47:44.395991Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m577.945303
+[2m2026-12-21T18:47:44.931235Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m535.2166609999999
+[2m2026-12-21T18:47:45.570850Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 540 meshed, 194 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:45.586986Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m655.763386
+[2m2026-12-21T18:47:46.082231Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:46.205597Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m618.589417
+[2m2026-12-21T18:47:46.829436Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m623.833936
+[2m2026-12-21T18:47:47.458945Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m629.546838
+[2m2026-12-21T18:47:48.067941Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 568 meshed, 162 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:48.086571Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m627.621427
+[2m2026-12-21T18:47:48.638317Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:48.768857Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m682.260246
+[2m2026-12-21T18:47:49.405961Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m637.120308
+[2m2026-12-21T18:47:50.133858Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m727.890599
+[2m2026-12-21T18:47:50.710378Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 596 meshed, 130 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:50.732932Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m599.068479
+[2m2026-12-21T18:47:51.327133Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:51.407913Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m674.655213
+[2m2026-12-21T18:47:52.064157Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m656.595885
+[2m2026-12-21T18:47:52.738023Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m673.6214659999999
+[2m2026-12-21T18:47:53.336057Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 624 meshed, 98 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:53.355833Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m618.030357
+[2m2026-12-21T18:47:53.932166Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:54.058133Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m702.318112
+[2m2026-12-21T18:47:54.784448Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m726.299979
+[2m2026-12-21T18:47:55.468774Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m684.319252
+[2m2026-12-21T18:47:56.104248Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 652 meshed, 66 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:56.123068Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m654.31089
+[2m2026-12-21T18:47:56.700245Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:56.814620Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m691.2120990000001
+[2m2026-12-21T18:47:57.446372Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m632.0970930000001
+[2m2026-12-21T18:47:58.099514Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m653.135998
+[2m2026-12-21T18:47:58.712808Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 684 meshed, 34 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:47:58.733511Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m633.99964
+[2m2026-12-21T18:47:59.275221Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:47:59.392330Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m658.822494
+[2m2026-12-21T18:48:00.006551Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m614.151306
+[2m2026-12-21T18:48:00.718954Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m712.462305
+[2m2026-12-21T18:48:01.373699Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 716 meshed, 2 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:01.391215Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m672.2331379999999
+[2m2026-12-21T18:48:01.996247Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:02.050624Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m659.434211
+[2m2026-12-21T18:48:03.364005Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m1313.38427
+[2m2026-12-21T18:48:04.065875Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m701.8848330000001
+[2m2026-12-21T18:48:04.661183Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:04.674852Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m608.925642
+[2m2026-12-21T18:48:05.250155Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:05.261017Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m586.187627
+[2m2026-12-21T18:48:05.825188Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m564.186277
+[2m2026-12-21T18:48:06.472443Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m647.2510649999999
+[2m2026-12-21T18:48:07.044002Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:07.057921Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m585.4897639999999
+[2m2026-12-21T18:48:07.625882Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:07.644611Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m586.693407
+[2m2026-12-21T18:48:08.192875Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m548.2507439999999
+[2m2026-12-21T18:48:08.744565Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m551.680111
+[2m2026-12-21T18:48:09.317728Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:09.329816Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m585.276744
+[2m2026-12-21T18:48:09.874229Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:09.890385Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m560.5638899999999
+[2m2026-12-21T18:48:10.476398Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m586.0041379999999
+[2m2026-12-21T18:48:11.030414Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m554.0248439999999
+[2m2026-12-21T18:48:11.646433Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:11.658431Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m628.021532
+[2m2026-12-21T18:48:12.200753Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:12.215353Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m556.9055659999999
+[2m2026-12-21T18:48:12.811920Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m596.552028
+[2m2026-12-21T18:48:13.383152Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m571.2414679999999
+[2m2026-12-21T18:48:13.985579Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:13.998886Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m615.7511460000001
+[2m2026-12-21T18:48:14.585837Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:14.600761Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m601.864723
+[2m2026-12-21T18:48:15.168638Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m567.886163
+[2m2026-12-21T18:48:15.736058Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m567.421113
+[2m2026-12-21T18:48:16.287285Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:16.301531Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m565.4666390000001
+[2m2026-12-21T18:48:16.933787Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:16.948431Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m646.8975780000001
+[2m2026-12-21T18:48:17.588757Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m640.329834
+[2m2026-12-21T18:48:18.191276Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m602.515503
+[2m2026-12-21T18:48:18.751923Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:18.764880Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m573.6059409999999
+[2m2026-12-21T18:48:19.348111Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:19.360519Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m595.6325
+[2m2026-12-21T18:48:19.944375Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m583.857321
+[2m2026-12-21T18:48:20.556433Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m612.059229
+[2m2026-12-21T18:48:21.109539Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:21.124740Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m568.322882
+[2m2026-12-21T18:48:21.676990Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:21.694267Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m569.5138159999999
+[2m2026-12-21T18:48:22.253434Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m559.179051
+[2m2026-12-21T18:48:22.903502Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m650.0531430000001
+[2m2026-12-21T18:48:23.662725Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:23.677180Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m773.675903
+[2m2026-12-21T18:48:24.353163Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:24.363346Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m686.184249
+[2m2026-12-21T18:48:25.072955Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m709.610441
+[2m2026-12-21T18:48:25.833177Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m760.207343
+[2m2026-12-21T18:48:26.542187Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:26.559132Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m725.9537849999999
+[2m2026-12-21T18:48:27.231857Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:27.247738Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m688.616796
+[2m2026-12-21T18:48:27.995324Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m747.5712289999999
+[2m2026-12-21T18:48:28.674628Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m679.306664
+[2m2026-12-21T18:48:29.330692Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:29.344406Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m669.790125
+[2m2026-12-21T18:48:30.083623Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:30.100756Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m756.333187
+[2m2026-12-21T18:48:30.835300Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m734.54095
+[2m2026-12-21T18:48:31.620133Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m784.83598
+[2m2026-12-21T18:48:32.392859Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:32.413600Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m793.4802279999999
+[2m2026-12-21T18:48:33.184841Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:33.299945Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m886.276556
+[2m2026-12-21T18:48:34.105574Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m805.5962920000001
+[2m2026-12-21T18:48:34.912437Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m806.943007
+[2m2026-12-21T18:48:35.699135Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:35.717871Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m805.4603030000001
+[2m2026-12-21T18:48:36.392843Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:36.492958Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m775.080952
+[2m2026-12-21T18:48:37.281378Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m788.390294
+[2m2026-12-21T18:48:38.131205Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m849.6302430000001
+[2m2026-12-21T18:48:39.015493Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:39.031479Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m900.485427
+[2m2026-12-21T18:48:39.738538Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:39.846099Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m814.637155
+[2m2026-12-21T18:48:40.572584Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m726.486909
+[2m2026-12-21T18:48:41.434699Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m862.095525
+[2m2026-12-21T18:48:42.217752Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:42.238849Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m804.147442
+[2m2026-12-21T18:48:42.988599Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:43.099438Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m860.600892
+[2m2026-12-21T18:48:43.938922Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m839.481988
+[2m2026-12-21T18:48:44.797907Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m858.9781370000001
+[2m2026-12-21T18:48:45.524591Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:45.543599Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m745.695039
+[2m2026-12-21T18:48:46.356668Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:46.476624Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m933.029668
+[2m2026-12-21T18:48:47.268609Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m791.984348
+[2m2026-12-21T18:48:48.086773Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m818.1772510000001
+[2m2026-12-21T18:48:48.916354Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:48.935698Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m848.926079
+[2m2026-12-21T18:48:49.664127Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:49.725668Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m789.9501869999999
+[2m2026-12-21T18:48:50.541491Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m815.808716
+[2m2026-12-21T18:48:51.336027Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m794.552206
+[2m2026-12-21T18:48:52.199111Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:52.223938Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m887.927231
+[2m2026-12-21T18:48:52.949340Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:53.022108Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m798.1357399999999
+[2m2026-12-21T18:48:53.898324Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m876.18549
+[2m2026-12-21T18:48:54.712740Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m814.462417
+[2m2026-12-21T18:48:55.482564Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1492 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:55.506564Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m793.8415319999999
+[2m2026-12-21T18:48:56.278177Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:56.381316Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m874.729765
+[2m2026-12-21T18:48:57.302103Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m920.8091790000001
+[2m2026-12-21T18:48:58.149767Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m847.665459
+[2m2026-12-21T18:48:59.005263Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:48:59.024082Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m874.315339
+[2m2026-12-21T18:48:59.782806Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:48:59.892054Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m867.946032
+[2m2026-12-21T18:49:00.692637Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m800.612349
+[2m2026-12-21T18:49:01.523200Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m830.542585
+[2m2026-12-21T18:49:02.409290Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:02.429128Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m905.9426550000001
+[2m2026-12-21T18:49:03.172594Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:03.291555Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m862.4267759999999
+[2m2026-12-21T18:49:04.112652Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m821.07761
+[2m2026-12-21T18:49:04.984064Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m871.406753
+[2m2026-12-21T18:49:05.835297Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1476 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:05.855525Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m871.416128
+[2m2026-12-21T18:49:06.515792Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:06.627852Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m772.390181
+[2m2026-12-21T18:49:07.515839Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m887.995462
+[2m2026-12-21T18:49:08.271080Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m755.227881
+[2m2026-12-21T18:49:09.130998Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:09.153266Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m882.199799
+[2m2026-12-21T18:49:09.867469Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:09.932568Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m779.285528
+[2m2026-12-21T18:49:10.847567Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m914.999821
+[2m2026-12-21T18:49:11.789820Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m942.237564
+[2m2026-12-21T18:49:12.625168Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:12.650338Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m860.421886
+[2m2026-12-21T18:49:13.429326Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:13.540472Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m889.941395
+[2m2026-12-21T18:49:14.304494Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m764.320515
+[2m2026-12-21T18:49:15.171532Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m867.060619
+[2m2026-12-21T18:49:15.954475Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:15.973444Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m801.912191
+[2m2026-12-21T18:49:16.755967Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:16.869916Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m896.473566
+[2m2026-12-21T18:49:17.674205Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m804.160935
+[2m2026-12-21T18:49:18.600336Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m926.22797
+[2m2026-12-21T18:49:19.380973Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:19.398962Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m798.622876
+[2m2026-12-21T18:49:20.193950Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:20.305886Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m906.928592
+[2m2026-12-21T18:49:21.119375Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m813.495548
+[2m2026-12-21T18:49:22.026467Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m907.113123
+[2m2026-12-21T18:49:22.871536Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:22.893467Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m866.994474
+[2m2026-12-21T18:49:23.654077Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:23.765134Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m871.6714420000001
+[2m2026-12-21T18:49:24.516356Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m751.20758
+[2m2026-12-21T18:49:25.391013Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m874.6705489999999
+[2m2026-12-21T18:49:26.220967Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1500 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:26.238832Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m847.798534
+[2m2026-12-21T18:49:27.011146Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:27.124513Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m885.6747929999999
+[2m2026-12-21T18:49:27.993159Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m868.668012
+[2m2026-12-21T18:49:28.879734Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m886.555572
+[2m2026-12-21T18:49:29.661828Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1500 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:29.681183Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m801.4260469999999
+[2m2026-12-21T18:49:30.398634Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:30.466403Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m785.2704630000001
+[2m2026-12-21T18:49:31.337744Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m871.3316
+[2m2026-12-21T18:49:32.204193Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m866.390623
+[2m2026-12-21T18:49:32.980504Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1508 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:33.001355Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m797.208245
+[2m2026-12-21T18:49:33.767957Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:33.879187Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m877.83549
+[2m2026-12-21T18:49:34.686323Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m807.112752
+[2m2026-12-21T18:49:35.466801Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m780.4894869999999
+[2m2026-12-21T18:49:36.387912Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1476 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:36.409287Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m942.515639
+[2m2026-12-21T18:49:37.137522Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:37.258872Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m849.5676450000001
+[2m2026-12-21T18:49:38.072278Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m813.423153
+[2m2026-12-21T18:49:38.847071Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m774.674084
+[2m2026-12-21T18:49:39.627715Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1444 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:39.648610Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m801.642663
+[2m2026-12-21T18:49:40.323496Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:40.439434Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m790.840085
+[2m2026-12-21T18:49:41.263818Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m824.365574
+[2m2026-12-21T18:49:42.019291Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m755.483299
+[2m2026-12-21T18:49:42.899069Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1412 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:42.914426Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m895.138989
+[2m2026-12-21T18:49:43.695377Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:43.811418Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m896.972318
+[2m2026-12-21T18:49:44.622511Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m811.1143050000001
+[2m2026-12-21T18:49:45.397721Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m775.13924
+[2m2026-12-21T18:49:46.296465Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1380 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:46.315757Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m918.0887749999999
+[2m2026-12-21T18:49:46.946809Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:47.062992Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m747.2325920000001
+[2m2026-12-21T18:49:47.777586Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m714.609341
+[2m2026-12-21T18:49:48.527116Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m749.515816
+[2m2026-12-21T18:49:49.435512Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1348 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:49.457076Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m929.85713
+[2m2026-12-21T18:49:50.177869Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:50.291686Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m834.725445
+[2m2026-12-21T18:49:51.029365Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m737.674543
+[2m2026-12-21T18:49:51.764449Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m735.005175
+[2m2026-12-21T18:49:52.543151Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1316 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:52.561347Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m796.977363
+[2m2026-12-21T18:49:53.229981Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:53.351814Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m790.4631079999999
+[2m2026-12-21T18:49:54.040164Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m688.320971
+[2m2026-12-21T18:49:54.885931Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m845.7993230000001
+[2m2026-12-21T18:49:55.592378Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1284 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:55.610520Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m724.5983259999999
+[2m2026-12-21T18:49:56.361242Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:56.484294Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m873.776961
+[2m2026-12-21T18:49:57.406773Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m922.477098
+[2m2026-12-21T18:49:58.162228Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m755.4109060000001
+[2m2026-12-21T18:49:58.892261Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1252 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:49:58.912551Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m749.947326
+[2m2026-12-21T18:49:59.614879Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:49:59.690527Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m778.3966810000001
+[2m2026-12-21T18:50:00.480682Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m790.1548280000001
+[2m2026-12-21T18:50:01.233308Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m752.59685
+[2m2026-12-21T18:50:02.003858Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1220 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:02.027359Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m794.0782039999999
+[2m2026-12-21T18:50:02.721103Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:02.829966Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m802.589329
+[2m2026-12-21T18:50:03.622515Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m792.548
+[2m2026-12-21T18:50:04.365305Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m742.787396
+[2m2026-12-21T18:50:05.109144Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1188 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:05.126666Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m761.3727660000001
+[2m2026-12-21T18:50:05.837735Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:05.915533Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m788.849415
+[2m2026-12-21T18:50:06.730509Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m815.004767
+[2m2026-12-21T18:50:07.477415Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m746.889677
+[2m2026-12-21T18:50:08.236124Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1156 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:08.252583Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m775.1778879999999
+[2m2026-12-21T18:50:09.016461Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:09.135187Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m882.5962109999999
+[2m2026-12-21T18:50:09.902432Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m767.259783
+[2m2026-12-21T18:50:10.621572Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m719.121831
+[2m2026-12-21T18:50:11.400817Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1124 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:11.421555Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m799.970377
+[2m2026-12-21T18:50:12.062908Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:12.179002Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m757.474079
+[2m2026-12-21T18:50:12.867953Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m688.914408
+[2m2026-12-21T18:50:13.648458Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m780.3162599999999
+[2m2026-12-21T18:50:14.429843Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1092 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:14.456905Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m808.673585
+[2m2026-12-21T18:50:15.111841Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:15.235259Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m778.2812660000001
+[2m2026-12-21T18:50:15.982989Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m747.788687
+[2m2026-12-21T18:50:16.716002Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m732.999922
+[2m2026-12-21T18:50:17.417402Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1060 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:17.435252Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m719.259592
+[2m2026-12-21T18:50:18.091915Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:18.207408Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m772.174979
+[2m2026-12-21T18:50:18.967778Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m760.1466770000001
+[2m2026-12-21T18:50:19.800957Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m833.401335
+[2m2026-12-21T18:50:20.544326Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1028 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:20.560703Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m759.719282
+[2m2026-12-21T18:50:21.289672Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:21.373458Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m812.754148
+[2m2026-12-21T18:50:22.186363Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m812.847169
+[2m2026-12-21T18:50:22.940950Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m754.663201
+[2m2026-12-21T18:50:23.627882Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 996 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:23.649167Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m708.1977459999999
+[2m2026-12-21T18:50:24.345891Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:24.421856Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m772.650291
+[2m2026-12-21T18:50:25.168020Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m746.2315040000001
+[2m2026-12-21T18:50:25.896767Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m728.7466000000001
+[2m2026-12-21T18:50:26.634848Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 964 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:26.655061Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m758.280275
+[2m2026-12-21T18:50:27.266044Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:27.389445Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m734.3932010000001
+[2m2026-12-21T18:50:28.087966Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m698.524228
+[2m2026-12-21T18:50:28.807212Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m719.229332
+[2m2026-12-21T18:50:29.531552Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 932 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:29.558415Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m751.202013
+[2m2026-12-21T18:50:30.157655Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:30.270895Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m712.4927869999999
+[2m2026-12-21T18:50:31.088053Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m817.1513769999999
+[2m2026-12-21T18:50:31.864067Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m776.006169
+[2m2026-12-21T18:50:32.605798Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 900 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:32.622558Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m758.4023589999999
+[2m2026-12-21T18:50:33.295671Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:33.375568Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m753.1054459999999
+[2m2026-12-21T18:50:34.104176Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m728.621653
+[2m2026-12-21T18:50:34.822381Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m718.205898
+[2m2026-12-21T18:50:35.477965Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 868 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:35.501571Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m679.130892
+[2m2026-12-21T18:50:36.158607Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:36.240409Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m738.8969920000001
+[2m2026-12-21T18:50:37.074487Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m834.069408
+[2m2026-12-21T18:50:37.756747Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m682.258958
+[2m2026-12-21T18:50:38.473896Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 836 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:38.486632Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m729.887327
+[2m2026-12-21T18:50:39.051274Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:39.160703Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m674.0779369999999
+[2m2026-12-21T18:50:39.896897Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m736.185071
+[2m2026-12-21T18:50:40.588548Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m691.66357
+[2m2026-12-21T18:50:41.415890Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 804 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:41.431608Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m843.059073
+[2m2026-12-21T18:50:42.049265Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:42.166255Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m734.637837
+[2m2026-12-21T18:50:42.845672Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m679.124018
+[2m2026-12-21T18:50:43.624117Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m778.741579
+[2m2026-12-21T18:50:44.334207Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 772 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:44.353855Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m729.7406090000001
+[2m2026-12-21T18:50:44.959131Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:45.040592Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m686.71176
+[2m2026-12-21T18:50:45.758604Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m717.999284
+[2m2026-12-21T18:50:46.504233Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m745.588122
+[2m2026-12-21T18:50:47.207952Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 740 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:47.228279Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m724.0321859999999
+[2m2026-12-21T18:50:47.911059Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:48.024073Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m795.864089
+[2m2026-12-21T18:50:48.812658Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m788.6012949999999
+[2m2026-12-21T18:50:49.556755Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m744.1008340000001
+[2m2026-12-21T18:50:50.260787Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 708 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:50.282394Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m725.641401
+[2m2026-12-21T18:50:50.987143Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:51.062246Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m779.833712
+[2m2026-12-21T18:50:51.825092Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m762.868287
+[2m2026-12-21T18:50:52.527385Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m702.012659
+[2m2026-12-21T18:50:53.241058Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 676 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:53.261666Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m734.541275
+[2m2026-12-21T18:50:53.925139Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:53.993023Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m731.3739390000001
+[2m2026-12-21T18:50:54.825517Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m832.476237
+[2m2026-12-21T18:50:55.526507Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m700.987401
+[2m2026-12-21T18:50:56.334304Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 644 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:56.352749Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m826.259117
+[2m2026-12-21T18:50:57.002955Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:50:57.087654Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m734.777837
+[2m2026-12-21T18:50:57.852169Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m764.572189
+[2m2026-12-21T18:50:58.603233Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m751.128786
+[2m2026-12-21T18:50:59.309109Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 612 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:50:59.332541Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m729.307903
+[2m2026-12-21T18:50:59.917336Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:00.034962Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m702.407033
+[2m2026-12-21T18:51:00.745587Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m710.648732
+[2m2026-12-21T18:51:01.520660Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m775.048048
+[2m2026-12-21T18:51:02.291406Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 580 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:02.310008Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m789.35869
+[2m2026-12-21T18:51:02.911526Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:02.991093Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m681.072503
+[2m2026-12-21T18:51:03.787248Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m796.1572150000001
+[2m2026-12-21T18:51:04.497898Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m710.673627
+[2m2026-12-21T18:51:05.144416Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 548 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:05.164269Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m666.3706139999999
+[2m2026-12-21T18:51:05.785234Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:05.899624Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m735.352263
+[2m2026-12-21T18:51:06.608719Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m709.1009240000001
+[2m2026-12-21T18:51:07.389528Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m780.808242
+[2m2026-12-21T18:51:08.041518Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 516 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:08.062912Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m673.380909
+[2m2026-12-21T18:51:08.694518Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:08.761002Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m697.850223
+[2m2026-12-21T18:51:09.605865Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m845.1051120000001
+[2m2026-12-21T18:51:10.273372Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m667.5079029999999
+[2m2026-12-21T18:51:11.053070Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:11.065821Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m792.4463910000001
+[2m2026-12-21T18:51:11.662800Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:11.779993Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m714.1726819999999
+[2m2026-12-21T18:51:12.502741Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m722.683129
+[2m2026-12-21T18:51:13.216485Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m713.762839
+[2m2026-12-21T18:51:13.910192Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 452 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:13.933233Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m716.7935600000001
+[2m2026-12-21T18:51:14.567183Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:14.682639Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m749.408166
+[2m2026-12-21T18:51:15.384384Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m701.719797
+[2m2026-12-21T18:51:16.212879Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m828.506925
+[2m2026-12-21T18:51:16.935226Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 420 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:16.949186Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m736.300856
+[2m2026-12-21T18:51:17.572187Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:17.704203Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m755.011798
+[2m2026-12-21T18:51:18.400982Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m696.7885590000001
+[2m2026-12-21T18:51:19.077250Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m676.2646
+[2m2026-12-21T18:51:19.710523Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 388 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T18:51:19.728240Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m650.9943000000001
+[2m2026-12-21T18:51:20.294131Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T18:51:20.411066Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m682.8392709999999

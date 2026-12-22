@@ -1,0 +1,21 @@
+#version 450
+layout(local_size_x=1) in;
+layout(set=0,binding=0,r8ui) uniform uimageBuffer r8_buf;
+layout(set=0,binding=1,r16f) uniform imageBuffer r16_buf;
+layout(set=0,binding=2,rgba8i) uniform iimageBuffer rgba8_buf;
+layout(set=0,binding=3,rg16f) uniform imageBuffer rg16_buf;
+layout(set=0,binding=4,rgba16ui) uniform uimageBuffer rgba16_buf;
+layout(set=0,binding=5,rgba32i) uniform iimageBuffer rgba32_buf;
+layout(set=0,binding=6,rg32f) uniform imageBuffer rg32_buf;
+layout(set=0,binding=7,rgb10_a2ui) uniform uimageBuffer packed_buf;
+void main() {
+    int x = int(gl_GlobalInvocationID.x);
+    imageStore(r8_buf, x, imageLoad(r8_buf, x+1));
+    imageStore(r16_buf, x, imageLoad(r16_buf, x+1));
+    imageStore(rgba8_buf, x, imageLoad(rgba8_buf, x+1));
+    imageStore(rg16_buf, x, imageLoad(rg16_buf, x+1));
+    imageStore(rgba16_buf, x, imageLoad(rgba16_buf, x+1));
+    imageStore(rgba32_buf, x, imageLoad(rgba32_buf, x+1));
+    imageStore(rg32_buf, x, imageLoad(rg32_buf, x+1));
+    imageStore(packed_buf, x, imageLoad(packed_buf, x+1));
+}

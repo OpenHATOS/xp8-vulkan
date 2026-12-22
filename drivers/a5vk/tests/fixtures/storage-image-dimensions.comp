@@ -1,0 +1,14 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set=0,binding=0,r32ui) uniform uimage1DArray img1;
+layout(set=0,binding=1,r32ui) uniform uimage2DArray img2;
+layout(set=0,binding=2,r32ui) uniform uimage3D img3;
+layout(set=0,binding=3,r32ui) uniform uimageCube img4;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec3 q = ivec3(gl_GlobalInvocationID);
+    imageStore(img1, p, imageLoad(img1, p) + uvec4(imageSize(img1).x));
+    imageStore(img2, q, imageLoad(img2, q) + uvec4(imageSize(img2).z));
+    imageStore(img3, q, imageLoad(img3, q) + uvec4(imageSize(img3).z));
+    imageStore(img4, q, imageLoad(img4, q) + uvec4(imageSize(img4).x));
+}

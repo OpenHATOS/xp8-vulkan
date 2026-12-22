@@ -1,0 +1,5 @@
+xp8-vktransfer: loading ICD /tmp/cand-xp8/libvulkan_a5vk.so
+queue_event: vkQueueSubmit returned in 377.45µs before vkSetEvent
+queue_event: part 1 OK (6 MiB patterned fill, untouched guards)
+queue_event: part 2 OK (empty submission ordered after the waiting one)
+queue_event: all cases OK

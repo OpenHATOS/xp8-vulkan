@@ -1,0 +1,13 @@
+#version 450
+layout(local_size_x=1) in;
+layout(set=0, binding=0) uniform sampler2DMS source_image;
+layout(set=0, binding=1, std430) buffer Result {
+    vec4 colors[4];
+    int sample_count;
+} result;
+void main() {
+    int count = textureSamples(source_image);
+    result.sample_count = count;
+    for (int i=0; i<min(count, 4); ++i)
+        result.colors[i] = texelFetch(source_image, ivec2(1, 2), i);
+}

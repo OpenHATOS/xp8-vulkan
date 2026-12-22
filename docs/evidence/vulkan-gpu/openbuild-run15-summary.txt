@@ -1,0 +1,33 @@
+# attempt 15: A5VK_NO_CACHE_EVENTS=1 A5VK_FLUSH_EVERY_SUBMIT=0 A5VK_DEBUG=1, duration 120s
+draws logged: 2227
+## key app lines
+[2m2026-12-21T16:27:02.122897Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m entered Playing as xp8test (id 9)
+[2m2026-12-21T16:27:08.147157Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 261 chunks loaded, 9 meshed, 239 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:10.753379Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 512 chunks loaded, 24 meshed, 458 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:12.332524Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 754 chunks loaded, 37 meshed, 668 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:14.049043Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1024 chunks loaded, 48 meshed, 906 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:16.591034Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 56 meshed, 1366 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:18.183121Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 68 meshed, 1334 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:19.627237Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 78 meshed, 1302 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:21.184932Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 88 meshed, 1270 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:22.584975Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 90 meshed, 1238 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:24.151712Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 105 meshed, 1206 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:25.799310Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 113 meshed, 1174 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:27.273631Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 122 meshed, 1142 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:28.804111Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 130 meshed, 1110 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:30.391913Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 140 meshed, 1078 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:32.009940Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 146 meshed, 1046 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:33.558070Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 153 meshed, 1014 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:35.085784Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 165 meshed, 982 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:36.996751Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 177 meshed, 950 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+## tail
+[2m2026-12-21T16:27:35.109449Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m340.11157
+[2m2026-12-21T16:27:35.457409Z[0m [32m INFO[0m [2mopenbuild_client::player[0m[2m:[0m position: sent 4 in the last 1.00 s, at [0.00, 72.00, 0.00]
+[2m2026-12-21T16:27:35.539130Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m429.696522
+[2m2026-12-21T16:27:36.113847Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m574.703718
+[2m2026-12-21T16:27:36.574076Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m460.24609100000004
+[2m2026-12-21T16:27:36.996751Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 177 meshed, 950 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:27:37.014405Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m440.327491
+134217728
+[2m2026-12-21T16:27:37.318519Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m304.09922700000004
+[2m2026-12-21T16:27:37.779482Z[0m [33m WARN[0m [2mopenbuild_client::telemetry[0m[2m:[0m slow client frame [3mframe_ms[0m[2m=[0m460.960782

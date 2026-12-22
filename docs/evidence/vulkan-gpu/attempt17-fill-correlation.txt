@@ -1,0 +1,18 @@
+Attempt 17 — isolated a5vk trace build 819a608c009c41133a610ece27a52ca62d016b46de7ff0e52866dd0aa64f9034
+
+Last three vkCmdFillBuffer submissions (driver stderr):
+a5vk: fill bytes=3420880 ib=0x35ec000 ib_dwords=895309
+a5vk: fill bytes=784032 ib=0x35ec000 ib_dwords=205197
+a5vk: fill bytes=5877320 ib=0x35ec000 ib_dwords=1538207
+
+Kernel delta:
+[263671.320955] msm_dpu c901000.display-controller: [drm:a5xx_irq [msm]] *ERROR* gpu fault ring 2 fence 2a823b status 800001C1 rb 05c8/05c8 ib1 00000000035EC000/0000 ib2 0000000000000000/0000
+[263671.321730] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: hangcheck recover!
+[263671.322389] msm_dpu c901000.display-controller: [drm:recover_worker [msm]] *ERROR* 05000800: offending task: Render thread (./openbuild-client --addr HOST_USB_IP:25565 --name xp8test)
+
+Ring 2 devcoredump pending interval (rptr 1443, wptr 1480):
+  last-fence:    2785851 (0x2a823b)
+  retired-fence: 2785850 (0x2a823a)
+  CP_INDIRECT_BUFFER_PFE: base 0x035ec000, 1538207 dwords
+
+The address and length both match the last fill. A fullscreen draw's register state survived from earlier work; it did not identify the outstanding submission.

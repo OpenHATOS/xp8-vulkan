@@ -1,0 +1,16 @@
+Writing test log into /tmp/xp8-render-rgb9-cts/icd-nearest.qpa
+dEQP Core unknown (0xcafebabe) starting..
+  target implementation = 'Vulkan Headless'
+
+Test case 'dEQP-VK.texture.filtering.3d.formats.e5b9g9r9_ufloat.e5b9g9r9_ufloat_nearest'..
+  Fail (Image verification failed)
+
+DONE!
+
+Test run totals:
+  Passed:        0/1 (0.0%)
+  Failed:        1/1 (100.0%)
+  Not supported: 0/1 (0.0%)
+  Warnings:      0/1 (0.0%)
+  Waived:        0/1 (0.0%)
+exit=1

@@ -1,0 +1,6 @@
+in-world wall-clock: 305 seconds
+vkcube Wayland: 65 seconds
+Kernel log: 0 new lines, no GPU fault, WARNING or BUG; session identity unchanged
+World telemetry after Playing: 16.8 s to 1516 loaded chunks, 112.3 s to no dirty/active mesh work
+Successful Wayland submissions over final 60 s: 82 (1.37 per second; not scanout FPS)
+Panel: 1080x1920; terrain samples srgba(10,25,11,1) srgba(9,26,11,1) srgba(21,16,8,1)

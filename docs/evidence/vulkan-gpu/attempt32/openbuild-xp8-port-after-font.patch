@@ -1,0 +1,238 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 6637d18..a3f069f 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6547,6 +6547,7 @@ dependencies = [
+  "ab_glyph",
+  "aes 0.8.4",
+  "bevy",
++ "bevy_render",
+  "cfb8 0.8.1",
+  "cpal",
+  "directories",
+@@ -10324,6 +10325,7 @@ dependencies = [
+  "smallvec",
+  "thiserror 2.0.21",
+  "wgpu-core-deps-apple",
++ "wgpu-core-deps-emscripten",
+  "wgpu-core-deps-wasm",
+  "wgpu-core-deps-windows-linux-android",
+  "wgpu-hal",
+@@ -10340,6 +10342,15 @@ dependencies = [
+  "wgpu-hal",
+ ]
+ 
++[[package]]
++name = "wgpu-core-deps-emscripten"
++version = "30.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "55ccf093bd215ae9dc4f96df293e675513ac1f2569f8293a2911cc34ca3505d1"
++dependencies = [
++ "wgpu-hal",
++]
++
+ [[package]]
+ name = "wgpu-core-deps-wasm"
+ version = "30.0.2"
+diff --git a/Cargo.toml b/Cargo.toml
+index 8899bca..ccfbd86 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -55,7 +55,7 @@ glam = { version = "0.34", features = ["serde"] }
+ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
+ tracing = "0.1"
+ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+-bevy = "0.20"
++bevy = { version = "0.20", default-features = false }
+ thiserror = "2"
+ directories = "6"
+ wasmtime = "51"
+diff --git a/crates/client/Cargo.toml b/crates/client/Cargo.toml
+index 8f48480..7d5fbbc 100644
+--- a/crates/client/Cargo.toml
++++ b/crates/client/Cargo.toml
+@@ -6,6 +6,33 @@ edition.workspace = true
+ license.workspace = true
+ publish.workspace = true
+ 
++[features]
++default = ["desktop"]
++# Desktop features match Bevy's own defaults (2d, 3d, ui, audio, x11, wayland,
++# gilrs, clipboard). Audio is gated separately so the XP8 build can omit ALSA.
++desktop = ["audio", "bevy/2d", "bevy/3d", "bevy/ui", "bevy/audio"]
++# XP8 build: headless of X11/gilrs/clipboard/audio; Wayland window through
++# winit, Vulkan through the private a5vk ICD. See scripts/xp8-vulkan-run.sh.
++xp8 = [
++    "bevy/std",
++    "bevy/multi_threaded",
++    "bevy/default_app",
++    "bevy/bevy_winit",
++    "bevy/wayland",
++    "bevy/touch",
++    "bevy/2d_bevy_render",
++    "bevy/3d_bevy_render",
++    "bevy/ui_bevy_render",
++    "bevy/bevy_ui_widgets",
++    "bevy/bevy_picking",
++    "bevy/ui_picking",
++    "bevy/png",
++    # wgpu's GLES feature also turns on wayland-sys dlopen, so no pkg-config
++    # or link-time Wayland library is needed in the XP8 cross build.
++    "dep:bevy_render",
++]
++audio = ["dep:cpal", "bevy/bevy_audio", "bevy/vorbis"]
++
+ [dependencies]
+ openbuild-common.workspace = true
+ openbuild-telemetry.workspace = true
+@@ -32,6 +59,13 @@ path = "src/main.rs"
+ 
+ [dependencies.cpal]
+ version = "0.17"
++optional = true
++
++[dependencies.bevy_render]
++version = "0.20"
++default-features = false
++features = ["gles"]
++optional = true
+ 
+ [dependencies.ureq]
+ version = "2.12"
+diff --git a/crates/client/src/lib.rs b/crates/client/src/lib.rs
+index 3c43589..5416b32 100644
+--- a/crates/client/src/lib.rs
++++ b/crates/client/src/lib.rs
+@@ -19,6 +19,10 @@ pub mod raycast;
+ pub mod tint;
+ 
+ pub mod app;
++#[cfg(feature = "audio")]
++pub mod audio;
++#[cfg(not(feature = "audio"))]
++#[path = "audio_stub.rs"]
+ pub mod audio;
+ pub mod block_entities;
+ pub mod chat;
+diff --git a/crates/client/src/main.rs b/crates/client/src/main.rs
+index 09b45b9..b233ba0 100644
+--- a/crates/client/src/main.rs
++++ b/crates/client/src/main.rs
+@@ -1,5 +1,9 @@
+ use bevy::log::LogPlugin;
+ use bevy::prelude::*;
++#[cfg(feature = "xp8")]
++use bevy::render::RenderPlugin;
++#[cfg(feature = "xp8")]
++use bevy::render::settings::{InstanceFlags, RenderCreation, WgpuLimits, WgpuSettings};
+ use openbuild_client::app::OpenBuildPlugin;
+ use openbuild_client::parse_client_args;
+ use openbuild_telemetry::BoxedLayer;
+@@ -60,25 +64,31 @@ fn main() -> AppExit {
+         eprintln!("{message}");
+     }
+     let mut app = App::new();
+-    app.add_plugins(
+-        DefaultPlugins
+-            .set(LogPlugin {
+-                custom_layer: take_otel_layer,
+-                ..default()
+-            })
+-            .set(WindowPlugin {
+-                primary_window: Some(Window {
+-                    title: "OpenBuild".into(),
+-                    ..default()
+-                }),
++    #[allow(unused_mut)]
++    let mut plugins = DefaultPlugins
++        .set(LogPlugin {
++            custom_layer: take_otel_layer,
++            ..default()
++        })
++        .set(WindowPlugin {
++            primary_window: Some(Window {
++                title: "OpenBuild".into(),
+                 ..default()
+             }),
+-    )
+-    .insert_resource(ClearColor(Color::srgb(0.47, 0.65, 1.0)))
+-    .add_systems(Update, screenshot_when_ready)
+-    .add_plugins(OpenBuildPlugin {
+-        args: parse_client_args(&args),
+-    });
++            ..default()
++        });
++    #[cfg(feature = "xp8")]
++    {
++        plugins = plugins.set(xp8_render_plugin());
++    }
++    app.add_plugins(plugins)
++        .insert_resource(ClearColor(Color::srgb(0.47, 0.65, 1.0)))
++        .add_systems(Update, screenshot_when_ready)
++        .add_plugins(OpenBuildPlugin {
++            args: parse_client_args(&args),
++        });
++    #[cfg(feature = "xp8")]
++    app.add_systems(PostUpdate, xp8_camera_msaa);
+     openbuild_telemetry::install_panic_hook();
+     if telemetry.is_enabled() {
+         info!(
+@@ -97,6 +107,40 @@ fn main() -> AppExit {
+     exit
+ }
+ 
++// XP8 build: the private a5vk ICD has no read/write storage compute path Bevy's
++// GPU preprocessing needs and no vertex-stage storage buffers, so report zero
++// storage/compute limits: Bevy then takes its CPU preprocessing and uniform
++// paths. Set OPENBUILD_XP8_STORAGE=1 to keep the adapter's real limits.
++#[cfg(feature = "xp8")]
++fn xp8_render_plugin() -> RenderPlugin {
++    let mut wgpu = WgpuSettings::default();
++    if std::env::var_os("OPENBUILD_XP8_STORAGE").is_none() {
++        wgpu.instance_flags.remove(InstanceFlags::VALIDATION_INDIRECT_CALL);
++        wgpu.constrained_limits = Some(WgpuLimits {
++            max_storage_buffers_per_shader_stage: 0,
++            max_storage_textures_per_shader_stage: 0,
++            max_compute_workgroup_size_x: 0,
++            ..WgpuLimits::unlimited()
++        });
++    }
++    RenderPlugin {
++        render_creation: RenderCreation::Automatic(Box::new(wgpu)),
++        ..default()
++    }
++}
++
++// XP8 build: a5vk has no multisampled depth format, so cameras use no MSAA.
++// Set OPENBUILD_MSAA=1 to keep Bevy's default 4x.
++#[cfg(feature = "xp8")]
++fn xp8_camera_msaa(mut commands: Commands, cameras: Query<Entity, Added<Camera>>) {
++    if std::env::var_os("OPENBUILD_MSAA").is_some() {
++        return;
++    }
++    for entity in &cameras {
++        commands.entity(entity).insert(Msaa::Off);
++    }
++}
++
+ // Opt-in capture for visual verification; count only frames after joining a world.
+ fn screenshot_when_ready(
+     mut commands: Commands,
+diff --git a/crates/client/src/audio_stub.rs b/crates/client/src/audio_stub.rs
+new file mode 100644
+index 0000000..76610cb
+--- /dev/null
++++ b/crates/client/src/audio_stub.rs
+@@ -0,0 +1,12 @@
++//! No-op audio plugin for builds without the `audio` feature (the XP8 build).
++//!
++//! The XP8 build links no ALSA: sounds are silently dropped and the audio
++//! settings UI keeps its values but has no backend to apply them to.
++
++use bevy::app::{App, Plugin};
++
++pub struct AudioPlugin;
++
++impl Plugin for AudioPlugin {
++    fn build(&self, _app: &mut App) {}
++}

@@ -1,0 +1,13 @@
+# Dynamic musl build against libraries copied from the phone
+# (XP8_SYSROOT, default ~/devtmp/xp8800/sysroot; see apps/README.md).
+[build]
+target = "aarch64-unknown-linux-musl"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = [
+    "-C", "force-frame-pointers=yes",
+    "-C", "target-feature=-crt-static",
+    "-C", "link-self-contained=yes",
+    "-C", "link-arg=--dynamic-linker=/lib/ld-musl-aarch64.so.1",
+]

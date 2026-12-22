@@ -1,0 +1,11 @@
+#version 450
+layout(local_size_x=4) in;
+layout(set=0,binding=0,std430) buffer Storage { uint data[]; } storage_data;
+void main() {
+    uint values[512];
+    uint id = gl_LocalInvocationIndex;
+    for (uint i=0; i<512; ++i)
+        values[i] = storage_data.data[i] ^ id;
+    uint index = storage_data.data[512 + id] & 511;
+    storage_data.data[516 + id] = values[index];
+}

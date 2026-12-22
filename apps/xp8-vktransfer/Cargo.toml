@@ -1,0 +1,15 @@
+[package]
+name = "xp8-vktransfer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "a5vk M3 transfer, clear, blit, and dynamic glyph-atlas tests"
+
+[dependencies]
+ash = { version = "0.38.0", features = ["loaded"] }
+
+[profile.release]
+opt-level = "s"
+debug = "line-tables-only"
+strip = "none"
+panic = "abort"

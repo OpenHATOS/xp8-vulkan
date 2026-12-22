@@ -1,0 +1,804 @@
+a5vk: opprofile note pass color=43 depth=126 extent=720x1280 samples=1 colors=1 load=[1, 1]
+a5vk: opprofile note pass color=43 depth=none extent=720x1280 samples=1 colors=1 load=[0]
+a5vk: opprofile note pass color=50 depth=none extent=720x1280 samples=1 colors=1 load=[1]
+a5vk: opprofile note pass color=43 depth=none extent=1080x1920 samples=1 colors=1 load=[0]
+a5vk: opprofile note pass color=50 depth=none extent=1080x1920 samples=1 colors=1 load=[1]
+a5vk: opprofile note pass color=43 depth=126 extent=1080x1920 samples=1 colors=1 load=[1, 1]
+a5vk: opprofile frames=30 wall_ms_per_frame=134.84
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.00 ms_per_frame=1.821 us_each=607.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=7.03 ms_per_frame=0.004 us_each=0.6
+a5vk: opprofile span flush_batch_before_op n_per_frame=28.07 ms_per_frame=35.758 us_each=1274.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=1.607 us_each=535.8
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.5
+a5vk: opprofile span msm_submit:barrier n_per_frame=13.40 ms_per_frame=1.423 us_each=106.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=4.00 ms_per_frame=2.648 us_each=662.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=13.40 ms_per_frame=5.281 us_each=394.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=4.00 ms_per_frame=34.582 us_each=8645.4
+a5vk: opprofile span op:Barrier n_per_frame=16.67 ms_per_frame=13.912 us_each=834.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.00 ms_per_frame=1.840 us_each=613.3
+a5vk: opprofile span op:CopyBuffer n_per_frame=7.03 ms_per_frame=5.847 us_each=831.4
+a5vk: opprofile span op:CopyBufferToImage n_per_frame=1.33 ms_per_frame=5.414 us_each=4060.8
+a5vk: opprofile span op:Draw n_per_frame=4.93 ms_per_frame=2.640 us_each=535.1
+a5vk: opprofile span op:FillBuffer n_per_frame=0.03 ms_per_frame=0.154 us_each=4630.5
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=3.00 ms_per_frame=0.464 us_each=154.7
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=5.93 ms_per_frame=0.230 us_each=38.8
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=1.00 ms_per_frame=0.000 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=1.93 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=1.00 ms_per_frame=0.005 us_each=4.5
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=16.73 ms_per_frame=0.078 us_each=4.6
+a5vk: opprofile span record:Draw n_per_frame=4.93 ms_per_frame=0.105 us_each=21.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=2.245 us_each=2244.5
+a5vk: opprofile span vk:AllocateMemory n_per_frame=0.03 ms_per_frame=0.002 us_each=48.8
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=12.73 ms_per_frame=0.020 us_each=1.6
+a5vk: opprofile span vk:CreateBuffer n_per_frame=9.43 ms_per_frame=7.041 us_each=746.4
+a5vk: opprofile span vk:CreateGraphicsPipelines n_per_frame=0.23 ms_per_frame=8.884 us_each=38073.8
+a5vk: opprofile span vk:DeviceWaitIdle n_per_frame=0.03 ms_per_frame=0.000 us_each=2.0
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=12.73 ms_per_frame=0.034 us_each=2.6
+a5vk: opprofile span vk:MapMemory n_per_frame=0.03 ms_per_frame=0.001 us_each=29.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=0.97 ms_per_frame=0.151 us_each=156.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=68.002 us_each=22667.2
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=7.47 ms_per_frame=0.278 us_each=37.2
+a5vk: opprofile span vk:WaitForFences n_per_frame=0.03 ms_per_frame=0.000 us_each=8.1
+a5vk: opprofile count copy_buffer_bytes per_frame=119930.3
+a5vk: opprofile count copy_buffer_regions per_frame=7.0
+a5vk: opprofile count draws:direct per_frame=0.9
+a5vk: opprofile count draws:indexed per_frame=4.0
+a5vk: opprofile count pass_pixels per_frame=5990400.0
+a5vk: opprofile count passes per_frame=3.0
+a5vk: opprofile note pass color=43 depth=126 extent=1080x1920 samples=1 colors=1 load=[0, 0]
+a5vk: opprofile note pass color=43 depth=126 extent=1080x1920 samples=1 colors=1 load=[0, 1]
+a5vk: opprofile note pass color=50 depth=none extent=1080x1920 samples=1 colors=1 load=[0]
+a5vk: opprofile note pass color=none depth=126 extent=1024x1024 samples=1 colors=0 load=[1]
+a5vk: opprofile note pass color=none depth=126 extent=2048x2048 samples=1 colors=0 load=[1]
+[2m2026-12-21T23:36:43.788156Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 279 chunks loaded, 11 meshed, 252 dirty, 8 tasks; 6 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:46.465609Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 584 chunks loaded, 29 meshed, 518 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=365.46
+a5vk: opprofile span clear:gpu_attempt n_per_frame=3.67 ms_per_frame=0.860 us_each=234.5
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=18.90 ms_per_frame=0.008 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=76.07 ms_per_frame=63.842 us_each=839.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.10 ms_per_frame=0.004 us_each=1.3
+a5vk: opprofile span flush_hazards_end n_per_frame=3.10 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span msm_submit:barrier n_per_frame=35.37 ms_per_frame=3.105 us_each=87.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=5.97 ms_per_frame=0.940 us_each=157.5
+a5vk: opprofile span msm_wait:barrier n_per_frame=35.37 ms_per_frame=11.581 us_each=327.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=5.97 ms_per_frame=62.724 us_each=10512.4
+a5vk: opprofile span op:Barrier n_per_frame=45.37 ms_per_frame=25.301 us_each=557.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=3.67 ms_per_frame=0.873 us_each=238.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=18.90 ms_per_frame=14.550 us_each=769.8
+a5vk: opprofile span op:CopyBufferToImage n_per_frame=7.93 ms_per_frame=1.146 us_each=144.5
+a5vk: opprofile span op:Draw n_per_frame=10.03 ms_per_frame=4.784 us_each=476.8
+a5vk: opprofile span op:FillBuffer n_per_frame=0.20 ms_per_frame=0.878 us_each=4388.9
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=4.97 ms_per_frame=0.454 us_each=91.3
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=14.97 ms_per_frame=0.648 us_each=43.3
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=2.57 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=4.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=2.57 ms_per_frame=0.005 us_each=1.9
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=45.50 ms_per_frame=0.201 us_each=4.4
+a5vk: opprofile span record:Draw n_per_frame=10.03 ms_per_frame=0.325 us_each=32.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.056 us_each=56.3
+a5vk: opprofile span vk:AllocateMemory n_per_frame=0.03 ms_per_frame=0.005 us_each=162.4
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=20.57 ms_per_frame=0.029 us_each=1.4
+a5vk: opprofile span vk:CreateBuffer n_per_frame=34.47 ms_per_frame=74.724 us_each=2168.0
+a5vk: opprofile span vk:CreateGraphicsPipelines n_per_frame=0.20 ms_per_frame=115.970 us_each=579848.1
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=20.57 ms_per_frame=0.047 us_each=2.3
+a5vk: opprofile span vk:MapMemory n_per_frame=0.03 ms_per_frame=0.003 us_each=90.8
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.173 us_each=172.8
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.10 ms_per_frame=112.260 us_each=36213.0
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=51.90 ms_per_frame=1.122 us_each=21.6
+a5vk: opprofile count copy_buffer_bytes per_frame=441111.7
+a5vk: opprofile count copy_buffer_regions per_frame=18.9
+a5vk: opprofile count draws:direct per_frame=1.4
+a5vk: opprofile count draws:indexed per_frame=8.6
+a5vk: opprofile count pass_pixels per_frame=10164565.3
+a5vk: opprofile count passes per_frame=5.0
+[2m2026-12-21T23:36:48.573194Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 952 chunks loaded, 42 meshed, 854 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:50.154231Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1212 chunks loaded, 53 meshed, 1082 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:51.598141Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1437 chunks loaded, 62 meshed, 1275 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:52.967881Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 76 meshed, 1314 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:54.160226Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 84 meshed, 1282 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:55.536238Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 90 meshed, 1242 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:56.752542Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 103 meshed, 1210 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=340.35
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.819 us_each=204.8
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=31.33 ms_per_frame=0.017 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=81.97 ms_per_frame=144.640 us_each=1764.6
+a5vk: opprofile span flush_batch_end n_per_frame=3.13 ms_per_frame=0.004 us_each=1.2
+a5vk: opprofile span flush_hazards_end n_per_frame=3.13 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span msm_submit:barrier n_per_frame=44.50 ms_per_frame=5.153 us_each=115.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=8.00 ms_per_frame=1.169 us_each=146.1
+a5vk: opprofile span msm_wait:barrier n_per_frame=44.50 ms_per_frame=16.801 us_each=377.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=8.00 ms_per_frame=143.193 us_each=17899.1
+a5vk: opprofile span op:Barrier n_per_frame=46.50 ms_per_frame=38.658 us_each=831.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.834 us_each=208.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=31.33 ms_per_frame=30.483 us_each=972.9
+a5vk: opprofile span op:Draw n_per_frame=24.93 ms_per_frame=18.017 us_each=722.6
+a5vk: opprofile span op:FillBuffer n_per_frame=0.13 ms_per_frame=1.594 us_each=11957.8
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=7.00 ms_per_frame=0.634 us_each=90.5
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=43.87 ms_per_frame=1.545 us_each=35.2
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=5.00 ms_per_frame=0.002 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=7.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=5.00 ms_per_frame=0.008 us_each=1.6
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=46.60 ms_per_frame=0.114 us_each=2.4
+a5vk: opprofile span record:Draw n_per_frame=24.93 ms_per_frame=0.711 us_each=28.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.049 us_each=49.3
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=30.27 ms_per_frame=0.044 us_each=1.5
+a5vk: opprofile span vk:CreateBuffer n_per_frame=46.07 ms_per_frame=0.529 us_each=11.5
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=30.27 ms_per_frame=0.063 us_each=2.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.156 us_each=156.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.13 ms_per_frame=235.724 us_each=75231.1
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=284.10 ms_per_frame=3.408 us_each=12.0
+a5vk: opprofile count copy_buffer_bytes per_frame=1008531.7
+a5vk: opprofile count copy_buffer_regions per_frame=31.3
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=22.9
+a5vk: opprofile count pass_pixels per_frame=14515200.0
+a5vk: opprofile count passes per_frame=7.0
+[2m2026-12-21T23:36:58.205812Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 117 meshed, 1170 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:36:59.507816Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 124 meshed, 1130 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:00.705405Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 132 meshed, 1098 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:02.172058Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 143 meshed, 1058 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:03.645497Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 153 meshed, 1018 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:04.979475Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 168 meshed, 978 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:06.467229Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 177 meshed, 946 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=295.31
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.798 us_each=199.5
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=30.37 ms_per_frame=0.015 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=79.90 ms_per_frame=152.214 us_each=1905.1
+a5vk: opprofile span flush_batch_end n_per_frame=3.07 ms_per_frame=0.004 us_each=1.3
+a5vk: opprofile span flush_hazards_end n_per_frame=3.07 ms_per_frame=0.002 us_each=0.5
+a5vk: opprofile span msm_submit:barrier n_per_frame=43.47 ms_per_frame=4.855 us_each=111.7
+a5vk: opprofile span msm_submit:graphics n_per_frame=8.00 ms_per_frame=1.181 us_each=147.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=43.47 ms_per_frame=16.611 us_each=382.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=8.00 ms_per_frame=150.760 us_each=18845.0
+a5vk: opprofile span op:Barrier n_per_frame=45.47 ms_per_frame=37.025 us_each=814.3
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.815 us_each=203.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=30.37 ms_per_frame=24.595 us_each=809.9
+a5vk: opprofile span op:Draw n_per_frame=33.00 ms_per_frame=25.434 us_each=770.7
+a5vk: opprofile span op:FillBuffer n_per_frame=0.07 ms_per_frame=0.964 us_each=14461.5
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=7.00 ms_per_frame=0.810 us_each=115.7
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=60.00 ms_per_frame=1.543 us_each=25.7
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=5.00 ms_per_frame=0.002 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=7.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=5.00 ms_per_frame=0.007 us_each=1.5
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=45.57 ms_per_frame=0.095 us_each=2.1
+a5vk: opprofile span record:Draw n_per_frame=33.00 ms_per_frame=0.857 us_each=26.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.041 us_each=41.5
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=30.13 ms_per_frame=0.043 us_each=1.4
+a5vk: opprofile span vk:CreateBuffer n_per_frame=44.80 ms_per_frame=0.590 us_each=13.2
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=30.13 ms_per_frame=0.061 us_each=2.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.161 us_each=160.7
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.07 ms_per_frame=242.464 us_each=79064.3
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=484.20 ms_per_frame=4.758 us_each=9.8
+a5vk: opprofile count copy_buffer_bytes per_frame=805391.5
+a5vk: opprofile count copy_buffer_regions per_frame=30.4
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=31.0
+a5vk: opprofile count pass_pixels per_frame=14515200.0
+a5vk: opprofile count passes per_frame=7.0
+[2m2026-12-21T23:37:07.799675Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 196 meshed, 914 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:09.285794Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 206 meshed, 882 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:10.468514Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 219 meshed, 850 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:11.739814Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 231 meshed, 818 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:12.962759Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 238 meshed, 786 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:14.222888Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 258 meshed, 754 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:15.571452Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 274 meshed, 722 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=337.99
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.725 us_each=181.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=33.57 ms_per_frame=0.015 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=86.30 ms_per_frame=155.775 us_each=1805.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.07 ms_per_frame=0.003 us_each=1.1
+a5vk: opprofile span flush_hazards_end n_per_frame=3.07 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=46.67 ms_per_frame=4.752 us_each=101.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=8.00 ms_per_frame=1.114 us_each=139.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=46.67 ms_per_frame=17.377 us_each=372.4
+a5vk: opprofile span msm_wait:graphics n_per_frame=8.00 ms_per_frame=154.403 us_each=19300.4
+a5vk: opprofile span op:Barrier n_per_frame=48.67 ms_per_frame=37.548 us_each=771.5
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.738 us_each=184.6
+a5vk: opprofile span op:CopyBuffer n_per_frame=33.57 ms_per_frame=26.921 us_each=802.0
+a5vk: opprofile span op:Draw n_per_frame=47.47 ms_per_frame=36.102 us_each=760.6
+a5vk: opprofile span op:FillBuffer n_per_frame=0.07 ms_per_frame=1.819 us_each=27283.6
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=7.00 ms_per_frame=0.744 us_each=106.3
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=88.93 ms_per_frame=1.968 us_each=22.1
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=5.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=7.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=5.00 ms_per_frame=0.007 us_each=1.5
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=48.77 ms_per_frame=0.072 us_each=1.5
+a5vk: opprofile span record:Draw n_per_frame=47.47 ms_per_frame=0.729 us_each=15.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.042 us_each=42.1
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=30.13 ms_per_frame=0.038 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=49.07 ms_per_frame=0.622 us_each=12.7
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=30.13 ms_per_frame=0.057 us_each=1.9
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.144 us_each=144.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.07 ms_per_frame=260.556 us_each=84963.9
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=741.50 ms_per_frame=7.749 us_each=10.4
+a5vk: opprofile count copy_buffer_bytes per_frame=1065389.3
+a5vk: opprofile count copy_buffer_regions per_frame=33.6
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=45.5
+a5vk: opprofile count pass_pixels per_frame=14515200.0
+a5vk: opprofile count passes per_frame=7.0
+[2m2026-12-21T23:37:17.335155Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 277 meshed, 690 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:18.971154Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 299 meshed, 650 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:20.328387Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 311 meshed, 618 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:21.659096Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 325 meshed, 586 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:22.924928Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 331 meshed, 554 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:24.567608Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 347 meshed, 514 dirty, 8 tasks; 5 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:26.017446Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 366 meshed, 482 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=338.77
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.603 us_each=150.7
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=32.70 ms_per_frame=0.015 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=84.40 ms_per_frame=151.188 us_each=1791.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.003 us_each=1.0
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=45.70 ms_per_frame=4.984 us_each=109.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=8.00 ms_per_frame=0.997 us_each=124.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=45.70 ms_per_frame=17.188 us_each=376.1
+a5vk: opprofile span msm_wait:graphics n_per_frame=8.00 ms_per_frame=149.978 us_each=18747.2
+a5vk: opprofile span op:Barrier n_per_frame=47.70 ms_per_frame=36.306 us_each=761.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.616 us_each=153.9
+a5vk: opprofile span op:CopyBuffer n_per_frame=32.70 ms_per_frame=17.854 us_each=546.0
+a5vk: opprofile span op:Draw n_per_frame=59.23 ms_per_frame=45.325 us_each=765.2
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=7.00 ms_per_frame=0.654 us_each=93.4
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=112.47 ms_per_frame=2.105 us_each=18.7
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=5.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=7.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=5.00 ms_per_frame=0.007 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=47.70 ms_per_frame=0.053 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=59.23 ms_per_frame=0.915 us_each=15.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.2
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=30.00 ms_per_frame=0.038 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=47.93 ms_per_frame=0.480 us_each=10.0
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=30.00 ms_per_frame=0.062 us_each=2.1
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.146 us_each=146.5
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=252.933 us_each=84311.0
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=1021.00 ms_per_frame=8.550 us_each=8.4
+a5vk: opprofile count copy_buffer_bytes per_frame=366564.5
+a5vk: opprofile count copy_buffer_regions per_frame=32.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=57.2
+a5vk: opprofile count pass_pixels per_frame=14515200.0
+a5vk: opprofile count passes per_frame=7.0
+[2m2026-12-21T23:37:27.598922Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 386 meshed, 450 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:29.016670Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 399 meshed, 418 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:30.364854Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 413 meshed, 386 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:31.877201Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 432 meshed, 354 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:33.461969Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 462 meshed, 322 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:35.221937Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 472 meshed, 290 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:36.666898Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 498 meshed, 258 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:38.235727Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 518 meshed, 226 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=381.67
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.569 us_each=142.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=38.07 ms_per_frame=0.015 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=95.30 ms_per_frame=152.358 us_each=1598.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.07 ms_per_frame=0.003 us_each=0.8
+a5vk: opprofile span flush_hazards_end n_per_frame=3.07 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=51.17 ms_per_frame=5.284 us_each=103.3
+a5vk: opprofile span msm_submit:graphics n_per_frame=8.00 ms_per_frame=0.978 us_each=122.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=51.17 ms_per_frame=20.935 us_each=409.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=8.00 ms_per_frame=151.170 us_each=18896.2
+a5vk: opprofile span op:Barrier n_per_frame=53.17 ms_per_frame=41.226 us_each=775.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.579 us_each=144.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=38.07 ms_per_frame=33.519 us_each=880.5
+a5vk: opprofile span op:Draw n_per_frame=62.00 ms_per_frame=43.681 us_each=704.5
+a5vk: opprofile span op:FillBuffer n_per_frame=0.07 ms_per_frame=2.189 us_each=32837.1
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=7.00 ms_per_frame=0.572 us_each=81.8
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=118.00 ms_per_frame=2.159 us_each=18.3
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=5.00 ms_per_frame=0.004 us_each=0.7
+a5vk: opprofile span rec:BindPipeline n_per_frame=7.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=5.00 ms_per_frame=0.007 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=53.27 ms_per_frame=0.060 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=62.00 ms_per_frame=0.991 us_each=16.0
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.041 us_each=41.2
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=30.13 ms_per_frame=0.037 us_each=1.2
+a5vk: opprofile span vk:CreateBuffer n_per_frame=55.07 ms_per_frame=0.635 us_each=11.5
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=30.13 ms_per_frame=0.052 us_each=1.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.157 us_each=157.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.07 ms_per_frame=275.182 us_each=89733.3
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=1382.30 ms_per_frame=10.618 us_each=7.7
+a5vk: opprofile count copy_buffer_bytes per_frame=1453554.9
+a5vk: opprofile count copy_buffer_regions per_frame=38.1
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=60.0
+a5vk: opprofile count pass_pixels per_frame=14515200.0
+a5vk: opprofile count passes per_frame=7.0
+[2m2026-12-21T23:37:39.776623Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 540 meshed, 194 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:41.286062Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 568 meshed, 162 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:43.016091Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 596 meshed, 130 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:44.563833Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 624 meshed, 98 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:46.341983Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 652 meshed, 66 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:48.160371Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 684 meshed, 34 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:49.953684Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 716 meshed, 2 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=445.88
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.582 us_each=145.5
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=45.07 ms_per_frame=0.017 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=108.70 ms_per_frame=163.592 us_each=1505.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.07 ms_per_frame=0.002 us_each=0.7
+a5vk: opprofile span flush_hazards_end n_per_frame=3.07 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=57.57 ms_per_frame=5.896 us_each=102.4
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.70 ms_per_frame=0.995 us_each=129.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=57.57 ms_per_frame=25.144 us_each=436.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.70 ms_per_frame=162.393 us_each=21090.0
+a5vk: opprofile span op:Barrier n_per_frame=59.57 ms_per_frame=47.444 us_each=796.5
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.595 us_each=148.7
+a5vk: opprofile span op:CopyBuffer n_per_frame=45.07 ms_per_frame=49.441 us_each=1097.1
+a5vk: opprofile span op:Draw n_per_frame=61.70 ms_per_frame=43.550 us_each=705.8
+a5vk: opprofile span op:FillBuffer n_per_frame=0.07 ms_per_frame=3.363 us_each=50450.9
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.70 ms_per_frame=0.686 us_each=102.4
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=117.10 ms_per_frame=2.515 us_each=21.5
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.70 ms_per_frame=0.002 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.70 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.70 ms_per_frame=0.007 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=59.67 ms_per_frame=0.068 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.70 ms_per_frame=1.094 us_each=17.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.3
+a5vk: opprofile span vk:AllocateMemory n_per_frame=0.03 ms_per_frame=0.009 us_each=257.4
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=29.23 ms_per_frame=0.039 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=64.40 ms_per_frame=0.745 us_each=11.6
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=29.23 ms_per_frame=0.050 us_each=1.7
+a5vk: opprofile span vk:MapMemory n_per_frame=0.03 ms_per_frame=0.007 us_each=196.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.164 us_each=163.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.07 ms_per_frame=309.726 us_each=100997.6
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=1909.20 ms_per_frame=13.836 us_each=7.2
+a5vk: opprofile count copy_buffer_bytes per_frame=2149369.3
+a5vk: opprofile count copy_buffer_regions per_frame=45.1
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.7
+a5vk: opprofile count pass_pixels per_frame=13893120.0
+a5vk: opprofile count passes per_frame=6.7
+[2m2026-12-21T23:37:52.211335Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:53.776699Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:55.320829Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:56.633141Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:57.977310Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:37:59.222751Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:00.759837Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:02.154974Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=355.39
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.558 us_each=139.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=24.00 ms_per_frame=0.008 us_each=0.3
+a5vk: opprofile span flush_batch_before_op n_per_frame=65.00 ms_per_frame=138.698 us_each=2133.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.7
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=35.00 ms_per_frame=3.647 us_each=104.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.884 us_each=126.4
+a5vk: opprofile span msm_wait:barrier n_per_frame=35.00 ms_per_frame=17.367 us_each=496.2
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=137.670 us_each=19667.1
+a5vk: opprofile span op:Barrier n_per_frame=37.00 ms_per_frame=30.672 us_each=829.0
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.568 us_each=142.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=24.00 ms_per_frame=10.978 us_each=457.4
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=39.914 us_each=654.3
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.476 us_each=79.4
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.746 us_each=15.2
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.006 us_each=1.5
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=37.00 ms_per_frame=0.041 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.777 us_each=12.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.3
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.033 us_each=1.2
+a5vk: opprofile span vk:CreateBuffer n_per_frame=36.33 ms_per_frame=0.450 us_each=12.4
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.041 us_each=1.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.155 us_each=155.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=222.161 us_each=74053.8
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.80 ms_per_frame=12.689 us_each=5.7
+a5vk: opprofile count copy_buffer_bytes per_frame=199797.3
+a5vk: opprofile count copy_buffer_regions per_frame=24.0
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:03.461397Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:04.984665Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:06.514078Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:08.046073Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:09.524385Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:10.869100Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:12.448167Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=367.90
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.566 us_each=141.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.008 us_each=0.3
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=146.295 us_each=2271.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=3.700 us_each=106.6
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.893 us_each=127.6
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=17.130 us_each=493.6
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=145.258 us_each=20751.2
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=30.375 us_each=827.7
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.583 us_each=145.8
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=10.337 us_each=436.2
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=38.700 us_each=634.4
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.445 us_each=74.1
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.734 us_each=15.1
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.3
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.005 us_each=1.3
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.041 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.680 us_each=11.2
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.1
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.033 us_each=1.2
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.548 us_each=15.3
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.041 us_each=1.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.152 us_each=151.9
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=227.617 us_each=75872.3
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=13.238 us_each=5.9
+a5vk: opprofile count copy_buffer_bytes per_frame=193258.1
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:13.845833Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:15.330434Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:16.815976Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:18.383484Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:19.988293Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:21.396124Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:22.827648Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:24.191105Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=367.52
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.598 us_each=149.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=144.448 us_each=2243.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=3.850 us_each=111.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.910 us_each=130.1
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=16.769 us_each=483.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=143.385 us_each=20483.6
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=31.160 us_each=849.0
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.610 us_each=152.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=11.711 us_each=494.1
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=45.060 us_each=738.7
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.486 us_each=81.0
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.756 us_each=15.3
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.005 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.042 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.759 us_each=12.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.044 us_each=43.7
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.036 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.495 us_each=13.8
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.046 us_each=1.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.150 us_each=150.2
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=234.447 us_each=78148.9
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=12.810 us_each=5.7
+a5vk: opprofile count copy_buffer_bytes per_frame=195649.6
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:25.623957Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:26.971395Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:28.277257Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:29.787379Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:31.164370Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:32.630196Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:34.082348Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=351.27
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.581 us_each=145.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.007 us_each=0.3
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=140.305 us_each=2178.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.003 us_each=0.9
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=3.699 us_each=106.6
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.916 us_each=130.8
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=17.256 us_each=497.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=139.253 us_each=19893.3
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=30.206 us_each=823.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.592 us_each=148.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=10.174 us_each=429.3
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=38.358 us_each=628.8
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.418 us_each=69.7
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.708 us_each=14.9
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.003 us_each=0.7
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.005 us_each=1.3
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.041 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.757 us_each=12.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.050 us_each=49.8
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.031 us_each=1.1
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.414 us_each=11.5
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.041 us_each=1.5
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.154 us_each=153.6
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=220.929 us_each=73642.9
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=12.694 us_each=5.7
+a5vk: opprofile count copy_buffer_bytes per_frame=194109.3
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:35.476898Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:36.914361Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:38.380131Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:39.757315Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:41.414345Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:42.780887Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:44.295196Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:45.841304Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=371.19
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.605 us_each=151.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.009 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=146.736 us_each=2278.5
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.7
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=4.300 us_each=123.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.954 us_each=136.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=17.119 us_each=493.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=145.622 us_each=20803.2
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=31.474 us_each=857.6
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.617 us_each=154.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=10.880 us_each=459.1
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=42.625 us_each=698.8
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.616 us_each=102.6
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.884 us_each=16.4
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.007 us_each=1.7
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.043 us_each=1.2
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.716 us_each=11.7
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.2
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.035 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.531 us_each=14.8
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.044 us_each=1.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.152 us_each=152.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=233.784 us_each=77928.1
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=13.135 us_each=5.9
+a5vk: opprofile count copy_buffer_bytes per_frame=190562.7
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:47.345683Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:48.607951Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:49.955802Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:51.407861Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:52.853433Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:54.363156Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:55.924192Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=357.19
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.589 us_each=147.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.80 ms_per_frame=0.009 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.60 ms_per_frame=139.880 us_each=2165.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.80 ms_per_frame=3.511 us_each=100.9
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.855 us_each=122.1
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.80 ms_per_frame=16.922 us_each=486.3
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=138.861 us_each=19837.2
+a5vk: opprofile span op:Barrier n_per_frame=36.80 ms_per_frame=30.915 us_each=840.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.600 us_each=150.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.80 ms_per_frame=11.378 us_each=478.1
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=43.457 us_each=712.4
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.536 us_each=89.4
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.990 us_each=17.3
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.006 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.80 ms_per_frame=0.043 us_each=1.2
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.889 us_each=14.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.043 us_each=43.3
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.036 us_each=1.3
+a5vk: opprofile span vk:CreateBuffer n_per_frame=36.07 ms_per_frame=0.469 us_each=13.0
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.045 us_each=1.7
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.150 us_each=150.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=227.681 us_each=75893.8
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.80 ms_per_frame=12.434 us_each=5.6
+a5vk: opprofile count copy_buffer_bytes per_frame=187398.1
+a5vk: opprofile count copy_buffer_regions per_frame=23.8
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:38:57.380256Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:38:58.905038Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:00.247705Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:01.686922Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:03.207829Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:04.747711Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:06.139356Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:07.587765Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=364.96
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.593 us_each=148.2
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.10 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=63.20 ms_per_frame=143.277 us_each=2267.0
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.8
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.10 ms_per_frame=3.923 us_each=115.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.905 us_each=129.4
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.10 ms_per_frame=17.205 us_each=504.5
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=142.225 us_each=20317.9
+a5vk: opprofile span op:Barrier n_per_frame=36.10 ms_per_frame=31.348 us_each=868.4
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.605 us_each=151.2
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.10 ms_per_frame=11.164 us_each=483.3
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=41.738 us_each=684.2
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.619 us_each=103.2
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.779 us_each=15.5
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.3
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.007 us_each=1.7
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.10 ms_per_frame=0.040 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.758 us_each=12.4
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=44.8
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.033 us_each=1.2
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.13 ms_per_frame=0.453 us_each=12.9
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.043 us_each=1.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.155 us_each=155.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=229.553 us_each=76517.8
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.10 ms_per_frame=12.793 us_each=5.7
+a5vk: opprofile count copy_buffer_bytes per_frame=185680.8
+a5vk: opprofile count copy_buffer_regions per_frame=23.1
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:39:08.915775Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:10.306214Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:11.811960Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:13.272700Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:14.710519Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:16.120634Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:17.576233Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=363.41
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.608 us_each=152.1
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=134.384 us_each=2086.7
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.7
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=4.033 us_each=116.2
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.952 us_each=136.0
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=17.002 us_each=490.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=133.275 us_each=19039.2
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=31.676 us_each=863.1
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.620 us_each=155.0
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=11.622 us_each=490.4
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=44.045 us_each=722.0
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.544 us_each=90.6
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.935 us_each=16.8
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.006 us_each=1.4
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.044 us_each=1.2
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.771 us_each=12.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.0
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.033 us_each=1.2
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.433 us_each=12.0
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.044 us_each=1.6
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.154 us_each=154.1
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=223.757 us_each=74585.6
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=13.187 us_each=5.9
+a5vk: opprofile count copy_buffer_bytes per_frame=186853.9
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:39:19.129253Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:20.623248Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:22.029324Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:23.559363Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:25.046877Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:26.641100Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:28.160248Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:29.531480Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=370.51
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.805 us_each=201.3
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.80 ms_per_frame=0.012 us_each=0.5
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.60 ms_per_frame=144.624 us_each=2238.8
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.8
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.80 ms_per_frame=3.933 us_each=113.0
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.912 us_each=130.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.80 ms_per_frame=18.331 us_each=526.8
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=143.500 us_each=20500.0
+a5vk: opprofile span op:Barrier n_per_frame=36.80 ms_per_frame=34.406 us_each=934.9
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.820 us_each=205.1
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.80 ms_per_frame=11.183 us_each=469.9
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=48.896 us_each=801.6
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.690 us_each=115.0
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=2.018 us_each=17.5
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.007 us_each=1.6
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.80 ms_per_frame=0.046 us_each=1.3
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.943 us_each=15.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.045 us_each=45.0
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.036 us_each=1.4
+a5vk: opprofile span vk:CreateBuffer n_per_frame=36.07 ms_per_frame=0.468 us_each=13.0
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.060 us_each=2.2
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.143 us_each=143.0
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=241.646 us_each=80548.8
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.80 ms_per_frame=12.400 us_each=5.5
+a5vk: opprofile count copy_buffer_bytes per_frame=189029.6
+a5vk: opprofile count copy_buffer_regions per_frame=23.8
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:39:30.964496Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:32.475765Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:33.983857Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:35.533999Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:36.880347Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:38.241056Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:39.725166Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=364.42
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.758 us_each=189.4
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=142.987 us_each=2220.3
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.002 us_each=0.6
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.3
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=3.544 us_each=102.1
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.862 us_each=123.2
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=18.942 us_each=545.9
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=141.956 us_each=20279.4
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=32.766 us_each=892.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.770 us_each=192.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=10.356 us_each=437.0
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=42.717 us_each=700.3
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.818 us_each=136.4
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.804 us_each=15.7
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.003 us_each=0.4
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.007 us_each=1.8
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.044 us_each=1.2
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.890 us_each=14.6
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.040 us_each=40.1
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.046 us_each=1.7
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.458 us_each=12.7
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.054 us_each=2.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.142 us_each=142.4
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=231.089 us_each=77029.5
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=12.827 us_each=5.7
+a5vk: opprofile count copy_buffer_bytes per_frame=190202.9
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0
+[2m2026-12-21T23:39:41.174128Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:42.574255Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:44.093283Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:45.463919Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:47.062425Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:48.568971Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:50.027636Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T23:39:51.502121Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 0 dirty, 0 tasks; 4 frames, max frame 250.0 ms
+a5vk: opprofile frames=30 wall_ms_per_frame=366.32
+a5vk: opprofile span clear:gpu_attempt n_per_frame=4.00 ms_per_frame=0.670 us_each=167.5
+a5vk: opprofile span copy_buffer:hazard_flush n_per_frame=23.70 ms_per_frame=0.010 us_each=0.4
+a5vk: opprofile span flush_batch_before_op n_per_frame=64.40 ms_per_frame=144.799 us_each=2248.4
+a5vk: opprofile span flush_batch_end n_per_frame=3.00 ms_per_frame=0.003 us_each=1.1
+a5vk: opprofile span flush_hazards_end n_per_frame=3.00 ms_per_frame=0.001 us_each=0.4
+a5vk: opprofile span msm_submit:barrier n_per_frame=34.70 ms_per_frame=3.498 us_each=100.8
+a5vk: opprofile span msm_submit:graphics n_per_frame=7.00 ms_per_frame=0.905 us_each=129.3
+a5vk: opprofile span msm_wait:barrier n_per_frame=34.70 ms_per_frame=20.369 us_each=587.0
+a5vk: opprofile span msm_wait:graphics n_per_frame=7.00 ms_per_frame=143.723 us_each=20531.8
+a5vk: opprofile span op:Barrier n_per_frame=36.70 ms_per_frame=34.049 us_each=927.8
+a5vk: opprofile span op:ClearAttachmentRects n_per_frame=4.00 ms_per_frame=0.682 us_each=170.5
+a5vk: opprofile span op:CopyBuffer n_per_frame=23.70 ms_per_frame=10.138 us_each=427.7
+a5vk: opprofile span op:Draw n_per_frame=61.00 ms_per_frame=41.007 us_each=672.3
+a5vk: opprofile span rec:BeginRenderPass n_per_frame=6.00 ms_per_frame=0.909 us_each=151.5
+a5vk: opprofile span rec:BindDescriptorSets n_per_frame=115.00 ms_per_frame=1.881 us_each=16.4
+a5vk: opprofile span rec:BindIndexBuffer n_per_frame=4.00 ms_per_frame=0.002 us_each=0.4
+a5vk: opprofile span rec:BindPipeline n_per_frame=6.00 ms_per_frame=0.003 us_each=0.5
+a5vk: opprofile span rec:BindVertexBuffers n_per_frame=4.00 ms_per_frame=0.006 us_each=1.6
+a5vk: opprofile span rec:PipelineBarrier n_per_frame=36.70 ms_per_frame=0.042 us_each=1.1
+a5vk: opprofile span record:Draw n_per_frame=61.00 ms_per_frame=0.887 us_each=14.5
+a5vk: opprofile span vk:AcquireNextImage n_per_frame=1.00 ms_per_frame=0.041 us_each=41.5
+a5vk: opprofile span vk:BeginCommandBuffer n_per_frame=27.00 ms_per_frame=0.041 us_each=1.5
+a5vk: opprofile span vk:CreateBuffer n_per_frame=35.93 ms_per_frame=0.470 us_each=13.1
+a5vk: opprofile span vk:EndCommandBuffer n_per_frame=27.00 ms_per_frame=0.055 us_each=2.0
+a5vk: opprofile span vk:QueuePresent n_per_frame=1.00 ms_per_frame=0.147 us_each=146.9
+a5vk: opprofile span vk:QueueSubmit n_per_frame=3.00 ms_per_frame=232.194 us_each=77398.1
+a5vk: opprofile span vk:UpdateDescriptorSets n_per_frame=2239.70 ms_per_frame=13.040 us_each=5.8
+a5vk: opprofile count copy_buffer_bytes per_frame=193714.1
+a5vk: opprofile count copy_buffer_regions per_frame=23.7
+a5vk: opprofile count draws:direct per_frame=2.0
+a5vk: opprofile count draws:indexed per_frame=59.0
+a5vk: opprofile count pass_pixels per_frame=12441600.0
+a5vk: opprofile count passes per_frame=6.0

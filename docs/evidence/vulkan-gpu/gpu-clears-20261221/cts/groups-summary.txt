@@ -1,0 +1,27 @@
+group 1 base exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.simple.*
+      1 Fail       4 NotSupported       4 Pass 
+group 1 gpuclear exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.simple.*
+      1 Fail       4 NotSupported       4 Pass 
+group 2 base exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.formats.*
+      1 DeviceLost 
+group 2 gpuclear exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.formats.*
+      1 DeviceLost 
+group 3 base exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.attachment.1.*
+      1 DeviceLost 
+group 3 gpuclear exit 1 dEQP-VK.renderpasses.renderpass1.suballocation.attachment.1.*
+      1 DeviceLost 
+group 4 base exit 0 dEQP-VK.draw.renderpass.simple_draw.*
+      4 Pass 
+group 4 gpuclear exit 0 dEQP-VK.draw.renderpass.simple_draw.*
+      4 Pass 
+group 5 base exit 0 dEQP-VK.api.image_clearing.core.clear_color_image.2d.single_layer.r8g8b8a8*
+
+group 5 gpuclear exit 0 dEQP-VK.api.image_clearing.core.clear_color_image.2d.single_layer.r8g8b8a8*
+
+group 6 base exit 1 BASELINE
+      2 Fail       9 NotSupported      38 Pass 
+group 6 gpuclear exit 1 BASELINE
+      2 Fail       9 NotSupported      38 Pass 
+dmesg delta 0
+MainPID=1584528
+NRestarts=11

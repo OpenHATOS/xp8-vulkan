@@ -1,0 +1,10 @@
+session=active
+fault_before=93
+shot t=30 ok
+shot t=90 ok
+hit=0 elapsed=320 session=active
+shot end ok
+fault_after=93
+[2m2026-12-21T16:53:31.619231Z[0m [32m INFO[0m [2mopenbuild_client::app[0m[2m:[0m entered Playing as xp8test (id 12)
+[2m2026-12-21T16:59:29.552248Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
+[2m2026-12-21T16:59:32.605491Z[0m [32m INFO[0m [2mopenbuild_client::world_view[0m[2m:[0m world: 1516 chunks loaded, 726 meshed, 1484 dirty, 8 tasks; 4 frames, max frame 250.0 ms
