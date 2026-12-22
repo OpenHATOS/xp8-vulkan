@@ -13105,6 +13105,14 @@ mod tests {
     }
 
     #[test]
+    fn every_supported_colour_format_has_a_clear_encoding() {
+        for format in (1..=184).map(vk::Format::from_raw).filter(|format| supported_format(*format)) {
+            let cannot_clear = transfer::is_depth_format(format) || transfer::bc_block_bytes(format).is_some();
+            assert!(cannot_clear || transfer::clear_words_bytes(format, [1; 4]).is_some(), "format {}", format.as_raw());
+        }
+    }
+
+    #[test]
     fn clearable_colour_formats_are_exactly_the_renderable_ones() {
         for raw in 0..185 {
             let format = vk::Format::from_raw(raw);
