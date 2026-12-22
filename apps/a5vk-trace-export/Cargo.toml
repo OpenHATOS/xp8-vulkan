@@ -1,0 +1,13 @@
+[package]
+name = "a5vk-trace-export"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Send the frame records of the a5vk driver to a local OpenTelemetry collector"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"

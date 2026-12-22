@@ -100,6 +100,28 @@ A record is one line of JSON:
 - A span that is open at the end of a frame is in the next record. This is
   always so for `vk:QueuePresent`.
 
+### Send the records to a collector
+
+`apps/a5vk-trace-export` adds the records up and sends them as OTLP metrics
+over HTTP, by default to a collector on `127.0.0.1:4318`. Start it before the
+application:
+
+```sh
+a5vk-trace-export socket /tmp/a5vk-trace.sock &
+A5VK_TRACE=unix:/tmp/a5vk-trace.sock application
+```
+
+It sends a summary every 10 seconds. If the collector does not answer, that
+summary is lost. `a5vk-trace-export file PATH` sends one summary of a record
+file.
+
+| Metric | Type | Attributes |
+|---|---|---|
+| `a5vk.frame.duration` | histogram, us | `process.pid` |
+| `a5vk.span.duration` | histogram, us | `process.pid`, `span.name` |
+| `a5vk.span.self_time` | sum, us | `process.pid`, `span.name` |
+| `a5vk.counter` | sum | `process.pid`, `counter.name` |
+
 These are CPU times. `msm_wait` is the time that the CPU waits, not the time
 that the GPU works.
 
