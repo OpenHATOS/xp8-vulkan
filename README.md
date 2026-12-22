@@ -6,6 +6,11 @@
 
 Experimental. The driver runs an Iced shell and wgpu test programs on the phone. It does not pass the Vulkan conformance suite, and it is not yet fast enough for 3D games. See [`docs/a5vk-cts-findings.md`](docs/a5vk-cts-findings.md) and the [30 fps design](docs/superpowers/specs/2026-12-21-a5vk-openbuild-30fps-design.md).
 
+Current work: make a 3D game playable at 30 fps. The measured frame is 366 ms (2.7 fps) at native resolution.
+
+- [Design](docs/superpowers/specs/2026-12-21-a5vk-openbuild-30fps-design.md): goals, measurements and the ordered list of work. Next is item 1, conformance expectation files.
+- [Survey of comparable drivers](docs/a5vk-comparable-drivers.md): what Mesa's Freedreno, Turnip, v3dv and PanVK do, and what a5vk adopts.
+
 ## Layout
 
 | Path | Contents |
@@ -33,14 +38,16 @@ graphics/a5vk/build.sh --icd-only
 
 Tagged releases carry a prebuilt runtime, built by GitHub Actions (`.github/workflows/release.yml`):
 
-- `a5vk-runtime-<version>-aarch64-musl.tar.gz`: the driver, the compiler shim, the compiler worker, the ICD manifest, a `SHA256SUMS` file for those four, and the Iced shell launcher files under `shell/`.
+- `a5vk-runtime-<version>-aarch64-musl.tar.gz`: the driver, the compiler shim, the compiler worker, the ICD manifest and a `SHA256SUMS` file for those four; the Iced shell launcher files under `shell/`; the on-phone installer `install-phone.sh`; and `PACKAGE.SHA256SUMS`, which covers every file in the archive.
 - `a5vk-runtime-<version>-aarch64-musl.tar.gz.sha256`: the archive's SHA-256.
 
 To cut a release, set `version` in `drivers/a5vk/Cargo.toml`, merge, then push a tag `v<version>`. The workflow refuses a tag that does not match the crate version.
 
 Every pull request and every push to `main` runs the same build and keeps the archive as a workflow artifact.
 
-The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone.
+The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone. Release 0.1.0 was installed on an XP8 on 2026-12-21 and runs the Iced shell there.
+
+To install a release on a running phone, see [Install and rollback on a running phone](graphics/a5vk/README.md).
 
 ## History
 

@@ -1,6 +1,10 @@
 # a5vk: OpenBuild playable at 30 fps on the XP8
 
-Date: 2026-12-21. Status: revised after measurement; for operator approval.
+Date: 2026-12-21. Status: approved. Revised on 2026-12-21 after the GPU-clear
+work and the survey of comparable drivers
+([`a5vk-comparable-drivers.md`](../../a5vk-comparable-drivers.md)); the
+operator approved the new order of work the same day. Steps 0 and 1 of the
+first version are done.
 
 ## Intent
 
@@ -31,17 +35,18 @@ The driver and the XP8 build of the client are designed together. The Adreno
    device loss, zero new kernel log lines, and no compositor restart.
 4. **No regression** in the a5vk CTS baseline (`graphics/a5vk/cts-baseline.txt`)
    or the standalone bench tools (`xp8-vktri`, `xp8-vktest`, `xp8-vktransfer`,
-   `xp8-vkwsi`, `vkcube`).
+   `vkcube`; `xp8-vkwsi` from the `xp8800` repository).
 
 ## Non-goals
 
 - 30 fps at native 1080×1920, with PBR, or at render distance 12.
-- Tile-based (GMEM) rendering, binning, and an LRZ buffer. These are a
-  possible later design, decided by measurement (see Decision gates).
+- An LRZ buffer. Tile-based (GMEM) rendering with binning is not built
+  under this design either; item 9 is the measured decision whether to open
+  a design for it.
 - New Vulkan features for Bevy (graphics storage buffers, compute-driven
   preprocessing, independent blend, multisampled depth).
-- Replacing the installed a5vk runtime or the Iced shell's renderer. Work is
-  tested from an isolated staged runtime.
+- Changing the Iced shell's renderer. Work is tested from an isolated staged
+  runtime; the installed runtime changes only through a tagged release.
 - Any eMMC, fastboot or EDL action.
 
 ## Anti-goals
@@ -83,9 +88,37 @@ What this does not tell us: the cost at the phone preset, how the 130 ms
 outside the driver splits between Bevy and untimed driver calls, and how much
 of the GPU wait is the clock, the per-draw flushes, or real shading work.
 
+### After the GPU clears (same day)
+
+Steps 0 and 1 of the first version were then done: three baseline runs, and
+attachment clears moved to GPU draws. Evidence:
+`docs/evidence/vulkan-gpu/baseline-20261221/` and
+`docs/evidence/vulkan-gpu/gpu-clears-20261221/`. Same scene, native
+1080×1920, per frame:
+
+| Where the time goes | Count | ms |
+|---|---|---|
+| Whole frame (2.7 fps) | | 366 |
+| Fence wait for graphics submits | 7 submits, 62 draws | 142 |
+| Client share (outside the driver's timed entry points) | | 118 |
+| CPU build of draw streams | 62 | 43 |
+| Pipeline barriers (18 ms of it fence wait) | about 40 | 33 |
+| Descriptor set updates | about 2200 | 13 |
+| Buffer copies on the CPU | 24 | 11 |
+| Attachment clears | 4 | 0.5 |
+
+- **The GPU clock is a small cost.** With the governor held at
+  `performance`, the graphics fence wait fell from 122 ms to 112 ms and the
+  frame from 499 ms to 490 ms.
+- **The phone preset has not been measured.** The client on the phone
+  ignores the resolution request (OpenBuild issue 330), so every run is at
+  native resolution.
+- **The 142 ms is not split.** It is wall time in the fence wait; nothing
+  says which pass costs what.
+
 An earlier version of this design ranked per-draw driver overhead first, on
 an assumed draw count of several hundred per frame. The measured count is 62.
-The order below follows the measurement.
+The order below follows the measurements and the driver survey.
 
 ## Approaches
 
@@ -113,111 +146,153 @@ so it stays in scope. The C spike stays as a throwaway.
 
 ## Design
 
-Work is ordered by measured cost. Each step ends with the same profiled run,
-so the next step is chosen from numbers.
+Work is ordered by measured cost and by what makes later steps safe. Each
+item ends with the same profiled run, so the next one is chosen from
+numbers. References such as P1 or S1 are sections of the driver survey.
 
-### Step 0. Finish the baseline (measurement only)
+### Done
 
-- **Preset baseline.** The same profiled run at 720×1280 (`OPENBUILD_WIDTH`,
-  `OPENBUILD_HEIGHT`) and render distance 6, with today's material.
-- **GPU clock test.** One run with the GPU devfreq governor held at
-  `performance`, then restored. This is a temporary sysfs setting on the
-  microSD boot and needs the operator's go-ahead as a phone setting change.
-- **Split the 130 ms outside the driver.** Add spans to the remaining
-  hot driver entry points (command recording, descriptor updates, memory
-  map and flush) and capture raw client frame times with Bevy's own
-  per-system timing, so client cost and driver cost are separate numbers.
-- **Per-frame pass list** from the client at the preset: passes, attachment
-  formats, and draws by kind.
+- **Baseline** (first version's step 0): three profiled runs, the governor
+  test, spans on the remaining driver entry points, the per-frame pass list.
+- **Clears on the GPU** (first version's step 1): 306 ms a frame to 0.5 ms.
+  One pipeline per clear kind, with the value loaded at draw time, for every
+  colour and depth format the driver renders to. The CPU path remains as the
+  fallback.
 
-### Step 1. Clears on the GPU (306 ms measured)
+### 1. Expectation files and the full conformance list (S1)
 
-Every attachment clear in the measured run fell back to the CPU path. The
-causes visible in the code: depth and stencil clears are always sent to the
-CPU; colour clears use one pipeline per clear value with a cap of 16, and
-only four 8-bit colour formats qualify.
+Every later item is gated on this.
 
-- Colour clear: one pipeline for all values, with the colour loaded as a
-  constant at draw time. Cover every colour format the driver can render to.
-- Depth and stencil clear: a clear draw with depth write, compare `ALWAYS`,
-  and stencil replace, for all three depth formats.
-- The CPU path stays as the fallback for cases the GPU clear does not cover
-  (multisampled, layered, partial-aspect D24S8 if it proves awkward).
+- `fails`, `flakes` and `skips` files in the repository beside a
+  `deqp-runner` suite file, in Mesa's format. A skip carries a written
+  reason.
+- The full must-pass list runs on the phone in fractions. Groups that hang
+  or lose the device are skipped by name until fixed.
+- Any result that differs from the files fails the run, including an
+  unexpected pass.
+- This replaces the 52 exact cases of `cts-run.py` as the regression check.
 
-### Step 2. The GPU clock (part of 207 ms, size unknown)
+### 2. Tracing with per-pass GPU times (survey, tracing section, option A)
 
-If step 0 shows the governor costs frame time, the fix is outside the
-driver: a governor or minimum-frequency setting applied by the game's
-launcher while it runs, restored on exit. Thermal limits from Phase 5 apply.
-If the clock makes no difference, this step is dropped.
+Before item 4, so that the 142 ms is measured and not guessed.
 
-### Step 3. Barriers and submission (38 ms measured, plus overlap)
+- **In the driver:** per-thread span buffers in place of the global lock;
+  self time, a maximum and histogram buckets per span name; one span-name
+  scheme. No telemetry dependency and no network code in the driver.
+- **GPU time per pass:** the command stream writes the GPU's counter to a
+  buffer at the start and end of each render pass (`CP_EVENT_WRITE` with
+  `RB_DONE_TS`); the driver reads it after the fence. Freedreno uses this
+  event on a5xx for queries; it is untested for tracing, and the counter
+  rate on this unit has to be measured first.
+- **Out of the driver:** compact per-frame records go to a file or a local
+  socket. A small sidecar program posts them as OTLP to the collector that
+  already runs on the phone, which forwards to the operator's OpenObserve
+  server.
+- **What is sent:** always-on histograms per span name every 10 s; a full
+  span tree only for frames over budget or the slowest five a minute, with
+  runs of identical siblings collapsed.
+- **Off by default.** One relaxed atomic read per site when off.
+- To confirm at the start: that the collector accepts trace and metric
+  streams, and its headroom under bursts.
 
-- Pipeline barriers stop submitting. Their cache actions fold into the next
-  GPU job's prelude.
-- `vkQueueSubmit` no longer waits. A fence tracker records the kernel fence
-  of each MSM submit; `VkFence` and semaphore signals follow those fences
-  from the queue thread, which becomes persistent or is woken per submit.
-- CPU-side operations (buffer and image copies, fills, CPU clears, readback)
-  first wait for outstanding GPU work on the memory they touch, using
-  `MSM_GEM_CPU_PREP` without `NOSYNC`.
-- Present waits for the fence that last wrote the swapchain image before
-  committing the buffer.
+### 3. Read switches once (P2)
 
-This also lets the client's 130 ms and the GPU's work overlap, which the
-blocking design prevents today.
+Read every `A5VK_*` switch once at device creation into one settings
+structure. Today there are 84 reads, some per draw.
 
-### Step 4. Pass-stream backend (22 ms CPU measured, plus per-draw flushes)
+### 4. Barriers without submits (P1; 33 ms measured)
+
+Pipeline barriers stop submitting. Each records pending cache-flush and
+invalidate bits, which the next GPU job emits in its prelude. Flushes are
+emitted before invalidates, as Turnip does. A switch keeps the old
+behaviour.
+
+### 5. Flat, pre-encoded descriptor sets (P3; 13 ms measured, part of 43 ms)
+
+A descriptor set becomes one flat array of ready-to-emit words, written at
+`vkUpdateDescriptorSets` time. Binding a set at a draw is a copy or a
+pointer, not a walk of per-binding structures.
+
+### 6. Non-blocking submit (P4; overlaps 142 ms with the client's 118 ms)
+
+- `vkQueueSubmit` returns without waiting. `VkFence` and semaphore signals
+  follow the kernel fences from the queue thread.
+- A userspace completion stamp, written by the GPU at the end of each
+  submit, answers "is it done" without a system call.
+- Per-buffer fences: CPU-side operations (copies, fills, readback, CPU
+  clears) wait only for GPU work on the memory they touch. CPU work stays
+  in order with GPU work.
+- One device-wide buffer list for submits. Merged submits stay under the
+  kernel's limit of 128 commands.
+- Present waits for the fence that last wrote the swapchain image.
+- **Fault counter check (S2):** compare the kernel's GPU fault counters
+  before and after, so that device loss is still seen when waits are
+  asynchronous.
+- A switch restores the wait after every submit.
+
+### 7. Pass-stream backend (P5, C4; 43 ms CPU measured, and part of 142 ms)
 
 New code in new modules (working names `pass.rs` and `submit.rs`).
 
+- One internal "begin rendering" primitive. Render passes, and later dynamic
+  rendering, both lower to it.
 - `vkCmdBeginRenderPass` opens a pass stream. Prologue once per pass: render
-  mode, mode-control registers, framebuffer, one cache prelude. Clears from
-  step 1 at pass start.
-- Per draw, only state groups that changed: program; vertex buffers and
-  attributes; textures and samplers per stage; constants and UBO pointers
-  per stage; rasteriser, depth and stencil; blend; viewport and scissor.
-- Epilogue once per pass: one colour flush, one depth flush, one cache flush
-  timestamp. No per-draw flush, poll or wait-for-idle.
-- UBO ranges that IR3 pushes into the constant file are loaded with indirect
-  `CP_LOAD_STATE4` from the buffer's GPU address, so the driver does not read
-  application buffers while recording. Push constants are written into the
-  stream. Shader private memory is allocated once per pipeline. Descriptor
-  sets are resolved when the draw is recorded.
+  mode, mode-control registers, framebuffer, one cache prelude, then the
+  clears.
+- Per draw, only state that changed, tracked with dirty bits as in
+  Freedreno's `fd5_emit.c`. Not `CP_SET_DRAW_STATE` groups.
+- Epilogue once per pass: one colour flush, one depth flush, one timestamp.
+  No per-draw flush, poll or wait-for-idle.
+- UBO ranges that IR3 pushes into the constant file are loaded indirectly
+  from the buffer's GPU address. Push constants are written into the
+  stream. Shader private memory is allocated once per pipeline.
 - A pass uses the new backend only when every draw in it qualifies. Passes
   with an active occlusion query, multisampled targets, indirect draws,
-  secondary command buffers, or layered or multi-attachment colour targets go
-  whole to the old path at first. If step 0's pass list shows the in-world
-  passes need one of these, covering it is part of this step.
-- A switch forces the old path everywhere.
+  secondary command buffers, or layered or multi-attachment colour targets
+  go whole to the old path at first.
+- A switch forces the old path everywhere. A stale-register debug mode
+  (S4) checks that no state is forgotten.
 
-### Step 5. Smaller driver items (15 ms measured)
+### 8. GPU copies and buffer reuse (P6, P7; 11 ms measured)
 
-- Buffer copies: one copy through persistent mappings, no intermediate heap
+- Buffer and image copies as `CP_BLIT` on the GPU where formats allow; the
+  CPU path otherwise, through persistent mappings with no intermediate heap
   buffer.
-- Read every `A5VK_*` switch once at device creation.
+- A cache of freed buffer objects by size class.
 
-### Step 6. The XP8 preset in OpenBuild
+### 9. Decision gate: tiled rendering with binning (P8)
 
-In the client's existing `xp8` feature, in the OpenBuild worktree:
+Not built under this design. After item 7, with per-pass GPU times from
+item 2: if GPU time is the largest remaining cost and the frame is still
+over budget at the phone preset, open a separate design for GMEM rendering
+with binning. It is the only technique that shrinks the GPU work itself,
+and the largest and riskiest item.
+
+### Independent, at any point
+
+- **Vulkan 1.1 gaps and extension names (C1, C3).** Add the missing core
+  entry points (`vkTrimCommandPool` and others) and advertise by name the
+  extensions the driver already implements.
+- **The GPU clock.** Measured at about 10 ms of 499 ms. If wanted, the
+  game's launcher holds a governor or minimum frequency while it runs and
+  restores it on exit. Thermal limits apply.
+
+### The XP8 preset in OpenBuild
+
+In the client's `xp8` feature, in the OpenBuild repository. It can be built
+in parallel with the driver items. Tracked there as issues 330 to 333.
 
 - **Resolution.** The camera renders to a 720×1280 target that a final pass
-  scales to the surface. The builder may choose another means with the same
-  result.
+  scales to the surface (issue 330; needed before the preset can be
+  measured at all).
 - **Render distance** defaults to 6.
-- **Terrain material.** Applies to the chunk material in `world_view.rs`.
-  Vertex colour or atlas texture, the existing lightmap from `lighting.rs`,
-  and distance fog. The three alpha layers (opaque, mask, blend) stay. No
-  clustered lights, no PBR.
-- **Everything else that uses `StandardMaterial`** (viewmodel, block
-  entities, entities, sky objects, weather) is set to unlit in the preset.
+- **Terrain material.** Vertex colour or atlas texture, the existing
+  lightmap, and distance fog. The three alpha layers stay. No clustered
+  lights, no PBR.
+- **Everything else that uses `StandardMaterial`** is set to unlit.
 - **Tonemapping** set to a LUT-free mode.
-- **Client frame cost.** Whatever step 0 shows inside the client's share is
-  addressed here. At 30 fps the whole client has 33 ms; it measured up to
-  130 ms at distance 12.
-
-The preset can be built in parallel with the driver steps, since it is in a
-different repository.
+- **Client frame cost.** The client's share measured 118 ms at native
+  resolution. At 30 fps the whole client has 33 ms.
 
 ### The Freedreno GLES spike (throwaway)
 
@@ -229,42 +304,41 @@ solved; the other steps do not wait on it.
 
 ### Decision gates
 
-- **After step 0.** If the client's own share at the preset is above 33 ms,
-  the client work in step 6 is on the critical path and starts first.
-- **After each driver step.** Rerun the profile; reorder the remaining steps
-  if the numbers say so.
-- **After steps 1–6, below 30 fps with GPU wait dominant.** Lower the preset
-  to about 540×960 and distance 4 if the operator accepts the look;
-  otherwise open a second design for LRZ and binning.
+- **Client share.** It is 118 ms against a budget of 33 ms, so the client
+  work in the preset is on the critical path and does not wait for the
+  driver.
+- **After each driver item.** Rerun the profile and the expectation files;
+  reorder the remaining items if the numbers say so.
+- **After item 7:** the binning decision (item 9).
+- **All items done, below 30 fps with GPU wait dominant.** Lower the preset
+  to about 540×960 and distance 4 if the operator accepts the look.
 - **Spike under 20 fps at the preset.** Treat 540×960 and distance 4 as the
   working target, subject to the operator.
 
 ## Constraints
 
-- `AGENTS.md` hard rules apply. Phone runs need the operator's go-ahead for
-  the bench session; nothing touches eMMC, fastboot, EDL or NV.
-- The Iced shell has priority on the phone.
-- Test from an isolated staged runtime with matched ICD, shim and worker; do
-  not replace the installed runtime.
-- Record host and phone changes in `docs/worklog.md`, and artifacts in
-  `docs/verified-artifacts.md`.
+- The driver lives in this repository. The phone, its bench rules, the work
+  log and the trust ledger belong to the private `xp8800` repository; its
+  hard rules apply to every phone run. Nothing touches eMMC, fastboot, EDL
+  or NV.
+- Phone runs need the operator's go-ahead. The Iced shell has priority on
+  the phone.
+- Test from an isolated staged runtime with matched ICD, shim and worker.
+  The installed runtime changes only by a tagged release installed with
+  `install-phone.sh`.
+- Keep a switch for each slow, safe behaviour that an item removes (S3).
+- No telemetry or network dependency in the driver.
 - No new dependencies without `cargo-audit` and `cargo-deny` passing.
-- Work continues on `feat/a5vk-87-stage-descriptor-maps-default` from the
-  measured checkpoint. The earlier session's work on this branch is finished
-  (`docs/handoff-vulkan-gpu.md`).
-- The XP8 client changes are uncommitted in the OpenBuild worktree
-  (`OPENBUILD_CHECKOUT`, Bevy 0.20). They
-  are committed on a branch there before step 6 builds on them.
+- This repository is public: no addresses, serial numbers, host paths or
+  server details in code, documents or evidence.
 
 ## Testing
 
-- Host unit tests: golden PM4 for the clear draws, the pass prologue, each
-  state group, dirty-state elision and the epilogue; the fence tracker; the
-  CPU-access wait rule.
-- On the phone, per step: the bench tools, `vkcube` for 60 s, the targeted
-  CTS groups for the area changed (clears; draws, dynamic state, UBOs and
-  push constants; synchronisation) against the baseline, then the profiled
-  OpenBuild run.
+- Host unit tests: golden PM4 for the pass prologue, dirty-state elision
+  and the epilogue; the pending barrier bits; the flat descriptor encoding;
+  the fence tracker and the CPU-access wait rule; the span buffers.
+- On the phone, per item: the expectation files from item 1, the bench
+  tools, `vkcube` for 60 s, then the profiled OpenBuild run.
 - At the end: the goal-1 walk and the 5-minute soak.
 - Each phone-tested checkpoint is committed with its evidence under
   `docs/evidence/vulkan-gpu/`.
@@ -273,8 +347,9 @@ solved; the other steps do not wait on it.
 
 - `A5VK_OP_PROFILE=1` prints the span report used above every 30 presents
   (`drivers/a5vk/src/diagnostics.rs`).
-- GPU clears are refused in `try_gpu_clear_attachment_rects`; the cap is
-  `MAX_CLEAR_PIPELINES`; the format list is `gpu_clearable_format`.
+- `icd.rs` reads `A5VK_*` switches with `env::var` in 84 places.
+- `msm.rs` defines no fault-counter parameter (`MSM_PARAM_FAULTS`).
+- `graphics/a5vk/cts-run.py` holds the 52-case check that item 1 replaces.
 - `SS4_INDIRECT` constant loads are already encoded in `graphics.rs`.
 - `gem_cpu_prep` exists, but most CPU write paths pass `MSM_PREP_NOSYNC`.
 - The `a5vk-queue` thread in `queue.rs` runs only while work is deferred.
@@ -290,8 +365,8 @@ solved; the other steps do not wait on it.
 ## Left to the builder
 
 - Module and type names, and how the two recording forms coexist.
-- The register grouping for dirty state, following Mesa's `fd5_emit.c` where
-  it applies.
+- The dirty-bit grouping, following Mesa's `fd5_emit.c` where it applies.
+- The record format between the driver and the tracing sidecar.
 - Whether submits are per pass or per command buffer.
 - How the 720×1280 render target is produced in Bevy.
 - The fixed-walk mechanism in the client.
