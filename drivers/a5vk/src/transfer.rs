@@ -526,8 +526,8 @@ pub struct DrawHazards {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HazardTracker {
     color_dirty: bool,
-    color_target_addr: Option<u64>,
-    color_target_memory: u64,
+    /// Address and memory of each color target of the last draw.
+    color_targets: Vec<(u64, u64)>,
     cache_dirty: bool,
     uche_stale: bool,
     color_invalidate_needed: bool,
@@ -546,8 +546,7 @@ impl HazardTracker {
     pub fn new() -> Self {
         Self {
             color_dirty: false,
-            color_target_addr: None,
-            color_target_memory: 0,
+            color_targets: Vec::new(),
             cache_dirty: false,
             uche_stale: false,
             color_invalidate_needed: true,
@@ -563,20 +562,18 @@ impl HazardTracker {
         self.cache_dirty
     }
 
-    /// Plan the cache prelude for a draw into `target_addr` (backed by
-    /// `target_memory`), with `read_memories` listing the memory objects the
+    /// Plan the cache prelude for a draw into `targets` (address and memory of
+    /// each color target), with `read_memories` listing the memory objects the
     /// draw reads (vertex/index buffers, UBOs, textures).
     pub fn before_draw(
         &mut self,
-        target_addr: u64,
-        target_memory: u64,
+        targets: &[(u64, u64)],
         read_memories: &[u64],
     ) -> DrawHazards {
         let mut action = CacheAction::default();
-        let target_changed = self.color_target_addr != Some(target_addr)
-            || self.color_target_memory != target_memory;
-        let reads_target_color =
-            self.color_dirty && read_memories.contains(&self.color_target_memory);
+        let target_changed = self.color_targets != targets;
+        let reads_target_color = self.color_dirty
+            && self.color_targets.iter().any(|(_, memory)| read_memories.contains(memory));
         let flush_color = self.color_dirty
             && (target_changed || reads_target_color || self.color_flush_pending);
         self.color_flush_pending = false;
@@ -584,8 +581,7 @@ impl HazardTracker {
             action.flush_color = true;
             action.clean_cache = true;
             self.color_dirty = false;
-            self.color_target_addr = None;
-            self.color_target_memory = 0;
+            self.color_targets.clear();
             self.color_invalidate_needed = true;
         }
         if self.cache_dirty {
@@ -608,11 +604,11 @@ impl HazardTracker {
         DrawHazards { action, invalidate_color }
     }
 
-    /// Record that a draw wrote color into the CCU at `target_addr`.
-    pub fn record_color_write(&mut self, target_addr: u64, target_memory: u64) {
+    /// Record that a draw wrote color for `targets` into the CCU.
+    pub fn record_color_write(&mut self, targets: &[(u64, u64)]) {
         self.color_dirty = true;
-        self.color_target_addr = Some(target_addr);
-        self.color_target_memory = target_memory;
+        self.color_targets.clear();
+        self.color_targets.extend_from_slice(targets);
         self.color_invalidate_needed = false;
     }
 
@@ -631,8 +627,7 @@ impl HazardTracker {
             action.flush_color = true;
             action.clean_cache = true;
             self.color_dirty = false;
-            self.color_target_addr = None;
-            self.color_target_memory = 0;
+            self.color_targets.clear();
             self.color_invalidate_needed = true;
         }
         if self.cache_dirty {
@@ -677,8 +672,7 @@ impl HazardTracker {
     pub fn note_barrier(&mut self, action: CacheAction) {
         if action.flush_color {
             self.color_dirty = false;
-            self.color_target_addr = None;
-            self.color_target_memory = 0;
+            self.color_targets.clear();
             self.color_invalidate_needed = true;
             self.color_flush_pending = false;
         }
@@ -3143,37 +3137,50 @@ mod tests {
     }
 
     #[test]
+    fn reads_of_any_color_target_flush_the_color_cache() {
+        let mut hazards = HazardTracker::new();
+        let targets = [(0x1000, 1), (0x2000, 2)];
+        hazards.before_draw(&targets, &[]);
+        hazards.record_color_write(&targets);
+        assert!(!hazards.before_draw(&targets, &[3]).action.flush_color);
+        assert!(hazards.before_draw(&targets, &[2]).action.flush_color);
+        // One target less is a different set.
+        hazards.record_color_write(&targets);
+        assert!(hazards.before_draw(&targets[..1], &[]).action.flush_color);
+    }
+
+    #[test]
     fn hazard_tracker_only_flushes_ccu_on_real_hazards() {
         let mut hazards = HazardTracker::new();
-        let first = hazards.before_draw(0x1000, 1, &[]);
+        let first = hazards.before_draw(&[(0x1000, 1)], &[]);
         assert!(first.action.is_empty());
         assert!(first.invalidate_color);
-        hazards.record_color_write(0x1000, 1);
+        hazards.record_color_write(&[(0x1000, 1)]);
         assert!(hazards.color_dirty());
 
         // Consecutive draws to the same target keep the CCU dirty.
-        let same = hazards.before_draw(0x1000, 1, &[2, 3]);
+        let same = hazards.before_draw(&[(0x1000, 1)], &[2, 3]);
         assert!(same.action.is_empty());
         assert!(!same.invalidate_color);
         assert!(hazards.color_dirty());
 
         // A draw that samples the rendered target flushes first.
-        let sampling = hazards.before_draw(0x1000, 1, &[1]);
+        let sampling = hazards.before_draw(&[(0x1000, 1)], &[1]);
         assert!(sampling.action.flush_color);
         assert!(sampling.action.clean_cache);
         assert!(sampling.invalidate_color);
 
-        hazards.record_color_write(0x2000, 2);
-        let switched = hazards.before_draw(0x3000, 3, &[]);
+        hazards.record_color_write(&[(0x2000, 2)]);
+        let switched = hazards.before_draw(&[(0x3000, 3)], &[]);
         assert!(switched.action.flush_color);
         assert!(switched.invalidate_color);
 
-        hazards.record_color_write(0x3000, 3);
+        hazards.record_color_write(&[(0x3000, 3)]);
         let pending = hazards.pending_visible();
         assert!(pending.flush_color);
         assert!(pending.clean_cache);
         assert!(!hazards.color_dirty());
-        let after_flush = hazards.before_draw(0x3000, 3, &[]);
+        let after_flush = hazards.before_draw(&[(0x3000, 3)], &[]);
         assert!(after_flush.action.is_empty());
         assert!(after_flush.invalidate_color);
     }
@@ -3185,28 +3192,28 @@ mod tests {
     #[test]
     fn deferred_barrier_flushes_dirty_color_in_the_next_draw() {
         let mut hazards = HazardTracker::new();
-        hazards.before_draw(0x1000, 1, &[]);
-        hazards.record_color_write(0x1000, 1);
+        hazards.before_draw(&[(0x1000, 1)], &[]);
+        hazards.record_color_write(&[(0x1000, 1)]);
         hazards.defer_barrier(sample_after_render());
         // The color is still dirty: the barrier itself did nothing.
         assert!(hazards.color_dirty());
-        let next = hazards.before_draw(0x1000, 1, &[]);
+        let next = hazards.before_draw(&[(0x1000, 1)], &[]);
         assert!(next.action.flush_color && next.action.clean_cache);
         assert!(next.invalidate_color);
         // One barrier gives one flush.
-        hazards.record_color_write(0x1000, 1);
-        let after = hazards.before_draw(0x1000, 1, &[]);
+        hazards.record_color_write(&[(0x1000, 1)]);
+        let after = hazards.before_draw(&[(0x1000, 1)], &[]);
         assert!(after.action.is_empty() && !after.invalidate_color);
     }
 
     #[test]
     fn deferred_barrier_with_clean_caches_adds_no_flush() {
         let mut hazards = HazardTracker::new();
-        hazards.before_draw(0x1000, 1, &[]);
+        hazards.before_draw(&[(0x1000, 1)], &[]);
         // As after a draw whose stream ends with all flushes.
         hazards.note_barrier(CacheAction { flush_color: true, clean_cache: true, invalidate_uche: false });
         hazards.defer_barrier(sample_after_render());
-        let next = hazards.before_draw(0x1000, 1, &[1]);
+        let next = hazards.before_draw(&[(0x1000, 1)], &[1]);
         assert!(next.action.is_empty());
         assert!(next.invalidate_color);
     }
@@ -3215,15 +3222,15 @@ mod tests {
     fn cpu_access_after_a_deferred_barrier_sees_flushed_data() {
         for write in [false, true] {
             let mut hazards = HazardTracker::new();
-            hazards.record_color_write(0x1000, 1);
+            hazards.record_color_write(&[(0x1000, 1)]);
             hazards.record_gpu_write();
             hazards.defer_barrier(sample_after_render());
             let action = hazards.before_cpu_access(write);
             assert!(action.flush_color && action.clean_cache);
             assert!(!hazards.color_dirty() && !hazards.cache_dirty());
             // The flush answered the barrier. It does not come back later.
-            hazards.record_color_write(0x1000, 1);
-            assert!(!hazards.before_draw(0x1000, 1, &[]).action.flush_color);
+            hazards.record_color_write(&[(0x1000, 1)]);
+            assert!(!hazards.before_draw(&[(0x1000, 1)], &[]).action.flush_color);
         }
     }
 
@@ -3246,11 +3253,11 @@ mod tests {
         assert!(!action.flush_color);
         assert!(!hazards.cache_dirty());
 
-        hazards.record_color_write(0x4000, 4);
+        hazards.record_color_write(&[(0x4000, 4)]);
         let cpu_write = hazards.before_cpu_access(true);
         assert!(cpu_write.flush_color);
         assert!(cpu_write.clean_cache);
-        let next = hazards.before_draw(0x4000, 4, &[]);
+        let next = hazards.before_draw(&[(0x4000, 4)], &[]);
         assert!(next.action.invalidate_uche);
         assert!(next.invalidate_color);
         assert!(next.action.flush_color == false);

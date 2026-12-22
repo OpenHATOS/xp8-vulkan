@@ -1,7 +1,7 @@
 use a5vk::compiler::{compile_spirv, compile_spirv_entry, compile_spirv_specialized, RawBindingMap, Stage};
 use a5vk::compute::{emit_compute, emit_compute_with_storage_images, emit_compute_with_textures, emit_compute_with_descriptors, ComputeJob, SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload};
 use a5vk::graphics::{
-    emit_graphics, BlendState, BoundVertexBuffer, ColorFormat, DrawParameters, GraphicsJob, Scissor,
+    emit_graphics, BoundVertexBuffer, ColorFormat, DrawParameters, GraphicsJob, Scissor,
     VertexAttribute, VertexFormat, Viewport,
 };
 
@@ -568,6 +568,12 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
             offset: 8,
         },
     ];
+    let color_targets = [Some(a5vk::graphics::ColorTarget {
+        addr: 0x5000_0000,
+        pitch: 64 * 4,
+        format: ColorFormat::Rgba8Unorm,
+        output: Default::default(),
+    })];
     let job = GraphicsJob {
         vs: &vs,
         fs: &fs,
@@ -587,9 +593,7 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
         cull_front: false,
         cull_back: false,
         front_cw: false,
-        color_write_mask: 0xf,
         coverage: Default::default(),
-        color_format: ColorFormat::Rgba8Unorm,
         viewport: Viewport {
             x: 10.0,
             y: 20.0,
@@ -599,12 +603,10 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
             max_depth: 1.0,
         },
         scissor: Scissor { x: 10, y: 20, width: 100, height: 50 },
-        blend: BlendState::default(),
         blend_constants: [0.0; 4],
-        render_addr: 0x5000_0000,
+        color_targets: &color_targets,
         render_width: 64,
         render_height: 64,
-        render_pitch: 64 * 4,
         samples: 1,
         depth_target: None,
         depth_state: a5vk::graphics::DepthState::default(),

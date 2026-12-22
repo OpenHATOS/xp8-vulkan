@@ -69,6 +69,7 @@ const INVALID_REG: u32 = 0xfc;
 /// Fragment output slots of Mesa (`gl_frag_result`).
 const FRAG_RESULT_DEPTH: u32 = 0;
 const FRAG_RESULT_SAMPLE_MASK: u32 = 3;
+const FRAG_RESULT_DATA0: u32 = 4;
 const VERT_ATTRIB_GENERIC0: u32 = 15;
 // Mesa 26.3.1 gl_system_value slots carried by the compiler ABI inputs.
 const SYSTEM_VALUE_INSTANCE_ID: u32 = 10;
@@ -365,6 +366,31 @@ pub struct BlendState {
     pub alpha: BlendEquation,
 }
 
+/// `maxColorAttachments`.
+pub const MAX_COLOR_TARGETS: usize = 4;
+
+/// The blend state of the pipeline for one color attachment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorOutput {
+    pub write_mask: u32,
+    pub blend: BlendState,
+}
+
+impl Default for ColorOutput {
+    fn default() -> Self {
+        Self { write_mask: 0xf, blend: BlendState::default() }
+    }
+}
+
+/// One color attachment of a draw.
+#[derive(Clone, Copy, Debug)]
+pub struct ColorTarget {
+    pub addr: u64,
+    pub pitch: u32,
+    pub format: ColorFormat,
+    pub output: ColorOutput,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
     pub x: f32,
@@ -507,17 +533,14 @@ pub struct GraphicsJob<'a> {
     pub cull_front: bool,
     pub cull_back: bool,
     pub front_cw: bool,
-    pub color_write_mask: u32,
     pub coverage: Coverage,
-    pub color_format: ColorFormat,
     pub viewport: Viewport,
     pub scissor: Scissor,
-    pub blend: BlendState,
     pub blend_constants: [f32; 4],
-    pub render_addr: u64,
+    /// One for each fragment output location. An unused attachment is `None`.
+    pub color_targets: &'a [Option<ColorTarget>],
     pub render_width: u32,
     pub render_height: u32,
-    pub render_pitch: u32,
     pub samples: u32,
     pub depth_target: Option<DepthTarget>,
     pub depth_state: DepthState,
@@ -827,44 +850,79 @@ fn emit_stage_textures(
     emit_reg(b, count_reg, count)
 }
 
+/// The buffer registers of one color target, zero for an unused attachment.
+fn emit_color_buffer(b: &mut Pm4Builder, index: u32, target: Option<&ColorTarget>, height: u32) -> Result<(), Pm4Error> {
+    let (buffer, shader) = match target {
+        Some(target) => {
+            let format = target.format;
+            (
+                [
+                    field(format.rb5(), A5XX_RB_MRT_BUF_INFO_COLOR_FORMAT__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_FORMAT__MASK)
+                        | field(TILE5_LINEAR, A5XX_RB_MRT_BUF_INFO_COLOR_TILE_MODE__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_TILE_MODE__MASK)
+                        | field(format.swap(), A5XX_RB_MRT_BUF_INFO_COLOR_SWAP__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_SWAP__MASK)
+                        | bit(format.srgb(), A5XX_RB_MRT_BUF_INFO_COLOR_SRGB),
+                    target.pitch >> 6,
+                    target.pitch.saturating_mul(height) >> 6,
+                    target.addr as u32,
+                    (target.addr >> 32) as u32,
+                ],
+                field(format.rb5(), A5XX_SP_FS_MRT_REG_COLOR_FORMAT__SHIFT, A5XX_SP_FS_MRT_REG_COLOR_FORMAT__MASK)
+                    | format.fragment_integer_flags()
+                    | bit(format.srgb(), A5XX_SP_FS_MRT_REG_COLOR_SRGB),
+            )
+        }
+        None => ([0; 5], 0),
+    };
+    b.emit_pkt4(0xe152 + index * 7, &buffer)?; // REG_A5XX_RB_MRT_BUF_INFO(i)
+    emit_reg(b, 0xe5d3 + index, shader)?; // REG_A5XX_SP_FS_MRT_REG(i)
+    b.emit_pkt4(0xe243 + index * 4, &[0, 0, 0, 0]) // RB_MRT_FLAG_BUFFER(i), no UBWC
+}
+
+/// `RB_MRT_CONTROL` and `RB_MRT_BLEND_CONTROL` of one color target.
+fn color_target_control(target: Option<&ColorTarget>, written: bool) -> [u32; 2] {
+    let Some(target) = target else { return [0, 0] };
+    let ColorOutput { write_mask, blend } = target.output;
+    // An output that the shader does not have must not change the attachment.
+    let components = if written { write_mask & 0xf } else { 0 };
+    let mut control = field(ROP_COPY, A5XX_RB_MRT_CONTROL_ROP_CODE__SHIFT, A5XX_RB_MRT_CONTROL_ROP_CODE__MASK)
+        | field(components, A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__SHIFT, A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__MASK);
+    if !blend.enabled {
+        return [control, 0];
+    }
+    control |= A5XX_RB_MRT_CONTROL_BLEND | A5XX_RB_MRT_CONTROL_BLEND2;
+    let factors = field(blend.color.src_factor, A5XX_RB_MRT_BLEND_CONTROL_RGB_SRC_FACTOR__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_RGB_SRC_FACTOR__MASK)
+        | field(blend.color.op, A5XX_RB_MRT_BLEND_CONTROL_RGB_BLEND_OPCODE__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_RGB_BLEND_OPCODE__MASK)
+        | field(blend.color.dst_factor, A5XX_RB_MRT_BLEND_CONTROL_RGB_DEST_FACTOR__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_RGB_DEST_FACTOR__MASK)
+        | field(blend.alpha.src_factor, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_SRC_FACTOR__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_SRC_FACTOR__MASK)
+        | field(blend.alpha.op, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_BLEND_OPCODE__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_BLEND_OPCODE__MASK)
+        | field(blend.alpha.dst_factor, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_DEST_FACTOR__SHIFT, A5XX_RB_MRT_BLEND_CONTROL_ALPHA_DEST_FACTOR__MASK);
+    [control, factors]
+}
+
+/// The register of a fragment output location, with `HALF_REG_ID` if it is a
+/// half register.
+fn color_output_regid(fs: &CompiledShader, location: u32) -> u32 {
+    if location == 0 {
+        return fs.color0_regid;
+    }
+    fs.outputs.iter()
+        .find(|output| output.slot == FRAG_RESULT_DATA0 + location)
+        .map_or(INVALID_REG, |output| output.regid | if output.flags & 1 != 0 { HALF_REG_ID } else { 0 })
+}
+
 fn emit_framebuffer(
     b: &mut Pm4Builder,
-    addr: u64,
+    targets: &[Option<ColorTarget>],
     width: u32,
     height: u32,
-    pitch: u32,
-    format: ColorFormat,
     samples: u32,
     depth: Option<DepthTarget>,
 ) -> Result<(), Pm4Error> {
-    if addr != 0 {
-        let size = pitch.saturating_mul(height);
-        b.emit_pkt4(
-            0xe152, // REG_A5XX_RB_MRT_BUF_INFO(0)
-            &[
-                field(format.rb5(), A5XX_RB_MRT_BUF_INFO_COLOR_FORMAT__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_FORMAT__MASK)
-                    | field(TILE5_LINEAR, A5XX_RB_MRT_BUF_INFO_COLOR_TILE_MODE__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_TILE_MODE__MASK)
-                    | field(format.swap(), A5XX_RB_MRT_BUF_INFO_COLOR_SWAP__SHIFT, A5XX_RB_MRT_BUF_INFO_COLOR_SWAP__MASK)
-                    | bit(format.srgb(), A5XX_RB_MRT_BUF_INFO_COLOR_SRGB),
-                pitch >> 6,
-                size >> 6,
-                addr as u32,
-                (addr >> 32) as u32,
-            ],
-        )?;
-        emit_reg(
-            b,
-            0xe5d3, // REG_A5XX_SP_FS_MRT_REG(0)
-            field(format.rb5(), A5XX_SP_FS_MRT_REG_COLOR_FORMAT__SHIFT, A5XX_SP_FS_MRT_REG_COLOR_FORMAT__MASK)
-                | format.fragment_integer_flags()
-                | bit(format.srgb(), A5XX_SP_FS_MRT_REG_COLOR_SRGB),
-        )?;
-    } else {
-        // Depth-only / zero-MRT draw (Mesa fd5_gmem.c::emit_mrt with nr_bufs=0).
-        b.emit_pkt4(0xe152, &[0, 0, 0, 0, 0])?;
-        emit_reg(b, 0xe5d3, 0)?;
+    // Without a target, block 0 is zero (Mesa fd5_gmem.c::emit_mrt). The
+    // hardware does not use the blocks after the number of targets.
+    for index in 0..targets.len().max(1) {
+        emit_color_buffer(b, index as u32, targets.get(index).and_then(Option::as_ref), height)?;
     }
-    b.emit_pkt4(0xe243, &[0, 0, 0, 0])?; // RB_MRT_FLAG_BUFFER(0), no UBWC
 
     if let Some(depth) = depth {
         let info = field(
@@ -1150,15 +1208,10 @@ fn emit_vs_fs_program(
             | bit(fs.need_pixlod, A5XX_SP_FS_CTRL_REG0_PIXLODENABLE),
     )?;
     let mut fs_outputs = [field(INVALID_REG, A5XX_SP_FS_OUTPUT_REG_REGID__SHIFT, A5XX_SP_FS_OUTPUT_REG_REGID__MASK); 8];
-    if mrt_count > 0 {
-        fs_outputs[0] = field(
-            fs.color0_regid,
-            A5XX_SP_FS_OUTPUT_REG_REGID__SHIFT,
-            A5XX_SP_FS_OUTPUT_REG_REGID__MASK,
-        ) | bit(
-            fs.color0_regid & HALF_REG_ID != 0,
-            A5XX_SP_FS_OUTPUT_REG_HALF_PRECISION,
-        );
+    for (location, output) in fs_outputs.iter_mut().enumerate().take(mrt_count as usize) {
+        let regid = color_output_regid(fs, location as u32);
+        *output = field(regid, A5XX_SP_FS_OUTPUT_REG_REGID__SHIFT, A5XX_SP_FS_OUTPUT_REG_REGID__MASK)
+            | bit(regid & HALF_REG_ID != 0, A5XX_SP_FS_OUTPUT_REG_HALF_PRECISION);
     }
     b.emit_pkt4(0xe5cb, &fs_outputs)?; // SP_FS_OUTPUT_REG(0..7)
     emit_reg(
@@ -1495,18 +1548,14 @@ pub fn emit_graphics_with_query_and_border(
     emit_reg(&mut b, REG_A5XX_PC_POWER_CNTL, 0)?;
     emit_reg(&mut b, REG_A5XX_VFD_POWER_CNTL, 0)?;
     b.emit_pkt7(CP_SET_VISIBILITY_OVERRIDE, &[1])?;
-    emit_framebuffer(
-        &mut b,
-        job.render_addr,
-        job.render_width,
-        job.render_height,
-        job.render_pitch,
-        job.color_format,
-        job.samples,
-        job.depth_target,
-    )?;
-    let has_color = job.render_addr != 0;
-    emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, u32::from(has_color))?;
+    // The unused attachments after the last used one are not necessary.
+    let target_count = job.color_targets.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+    if target_count > MAX_COLOR_TARGETS {
+        return Err(Pm4Error("too many color targets".into()));
+    }
+    let color_targets = &job.color_targets[..target_count];
+    emit_framebuffer(&mut b, color_targets, job.render_width, job.render_height, job.samples, job.depth_target)?;
+    emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, target_count as u32)?;
     // The program's HLSQ_UPDATE_CNTL discards unbound state loaded before it,
     // so load sampler/texture state after emit_vs_fs_program.
     if border_color_addr != 0 && (!job.vs_samplers.is_empty() || !job.fs_samplers.is_empty()) {
@@ -1602,53 +1651,23 @@ pub fn emit_graphics_with_query_and_border(
         );
     emit_reg(&mut b, REG_A5XX_RB_DEPTH_PLANE_CNTL, rb_depth_plane)?;
     emit_reg(&mut b, REG_A5XX_GRAS_SU_DEPTH_PLANE_CNTL, gras_depth_plane)?;
-    emit_reg(&mut b, REG_A5XX_RB_RENDER_COMPONENTS, if has_color { 0xf } else { 0 })?;
-    let mut mrt_control = if has_color {
-        field(
-            ROP_COPY,
-            A5XX_RB_MRT_CONTROL_ROP_CODE__SHIFT,
-            A5XX_RB_MRT_CONTROL_ROP_CODE__MASK,
-        ) | field(
-            job.color_write_mask & 0xf,
-            A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__SHIFT,
-            A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__MASK,
-        )
-    } else {
-        0
-    };
-    let mut blend_control = 0u32;
+    let mut components = 0u32;
     let mut blend_enable_mask = 0u32;
-    if has_color && job.blend.enabled {
-        mrt_control |= A5XX_RB_MRT_CONTROL_BLEND | A5XX_RB_MRT_CONTROL_BLEND2;
-        blend_enable_mask = 1;
-        blend_control = field(
-            job.blend.color.src_factor,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_SRC_FACTOR__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_SRC_FACTOR__MASK,
-        ) | field(
-            job.blend.color.op,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_BLEND_OPCODE__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_BLEND_OPCODE__MASK,
-        ) | field(
-            job.blend.color.dst_factor,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_DEST_FACTOR__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_RGB_DEST_FACTOR__MASK,
-        ) | field(
-            job.blend.alpha.src_factor,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_SRC_FACTOR__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_SRC_FACTOR__MASK,
-        ) | field(
-            job.blend.alpha.op,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_BLEND_OPCODE__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_BLEND_OPCODE__MASK,
-        ) | field(
-            job.blend.alpha.dst_factor,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_DEST_FACTOR__SHIFT,
-            A5XX_RB_MRT_BLEND_CONTROL_ALPHA_DEST_FACTOR__MASK,
-        );
+    for index in 0..target_count.max(1) {
+        let target = color_targets.get(index).and_then(Option::as_ref);
+        let written = color_output_regid(job.fs, index as u32) & 0xff != INVALID_REG;
+        let [control, blend_control] = color_target_control(target, written);
+        if let Some(target) = target {
+            components |= 0xf << (index * 4);
+            blend_enable_mask |= u32::from(target.output.blend.enabled) << index;
+        }
+        emit_reg(&mut b, 0xe150 + index as u32 * 7, control)?; // REG_A5XX_RB_MRT_CONTROL(i)
+        emit_reg(&mut b, 0xe151 + index as u32 * 7, blend_control)?; // RB_MRT_BLEND_CONTROL(i)
     }
-    emit_reg(&mut b, 0xe150, mrt_control)?; // REG_A5XX_RB_MRT_CONTROL(0)
-    emit_reg(&mut b, 0xe151, blend_control)?; // RB_MRT_BLEND_CONTROL
+    emit_reg(&mut b, REG_A5XX_RB_RENDER_COMPONENTS, components)?;
+    let mut outputs = color_targets.iter().flatten().map(|target| target.output);
+    let first_output = outputs.next();
+    let independent_blend = outputs.any(|output| Some(output) != first_output);
     emit_reg(
         &mut b,
         REG_A5XX_SP_BLEND_CNTL,
@@ -1659,6 +1678,7 @@ pub fn emit_graphics_with_query_and_border(
         &mut b,
         REG_A5XX_RB_BLEND_CNTL,
         blend_enable_mask
+            | bit(independent_blend, A5XX_RB_BLEND_CNTL_INDEPENDENT_BLEND)
             | field(u32::from(job.coverage.sample_mask), A5XX_RB_BLEND_CNTL_SAMPLE_MASK__SHIFT, A5XX_RB_BLEND_CNTL_SAMPLE_MASK__MASK)
             | bit(job.coverage.alpha_to_coverage, A5XX_RB_BLEND_CNTL_ALPHA_TO_COVERAGE),
     )?;
@@ -1896,6 +1916,12 @@ pub fn emit_draw_triangle(
     render_height: u32,
     render_pitch: u32,
 ) -> Result<(), Pm4Error> {
+    let color_targets = [Some(ColorTarget {
+        addr: render_addr,
+        pitch: render_pitch,
+        format: ColorFormat::Rgba8Unorm,
+        output: ColorOutput::default(),
+    })];
     let bindings = [BoundVertexBuffer {
         binding: 0,
         addr: vert_addr,
@@ -1928,9 +1954,7 @@ pub fn emit_draw_triangle(
         cull_front: false,
         cull_back: false,
         front_cw: false,
-        color_write_mask: 0xf,
         coverage: Coverage::default(),
-        color_format: ColorFormat::Rgba8Unorm,
         viewport: Viewport {
             x: 0.0,
             y: 0.0,
@@ -1940,12 +1964,10 @@ pub fn emit_draw_triangle(
             max_depth: 1.0,
         },
         scissor: Scissor { x: 0, y: 0, width: render_width, height: render_height },
-        blend: BlendState::default(),
         blend_constants: [0.0; 4],
-        render_addr,
+        color_targets: &color_targets,
         render_width,
         render_height,
-        render_pitch,
         samples: 1,
         depth_target: None,
         depth_state: DepthState::default(),
@@ -2118,8 +2140,7 @@ mod tests {
                 indexed: None,
             },
         );
-        job.render_addr = 0;
-        job.render_pitch = 0;
+        job.color_targets = &[];
         job.depth_target = Some(DepthTarget {
             addr: 0x4000,
             pitch: 256,
@@ -2309,6 +2330,21 @@ mod tests {
         }
     }
 
+    const TEST_TARGET: ColorTarget = ColorTarget {
+        addr: 0x5000_0000,
+        pitch: 64 * 4,
+        format: ColorFormat::Bgra8Unorm,
+        output: ColorOutput {
+            write_mask: 0xf,
+            blend: BlendState {
+                enabled: false,
+                color: BlendEquation { src_factor: 0, dst_factor: 0, op: 0 },
+                alpha: BlendEquation { src_factor: 0, dst_factor: 0, op: 0 },
+            },
+        },
+    };
+    static TEST_TARGETS: [Option<ColorTarget>; 1] = [Some(TEST_TARGET)];
+
     fn minimal_job<'a>(
         vs: &'a CompiledShader,
         fs: &'a CompiledShader,
@@ -2333,9 +2369,7 @@ mod tests {
             cull_front: true,
             cull_back: false,
             front_cw: true,
-            color_write_mask: 0xf,
             coverage: Coverage::default(),
-            color_format: ColorFormat::Bgra8Unorm,
             viewport: Viewport {
                 x: 0.0,
                 y: 64.0,
@@ -2345,12 +2379,10 @@ mod tests {
                 max_depth: 1.0,
             },
             scissor: Scissor { x: 0, y: 0, width: 64, height: 64 },
-            blend: BlendState::default(),
             blend_constants: [0.0; 4],
-            render_addr: 0x5000_0000,
+            color_targets: &TEST_TARGETS,
             render_width: 64,
             render_height: 64,
-            render_pitch: 64 * 4,
             samples: 1,
             depth_target: None,
             depth_state: DepthState::default(),
@@ -2588,6 +2620,55 @@ mod tests {
     }
 
     #[test]
+    fn each_color_target_has_its_registers() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let mut fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        // Location 2 is a half register. The shader does not write location 3.
+        fs.outputs.push(crate::compiler::ShaderOutput { slot: FRAG_RESULT_DATA0 + 2, regid: 9, flags: 1 });
+        let draw = DrawParameters { vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed: None };
+        let blend = BlendState {
+            enabled: true,
+            color: BlendEquation { src_factor: 6, dst_factor: 7, op: 0 },
+            alpha: BlendEquation { src_factor: 1, dst_factor: 7, op: 0 },
+        };
+        let third = ColorTarget {
+            addr: 0x1_6000_0000, pitch: 128 * 4, format: ColorFormat::Rgba8Uint,
+            output: ColorOutput { write_mask: 0x3, blend },
+        };
+        // Location 1 is VK_ATTACHMENT_UNUSED.
+        let targets = [Some(TEST_TARGET), None, Some(third), Some(TEST_TARGET)];
+        let mut job = minimal_job(&vs, &fs, draw);
+        job.color_targets = &targets;
+        let words = emit_graphics(&job).unwrap();
+        let block = |reg: u32, count: usize| {
+            let header = crate::pm4::pkt4_hdr(reg, count).unwrap();
+            let at = words.iter().position(|&w| w == header).unwrap_or_else(|| panic!("no write of {reg:#x}"));
+            &words[at + 1..at + 1 + count]
+        };
+        assert_eq!(block(0xe152, 5)[3], 0x5000_0000);
+        assert_eq!(block(0xe152 + 7, 5), [0; 5]);
+        assert_eq!(block(0xe152 + 14, 5)[1..], [(128 * 4) >> 6, (128 * 4 * 64) >> 6, 0x6000_0000, 1]);
+        assert_ne!(block(0xe5d3 + 2, 1)[0] & A5XX_SP_FS_MRT_REG_COLOR_UINT, 0);
+        let components = |index: u32| {
+            (block(0xe150 + 7 * index, 1)[0] & A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__MASK) >> A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__SHIFT
+        };
+        assert_eq!([components(0), components(1), components(2), components(3)], [0xf, 0, 0x3, 0]);
+        assert_eq!(block(REG_A5XX_RB_RENDER_COMPONENTS, 1), [0xff0f]);
+        assert_eq!(block(0xe5cb, 8)[..4], [6, INVALID_REG, 9 | A5XX_SP_FS_OUTPUT_REG_HALF_PRECISION, INVALID_REG]);
+        for reg in [REG_A5XX_RB_FS_OUTPUT_CNTL, REG_A5XX_SP_FS_OUTPUT_CNTL] {
+            assert_eq!(block(reg, 1)[0] & A5XX_RB_FS_OUTPUT_CNTL_MRT__MASK, 4);
+        }
+        assert_eq!(block(REG_A5XX_RB_BLEND_CNTL, 1)[0] & 0x1ff, 0b100 | A5XX_RB_BLEND_CNTL_INDEPENDENT_BLEND);
+        assert_eq!(block(REG_A5XX_SP_BLEND_CNTL, 1)[0] & 0xff, 0b100);
+
+        // Unused attachments at the end add nothing.
+        let targets = [Some(TEST_TARGET), None, None, None];
+        let mut padded = minimal_job(&vs, &fs, draw);
+        padded.color_targets = &targets;
+        assert_eq!(emit_graphics(&padded).unwrap(), emit_graphics(&minimal_job(&vs, &fs, draw)).unwrap());
+    }
+
+    #[test]
     fn emits_alpha_blend_state_and_constants() {
         let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
         let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
@@ -2599,11 +2680,14 @@ mod tests {
             indexed: None,
         };
         let mut job = minimal_job(&vs, &fs, draw);
-        job.blend = BlendState {
+        let mut target = TEST_TARGET;
+        target.output.blend = BlendState {
             enabled: true,
             color: BlendEquation { src_factor: 6, dst_factor: 7, op: 0 },
             alpha: BlendEquation { src_factor: 1, dst_factor: 7, op: 0 },
         };
+        let targets = [Some(target)];
+        job.color_targets = &targets;
         job.blend_constants = [0.25, 0.5, 0.75, 1.0];
         let words = emit_graphics(&job).unwrap();
         let mrt_control = words

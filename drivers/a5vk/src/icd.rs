@@ -27,7 +27,8 @@ use crate::diagnostics;
 use crate::graphics::{
     batch_completion_seqno, COMPLETION_SEQNO,
     emit_graphics_completion, emit_graphics_with_query, emit_graphics_with_query_and_border,
-    standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat, Coverage,
+    standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat, ColorOutput, ColorTarget,
+    Coverage, MAX_COLOR_TARGETS,
     DepthFormat, DepthState, DepthTarget, DrawParameters, GraphicsJob, StencilFaceState,
     StencilState, IndexType, IndexedDraw, Scissor, VertexAttribute, VertexBinding, VertexFormat,
     Viewport,
@@ -347,9 +348,9 @@ struct GraphicsPipeline {
     cull_front: bool,
     cull_back: bool,
     front_cw: bool,
-    color_write_mask: u32,
+    /// One for each color attachment of the subpass.
+    color_outputs: Vec<ColorOutput>,
     coverage: Coverage,
-    blend: BlendState,
     blend_constants: [f32; 4],
     depth_state: DepthState,
     stencil_state: StencilState,
@@ -521,7 +522,8 @@ enum CommandOp {
         push_constants: Option<Arc<PushConstants>>,
         vertex_buffers: Vec<(u32, u64, u64)>,
         image: u64,
-        color_view: Option<u64>,
+        /// One for each fragment output location.
+        color_views: Arc<[Option<u64>]>,
         depth_image: Option<u64>,
         depth_view: Option<u64>,
         viewport: Viewport,
@@ -612,12 +614,12 @@ struct CommandBuffer {
     bound_index_buffer: Option<BoundIndexBuffer>,
     render_image: Option<u64>,
     render_depth: Option<u64>,
-    render_resolve: Option<(u64, vk::Extent3D)>,
+    render_resolves: Vec<ResolveTarget>,
     /// The subpasses of the render pass that have not started.
     pending_subpasses: VecDeque<SubpassTargets>,
     render_extent: Option<(u32, u32)>,
     render_samples: u32,
-    render_color_views: Vec<Option<u64>>,
+    render_color_views: Arc<[Option<u64>]>,
     render_depth_view: Option<u64>,
     bound_graphics_sets: HashMap<u32, BoundDescriptorSet>,
     bound_compute_sets: HashMap<u32, BoundDescriptorSet>,
@@ -661,38 +663,39 @@ impl CommandBuffer {
         self.render_image = targets.image;
         self.render_depth = targets.depth;
         self.render_samples = targets.samples;
-        self.render_resolve = targets.resolve;
+        self.render_resolves = targets.resolves;
     }
 
     /// Record the resolve of the current subpass and release its attachments.
     fn finish_subpass(&mut self) {
-        self.render_color_views.clear();
+        self.render_color_views = Arc::default();
         self.render_depth_view = None;
         self.render_depth = None;
-        let src = self.render_image.take();
-        let resolve = self.render_resolve.take();
+        self.render_image = None;
+        let resolves = std::mem::take(&mut self.render_resolves);
         let samples = std::mem::replace(&mut self.render_samples, 1);
-        let (Some(src), Some((dst, extent))) = (src, resolve) else { return };
         if samples <= 1 {
             return;
         }
-        self.ops.push(CommandOp::ResolveImage {
-            src,
-            dst,
-            regions: vec![ImageImageCopy {
-                src_aspect_mask: vk::ImageAspectFlags::COLOR,
-                src_mip_level: 0,
-                src_base_array_layer: 0,
-                src_layer_count: 1,
-                src_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
-                dst_aspect_mask: vk::ImageAspectFlags::COLOR,
-                dst_mip_level: 0,
-                dst_base_array_layer: 0,
-                dst_layer_count: 1,
-                dst_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
-                extent,
-            }],
-        });
+        for ResolveTarget { src, dst, extent } in resolves {
+            self.ops.push(CommandOp::ResolveImage {
+                src,
+                dst,
+                regions: vec![ImageImageCopy {
+                    src_aspect_mask: vk::ImageAspectFlags::COLOR,
+                    src_mip_level: 0,
+                    src_base_array_layer: 0,
+                    src_layer_count: 1,
+                    src_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
+                    dst_aspect_mask: vk::ImageAspectFlags::COLOR,
+                    dst_mip_level: 0,
+                    dst_base_array_layer: 0,
+                    dst_layer_count: 1,
+                    dst_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
+                    extent,
+                }],
+            });
+        }
     }
 
     fn reset(&mut self) {
@@ -703,11 +706,11 @@ impl CommandBuffer {
         self.bound_index_buffer = None;
         self.render_image = None;
         self.render_depth = None;
-        self.render_resolve = None;
+        self.render_resolves.clear();
         self.pending_subpasses.clear();
         self.render_extent = None;
         self.render_samples = 1;
-        self.render_color_views.clear();
+        self.render_color_views = Arc::default();
         self.render_depth_view = None;
         self.bound_graphics_sets.clear();
         self.bound_compute_sets.clear();
@@ -874,7 +877,8 @@ struct RenderPass {
 /// The attachments of one subpass, as indices into the framebuffer.
 #[derive(Debug, Default, PartialEq)]
 struct Subpass {
-    resolve_attachment: Option<u32>,
+    /// Color attachment and its resolve attachment.
+    resolves: Vec<(u32, u32)>,
     depth_attachment: Option<u32>,
     color_attachments: Vec<u32>,
 }
@@ -882,13 +886,21 @@ struct Subpass {
 /// The images that one subpass draws to.
 #[derive(Default)]
 struct SubpassTargets {
-    color_views: Vec<Option<u64>>,
+    color_views: Arc<[Option<u64>]>,
     depth_view: Option<u64>,
     image: Option<u64>,
     depth: Option<u64>,
     samples: u32,
-    /// Target of the resolve at the end, and the extent of `image`.
-    resolve: Option<(u64, vk::Extent3D)>,
+    /// The resolves at the end.
+    resolves: Vec<ResolveTarget>,
+}
+
+/// Resolve of a multisampled image at the end of a subpass.
+#[derive(Clone, Copy)]
+struct ResolveTarget {
+    src: u64,
+    dst: u64,
+    extent: vk::Extent3D,
 }
 
 struct Framebuffer {
@@ -1054,7 +1066,7 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.framebuffer_depth_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.framebuffer_stencil_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.framebuffer_no_attachments_sample_counts = vk::SampleCountFlags::TYPE_1;
-    l.max_color_attachments = 4;
+    l.max_color_attachments = MAX_COLOR_TARGETS as u32;
     l.sampled_image_color_sample_counts = if sampled_msaa_enabled() {
         COLOR_SAMPLE_COUNTS
     } else {
@@ -4369,7 +4381,7 @@ unsafe fn read_subpasses(info: &vk::RenderPassCreateInfo<'_>) -> Result<Vec<Subp
         return Ok(subpasses);
     }
     for subpass in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize) {
-        let mut resolve_attachment = None;
+        let mut resolves = Vec::new();
         let mut depth_attachment = None;
         let mut color_attachments = Vec::new();
         if subpass.color_attachment_count != 0 && !subpass.p_color_attachments.is_null() {
@@ -4392,21 +4404,15 @@ unsafe fn read_subpasses(info: &vk::RenderPassCreateInfo<'_>) -> Result<Vec<Subp
             && !subpass.p_color_attachments.is_null()
             && !subpass.p_resolve_attachments.is_null()
         {
-            // The resolve target belongs to the first used color attachment
-            // (the one `render_image` follows), not only to attachment 0.
             for i in 0..subpass.color_attachment_count as usize {
-                let color = &*subpass.p_color_attachments.add(i);
-                if color.attachment == u32::MAX {
-                    continue;
+                let color = (*subpass.p_color_attachments.add(i)).attachment;
+                let resolve = (*subpass.p_resolve_attachments.add(i)).attachment;
+                if color != u32::MAX && resolve != u32::MAX {
+                    resolves.push((color, resolve));
                 }
-                let resolve = &*subpass.p_resolve_attachments.add(i);
-                if resolve.attachment != u32::MAX {
-                    resolve_attachment = Some(resolve.attachment);
-                }
-                break;
             }
         }
-        subpasses.push(Subpass { resolve_attachment, depth_attachment, color_attachments });
+        subpasses.push(Subpass { resolves, depth_attachment, color_attachments });
     }
     Ok(subpasses)
 }
@@ -4429,8 +4435,11 @@ fn subpass_targets(
         image,
         depth: depth_view.and_then(image_of),
         samples: source.map_or(1, |image| image.samples),
-        resolve: subpass.resolve_attachment.and_then(view_of).and_then(image_of)
-            .zip(source.map(|image| image.extent)),
+        resolves: subpass.resolves.iter().filter_map(|&(color, resolve)| {
+            let src = view_of(color).and_then(image_of)?;
+            let dst = view_of(resolve).and_then(image_of)?;
+            Some(ResolveTarget { src, dst, extent: images.get(&src)?.extent })
+        }).collect(),
     }
 }
 
@@ -5503,8 +5512,7 @@ unsafe fn create_single_graphics_pipeline(
             }
         }
     }
-    let mut color_write_mask = 0xf;
-    let mut blend_state = BlendState::default();
+    let mut color_outputs = Vec::new();
     let mut pipeline_blend_constants = [0.0f32; 4];
     if !info.p_color_blend_state.is_null() {
         let blend = &*info.p_color_blend_state;
@@ -5512,9 +5520,13 @@ unsafe fn create_single_graphics_pipeline(
         if blend.logic_op_enable != vk::FALSE {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
-        if blend.attachment_count > 0 && !blend.p_attachments.is_null() {
-            let attachment = &*blend.p_attachments;
-            color_write_mask = attachment.color_write_mask.as_raw() & 0xf;
+        let count = if blend.p_attachments.is_null() { 0 } else { blend.attachment_count as usize };
+        for i in 0..count {
+            let attachment = &*blend.p_attachments.add(i);
+            let mut output = ColorOutput {
+                write_mask: attachment.color_write_mask.as_raw() & 0xf,
+                blend: BlendState::default(),
+            };
             if attachment.blend_enable != vk::FALSE {
                 let (Some(csrc), Some(cdst), Some(cop), Some(asrc), Some(adst), Some(aop)) = (
                     blend_factor_to_a5xx(attachment.src_color_blend_factor),
@@ -5526,12 +5538,13 @@ unsafe fn create_single_graphics_pipeline(
                 ) else {
                     return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
                 };
-                blend_state = BlendState {
+                output.blend = BlendState {
                     enabled: true,
                     color: BlendEquation { src_factor: csrc, dst_factor: cdst, op: cop },
                     alpha: BlendEquation { src_factor: asrc, dst_factor: adst, op: aop },
                 };
             }
+            color_outputs.push(output);
         }
     }
     let mut samples = 1u32;
@@ -5640,9 +5653,8 @@ unsafe fn create_single_graphics_pipeline(
             cull_front,
             cull_back,
             front_cw,
-            color_write_mask,
+            color_outputs,
             coverage,
-            blend: blend_state,
             blend_constants: pipeline_blend_constants,
             depth_state,
             stencil_state,
@@ -5768,7 +5780,7 @@ fn push_graphics_draw(
         push_constants: cb.push_constants.clone(),
         vertex_buffers,
         image,
-        color_view: cb.render_color_views.first().copied().flatten(),
+        color_views: cb.render_color_views.clone(),
         depth_image: cb.render_depth,
         depth_view: cb.render_depth_view,
         viewport,
@@ -5915,9 +5927,9 @@ unsafe extern "system" fn vkCmdExecuteCommands(
     }
     for op in merged.iter_mut() {
         match op {
-            CommandOp::Draw { color_view, depth_image, depth_view, .. } => {
-                if color_view.is_none() {
-                    *color_view = parent.render_color_views.first().copied().flatten();
+            CommandOp::Draw { color_views, depth_image, depth_view, .. } => {
+                if color_views.is_empty() {
+                    *color_views = parent.render_color_views.clone();
                 }
                 if depth_image.is_none() {
                     *depth_image = parent.render_depth;
@@ -7046,11 +7058,11 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
             bound_index_buffer: None,
             render_image: None,
             render_depth: None,
-            render_resolve: None,
+            render_resolves: Vec::new(),
             pending_subpasses: VecDeque::new(),
             render_extent: None,
             render_samples: 1,
-            render_color_views: Vec::new(),
+            render_color_views: Arc::default(),
             render_depth_view: None,
             bound_graphics_sets: HashMap::new(),
             bound_compute_sets: HashMap::new(),
@@ -8970,7 +8982,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         push_constants,
         vertex_buffers,
         image,
-        color_view,
+        color_views,
         depth_image,
         depth_view,
         viewport,
@@ -8993,46 +9005,50 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     if pipeline.discard {
         return Ok(());
     }
-    let (image_gpu, image_width, image_height, image_pitch, image_mem_id, color_format, image_samples) =
-        if *image != 0 {
-            let image_obj = state.images.get(image).ok_or(vk::Result::ERROR_UNKNOWN)?;
-            let image_bound = image_obj.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
+    let mut color_targets = [None; MAX_COLOR_TARGETS];
+    // Address and memory of each used target.
+    let mut color_writes = Vec::new();
+    let (image_width, image_height, image_samples) = if *image != 0 {
+        let first = [None];
+        // Without views, the target is the first subresource of the image.
+        let views: &[Option<u64>] = if color_views.is_empty() { &first } else { color_views };
+        let mut size: Option<(u32, u32, u32)> = None;
+        for (location, view_id) in views.iter().enumerate() {
+            if view_id.is_none() && !color_views.is_empty() {
+                continue; // VK_ATTACHMENT_UNUSED
+            }
+            let slot = color_targets.get_mut(location).ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
+            let view = view_id.map(|id| state.image_views.get(&id).ok_or(vk::Result::ERROR_UNKNOWN)).transpose()?;
+            let image_obj = state.images.get(&view.map_or(*image, |view| view.image))
+                .ok_or(vk::Result::ERROR_UNKNOWN)?;
+            let bound = image_obj.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
             let format = color_format_from_vk(image_obj.format)
                 .ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
-            let view = color_view.and_then(|id| state.image_views.get(&id));
-            let (addr, width, height, pitch, _) =
-                attachment_subresource(image_obj, image_bound.gpu_addr, view)?;
-            (
-                addr,
-                width,
-                height,
-                pitch,
-                Some(image_bound.memory),
-                format,
-                image_obj.samples,
-            )
-        } else if let Some(depth_id) = depth_image {
-            // Depth-only render pass (zero color attachments).
-            let depth_obj = state.images.get(depth_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
-            if depth_obj.image_type != vk::ImageType::TYPE_2D {
-                return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-            }
-            let view = depth_view.and_then(|id| state.image_views.get(&id));
-            let (_, width, height, _, _) = attachment_subresource(depth_obj, 0, view)?;
-            (
-                0,
-                width,
-                height,
-                0,
-                None,
-                ColorFormat::Rgba8Unorm,
-                depth_obj.samples,
-            )
-        } else {
-            // Zero-attachment draws (no color and no depth target) currently
-            // hang the A508 RB; reject cleanly instead of submitting an empty target.
+            let (addr, width, height, pitch, _) = attachment_subresource(image_obj, bound.gpu_addr, view)?;
+            size = Some(match size {
+                None => (width, height, image_obj.samples),
+                Some((_, _, samples)) if samples != image_obj.samples => return Err(vk::Result::ERROR_UNKNOWN),
+                Some((w, h, samples)) => (w.min(width), h.min(height), samples),
+            });
+            let output = pipeline.color_outputs.get(location).copied().unwrap_or_default();
+            *slot = Some(ColorTarget { addr, pitch, format, output });
+            color_writes.push((addr, bound.memory));
+        }
+        size.ok_or(vk::Result::ERROR_UNKNOWN)?
+    } else if let Some(depth_id) = depth_image {
+        // Depth-only render pass (zero color attachments).
+        let depth_obj = state.images.get(depth_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        if depth_obj.image_type != vk::ImageType::TYPE_2D {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-        };
+        }
+        let view = depth_view.and_then(|id| state.image_views.get(&id));
+        let (_, width, height, _, _) = attachment_subresource(depth_obj, 0, view)?;
+        (width, height, depth_obj.samples)
+    } else {
+        // Zero-attachment draws (no color and no depth target) currently
+        // hang the A508 RB; reject cleanly instead of submitting an empty target.
+        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+    };
     if pipeline.samples != image_samples {
         return Err(vk::Result::ERROR_UNKNOWN);
     }
@@ -9206,17 +9222,13 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         cull_front: pipeline.cull_front,
         cull_back: pipeline.cull_back,
         front_cw: pipeline.front_cw,
-        color_write_mask: pipeline.color_write_mask,
         coverage: pipeline.coverage,
-        color_format,
         viewport: *viewport,
         scissor: *scissor,
-        blend: pipeline.blend,
         blend_constants: *blend_constants,
-        render_addr: image_gpu,
+        color_targets: &color_targets,
         render_width: image_width,
         render_height: image_height,
-        render_pitch: image_pitch,
         samples: image_samples,
         depth_target,
         depth_state: pipeline.depth_state,
@@ -9225,7 +9237,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     };
     let hazards = state
         .hazards
-        .before_draw(image_gpu, image_mem_id.unwrap_or(0), &read_mem_ids);
+        .before_draw(&color_writes, &read_mem_ids);
     let reuse_draw_bos = settings::get().cache_draw_bos;
     let completion = draw_scratch_bo(
         &msm, &state.iova, &mut state.draw_completion, 4096, reuse_draw_bos,
@@ -9301,7 +9313,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         let memory = state.memories.get(&memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
         extra_bos.push((memory.gem.handle(), MSM_SUBMIT_BO_READ));
     }
-    if let Some(memory) = image_mem_id.and_then(|id| state.memories.get(&id)) {
+    for memory in color_writes.iter().filter_map(|(_, id)| state.memories.get(id)) {
         extra_bos.push((memory.gem.handle(), MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE));
     }
     extra_bos.push((flush_gem.handle(), MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE));
@@ -9347,8 +9359,8 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
             clean_cache: true,
             invalidate_uche: false,
         });
-    } else if let Some(mem_id) = image_mem_id {
-        state.hazards.record_color_write(image_gpu, mem_id);
+    } else if !color_writes.is_empty() {
+        state.hazards.record_color_write(&color_writes);
     }
     if occlusion_active {
         // An occlusion query may span several draws, and every draw writes its
@@ -9750,9 +9762,7 @@ fn execute_depth_buffer_image_copy(
                     cull_front: false,
                     cull_back: false,
                     front_cw: false,
-                    color_write_mask: 0,
                     coverage: Coverage::default(),
-                    color_format: ColorFormat::Rgba8Unorm,
                     viewport: Viewport {
                         x: 0.0,
                         y: 0.0,
@@ -9767,12 +9777,10 @@ fn execute_depth_buffer_image_copy(
                         width: region.image_extent.width,
                         height: region.image_extent.height,
                     },
-                    blend: BlendState::default(),
                     blend_constants: [0.0; 4],
-                    render_addr: 0,
+                    color_targets: &[],
                     render_width: mip_w,
                     render_height: mip_h,
-                    render_pitch: 0,
                     samples: 1,
                     depth_target: Some(DepthTarget {
                         addr: tiled_addr,
@@ -10393,9 +10401,7 @@ fn execute_depth_image_to_image(
                 cull_front: false,
                 cull_back: false,
                 front_cw: false,
-                color_write_mask: 0,
                 coverage: Coverage::default(),
-                color_format: ColorFormat::Rgba8Unorm,
                 viewport: Viewport {
                     x: 0.0,
                     y: 0.0,
@@ -10405,12 +10411,10 @@ fn execute_depth_image_to_image(
                     max_depth: 1.0,
                 },
                 scissor,
-                blend: BlendState::default(),
                 blend_constants: [0.0; 4],
-                render_addr: 0,
+                color_targets: &[],
                 render_width: dst_mip_w,
                 render_height: dst_mip_h,
-                render_pitch: 0,
                 samples: 1,
                 depth_target: Some(DepthTarget {
                     addr: dst_addr,
@@ -10692,9 +10696,8 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Resu
             cull_front: false,
             cull_back: false,
             front_cw: false,
-            color_write_mask,
+            color_outputs: vec![ColorOutput { write_mask: color_write_mask, ..ColorOutput::default() }],
             coverage: Coverage::default(),
-            blend: BlendState::default(),
             blend_constants: [0.0; 4],
             depth_state,
             stencil_state: StencilState::default(),
@@ -10764,7 +10767,7 @@ fn try_gpu_clear_attachment_rects(
             push_constants: push_constants.clone(),
             vertex_buffers: Vec::new(),
             image: if is_color { image_id } else { 0 },
-            color_view: is_color.then_some(view_id),
+            color_views: if is_color { [Some(view_id)].into() } else { Arc::default() },
             depth_image: (!is_color).then_some(image_id),
             depth_view: (!is_color).then_some(view_id),
             viewport,
@@ -12967,11 +12970,11 @@ mod tests {
             bound_index_buffer: None,
             render_image: None,
             render_depth: None,
-            render_resolve: None,
+            render_resolves: Vec::new(),
             pending_subpasses: VecDeque::new(),
             render_extent: None,
             render_samples: 1,
-            render_color_views: Vec::new(),
+            render_color_views: Arc::default(),
             render_depth_view: None,
             viewport: Viewport { x: 0.0, y: 0.0, width: 0.0, height: 0.0, min_depth: 0.0, max_depth: 1.0 },
             viewport_set: false,
@@ -13005,10 +13008,24 @@ mod tests {
     #[test]
     fn every_subpass_of_a_render_pass_is_kept() {
         assert_eq!(test_subpasses(), [
-            Subpass { color_attachments: vec![0], resolve_attachment: Some(1), depth_attachment: None },
-            Subpass { color_attachments: vec![], resolve_attachment: None, depth_attachment: Some(2) },
-            Subpass { color_attachments: vec![3], resolve_attachment: None, depth_attachment: Some(2) },
+            Subpass { color_attachments: vec![0], resolves: vec![(0, 1)], depth_attachment: None },
+            Subpass { color_attachments: vec![], resolves: vec![], depth_attachment: Some(2) },
+            Subpass { color_attachments: vec![3], resolves: vec![], depth_attachment: Some(2) },
         ]);
+    }
+
+    #[test]
+    fn each_color_attachment_can_have_a_resolve() {
+        let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
+        let attachments = [vk::AttachmentDescription::default().format(vk::Format::R8G8B8A8_UNORM); 6];
+        let unused = vk::ATTACHMENT_UNUSED;
+        let color = [reference(0), reference(unused), reference(1), reference(2)];
+        let resolve = [reference(3), reference(4), reference(unused), reference(5)];
+        let subpasses = [vk::SubpassDescription::default().color_attachments(&color).resolve_attachments(&resolve)];
+        let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
+        let subpass = unsafe { read_subpasses(&info) }.unwrap().remove(0);
+        assert_eq!(subpass.color_attachments, [0, unused, 1, 2]);
+        assert_eq!(subpass.resolves, [(0, 3), (2, 5)]);
     }
 
     #[test]
@@ -13018,10 +13035,10 @@ mod tests {
         let handle = vk::CommandBuffer::from_raw(&mut *cb as *mut CommandBuffer as u64);
         // View N is of image N + 10.
         cb.pending_subpasses = VecDeque::from([
-            SubpassTargets { color_views: vec![Some(1)], image: Some(11), samples: 4,
-                resolve: Some((12, extent)), ..Default::default() },
+            SubpassTargets { color_views: [Some(1)].into(), image: Some(11), samples: 4,
+                resolves: vec![ResolveTarget { src: 11, dst: 12, extent }], ..Default::default() },
             SubpassTargets { depth_view: Some(3), depth: Some(13), samples: 1, ..Default::default() },
-            SubpassTargets { color_views: vec![Some(4)], image: Some(14), depth_view: Some(3),
+            SubpassTargets { color_views: [Some(4)].into(), image: Some(14), depth_view: Some(3),
                 depth: Some(13), samples: 1, ..Default::default() },
         ]);
         cb.start_subpass();
@@ -13033,7 +13050,7 @@ mod tests {
         assert!(cb.render_color_views.is_empty());
         unsafe { vkCmdNextSubpass(handle, vk::SubpassContents::INLINE) };
         assert_eq!((cb.render_image, cb.render_depth, cb.render_depth_view), (Some(14), Some(13), Some(3)));
-        assert_eq!(cb.render_color_views, [Some(4)]);
+        assert_eq!(*cb.render_color_views, [Some(4)]);
         unsafe { vkCmdEndRenderPass(handle) };
         assert_eq!((cb.render_image, cb.render_depth, cb.render_depth_view), (None, None, None));
         // Only the multisampled subpass has a resolve.
@@ -13780,7 +13797,7 @@ mod tests {
             push_constants: None,
             vertex_buffers: Vec::new(),
             image,
-            color_view: None,
+            color_views: Arc::default(),
             depth_image: None,
             depth_view: None,
             viewport: Viewport {
