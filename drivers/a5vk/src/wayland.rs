@@ -7,6 +7,7 @@
 //! `wl_shm` swapchain are wrapped here: display, registry, compositor,
 //! surface, shm, shm_pool, and buffer.
 
+use crate::settings;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::os::fd::RawFd;
 use std::ptr;
@@ -320,7 +321,7 @@ unsafe fn load_symbol(handle: *mut c_void, name: &[u8]) -> *mut c_void {
 unsafe fn load_fn<T: Copy>(handle: *mut c_void, name: &[u8]) -> Option<T> {
     let p = load_symbol(handle, name);
     if p.is_null() {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!(
                 "a5vk: missing Wayland symbol {}",
                 CStr::from_bytes_with_nul(name)
@@ -341,7 +342,7 @@ unsafe fn load_interface(
 ) -> Option<*const WlInterface> {
     let p = load_symbol(handle, name);
     if p.is_null() {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!(
                 "a5vk: missing Wayland interface {}",
                 CStr::from_bytes_with_nul(name)
@@ -372,7 +373,7 @@ impl WaylandApi {
             }
         }
         if handle.is_null() {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: libwayland-client not found");
             }
             return None;
@@ -1316,7 +1317,7 @@ impl WaylandTarget {
         // without interfering with the client's default Wayland queue.
         self.dispatch_pending()?;
         let was_released = image.released.swap(false, Ordering::AcqRel);
-        if !was_released && std::env::var_os("A5VK_DEBUG").is_some() {
+        if !was_released && settings::get().debug {
             eprintln!("a5vk: presenting wl_buffer before release");
         }
         let version = (self.api.proxy_get_version)(self.surface);

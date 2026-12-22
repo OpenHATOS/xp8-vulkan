@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 ash = { version = "0.38.0", default-features = false }
 libc = "0.2.191"
 
+[dev-dependencies]
+# Names of flags and formats in the capability snapshot.
+ash = { version = "0.38.0", default-features = false, features = ["debug"] }
+
 [profile.release]
 opt-level = "s"
 debug = "line-tables-only"

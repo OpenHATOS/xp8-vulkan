@@ -39,22 +39,24 @@ using A5xx multisample texture fetch after the `xp8-vktransfer` sampled-MSAA
 during diagnosis. Storage and depth/stencil multisampling remain outside this
 feature.
 
-The following features are opt-in for isolated hardware qualification:
+The vertex, fragment and compute stages have independent UBO, texture, sampler
+and storage slots. A set can use 48 UBOs, 48 sampled images, 48 samplers,
+24 storage buffers and 12 storage images. `A5VK_STAGE_DESCRIPTOR_MAPS=0` makes
+all stages share one numbering and lowers these limits.
 
-- `A5VK_STAGE_DESCRIPTOR_MAPS=1` assigns independent vertex and fragment UBO,
-  texture, sampler and read-only storage-buffer pointer slots. It exposes
-  aggregate descriptor limits of 32 UBOs, 32 sampled
-  images, 32 samplers and 16 storage buffers across stage tables. The
-  per-stage hardware limits and eight reserved graphics storage pointer slots
-  still apply, and descriptor limits remain below the Vulkan minimums in some
-  cases. The matched shim lowers graphics storage reads to pointer-backed UBO
-  loads. The earlier installed ICD faulted on native graphics IBO accesses;
-  the native shared IBO table remains unqualified and residual IBO accesses are
-  rejected before submission. Graphics storage writes, atomics and buffer-size
-  queries remain unsupported.
+Eight pointer slots are reserved for storage buffers in graphics shaders. The
+matched shim lowers graphics storage reads to pointer-backed UBO loads. The
+earlier installed ICD faulted on native graphics IBO accesses; the native
+shared IBO table remains unqualified and residual IBO accesses are rejected
+before submission. Graphics storage writes, atomics and buffer-size queries
+remain unsupported.
 
-These switches require validation with the corresponding isolated runtime
-before enabling them in a production launcher.
+## Compiler tests on the packaged files
+
+`test-compiler-qemu.sh SYSROOT RUNTIME_DIR` runs the driver's shader compiler
+tests with the packaged AArch64 shim under QEMU, first in the test process and
+then through the packaged worker. CI does this for each build. It does not
+need a GPU.
 
 ## Isolated bench selection
 

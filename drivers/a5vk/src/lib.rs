@@ -9,6 +9,8 @@
 
 pub mod a5xx;
 pub mod blit2d;
+#[cfg(test)]
+mod capability_audit;
 mod clear;
 mod clear_shaders;
 pub mod compiler;
@@ -16,6 +18,7 @@ pub mod compute;
 pub mod core_queries;
 pub mod descriptor_template;
 pub mod diagnostics;
+mod entrypoints;
 mod events;
 pub mod features;
 pub mod graphics;
@@ -26,6 +29,7 @@ pub mod pipeline_cache;
 pub mod pm4;
 pub mod query_pool;
 mod queue;
+pub mod settings;
 pub mod sync;
 pub mod transfer;
 pub mod wayland;

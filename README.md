@@ -41,11 +41,17 @@ Tagged releases carry a prebuilt runtime, built by GitHub Actions (`.github/work
 - `a5vk-runtime-<version>-aarch64-musl.tar.gz`: the driver, the compiler shim, the compiler worker, the ICD manifest and a `SHA256SUMS` file for those four; the Iced shell launcher files under `shell/`; the on-phone installer `install-phone.sh`; and `PACKAGE.SHA256SUMS`, which covers every file in the archive.
 - `a5vk-runtime-<version>-aarch64-musl.tar.gz.sha256`: the archive's SHA-256.
 
-To cut a release, set `version` in `drivers/a5vk/Cargo.toml`, merge, then push a tag `v<version>`. The workflow refuses a tag that does not match the crate version.
+To cut a release, set `version` in `drivers/a5vk/Cargo.toml`, merge, then push a tag `v<version>`. The workflow refuses a tag that does not match the crate version or whose commit is not on `main`.
 
 Every pull request and every push to `main` runs the same build and keeps the archive as a workflow artifact.
 
 The build creates its Alpine sysroot from the `edge` branch at build time, so two builds on different days can differ. A release that passes the build has not been tested on a phone. Release 0.1.0 was installed on an XP8 on 2026-12-21 and runs the Iced shell there.
+
+Releases after 0.1.0 have a signed build provenance. To check that this repository's workflow built an archive:
+
+```sh
+gh attestation verify a5vk-runtime-<version>-aarch64-musl.tar.gz --repo OpenHATOS/xp8-vulkan
+```
 
 To install a release on a running phone, see [Install and rollback on a running phone](graphics/a5vk/README.md).
 

@@ -3,6 +3,52 @@
 This is the operator workflow for the private `a5vk-rs` Vulkan ICD. It is host-side
 reference material for Milestone 4/5; the ICD never depends on the OTel client.
 
+## Reported capabilities
+
+`docs/evidence/a5vk-capabilities.txt` lists the extensions, features, limits and formats that the driver reports with the default switches. A host test fails if the driver reports something else. It writes the new list to `drivers/a5vk/target/a5vk-capabilities.txt`. If the change is correct, copy that file to `docs/evidence/`.
+
+`KNOWN_GAPS` in `drivers/a5vk/src/capability_audit.rs` lists the Vulkan requirements that the driver does not meet. Remove an entry when its gap is closed.
+
+## Environment switches
+
+The driver reads every switch once per process, at the first use
+(`drivers/a5vk/src/settings.rs`). A later change to the environment has no
+effect. "Set" means that any value, also `0`, turns the switch on. A host test
+compares this list with the code.
+
+| Switch | Default | Effect |
+|---|---|---|
+| `A5VK_DEBUG` | not set | Set: trace errors, shaders, pipelines, draws and fences to stderr |
+| `A5VK_PROFILE` | not set | Set: print submit, wait and acquire averages |
+| `A5VK_BATCH_STATS` | not set | Set: print batch statistics |
+| `A5VK_OP_PROFILE` | not set | Set: print the time per named span |
+| `A5VK_OP_PROFILE_FRAMES` | 30 | Presents between two span reports |
+| `A5VK_DUMP_DIR` | not set | Directory for a copy of each submitted command stream |
+| `A5VK_DEVCOREDUMP_ROOT` | `/sys/class/devcoredump` | Where a device-lost report looks for core dumps |
+| `XP8_ICED_FRAME_LOG` | not set | File for present times (CSV) |
+| `A5VK_DRM_RENDER_NODE` | `/dev/dri/renderD128` | GPU render node |
+| `A5VK_COMPILER_LIB` | the installed shim | Path of the shader compiler shim |
+| `A5VK_COMPILER_WORKER` | not set | Path of the compiler worker; not set or empty: compile in the process |
+| `A5VK_COMPILER_TIMEOUT_MS` | 10000 | Time limit for the worker, 100 to 300000 |
+| `A5VK_BC` | on | `0`: do not advertise BC texture formats |
+| `A5VK_D24S8` | on | `0`: do not advertise `D24_UNORM_S8_UINT` |
+| `A5VK_CUBE_ARRAY` | on | `0`: do not advertise cube arrays |
+| `A5VK_SAMPLED_MSAA` | on | `0`: do not advertise sampled multisample images |
+| `A5VK_OCCLUSION_PRECISE` | off | `1`: advertise precise occlusion queries |
+| `A5VK_STAGE_DESCRIPTOR_MAPS` | on | `0`: all shader stages share the descriptor slots, and the per-set limits are lower |
+| `A5VK_CACHE_SHADER_CODE` | on | `0`: upload shader code for each use |
+| `A5VK_CACHE_DRAW_BOS` | on for draws, off for barriers | `0`: off for both; `1`: on for both |
+| `A5VK_CACHE_DRAW_MAPPINGS` | on | `0`: map draw buffers for each use |
+| `A5VK_REUSE_UBO_MAPPINGS` | off | `1`: read uniform data through the application's mapping |
+| `A5VK_FLUSH_EVERY_SUBMIT` | on | `0`: no full cache flush after each graphics submit |
+| `A5VK_DEFER_REDUNDANT_BARRIERS` | off | `1`: skip a barrier when no cache is dirty |
+| `A5VK_CPU_CLEAR` | not set | Set: clear attachments on the CPU |
+| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU |
+| `A5VK_NO_DMABUF` | not set | Set: present through shared memory |
+| `A5VK_LRZ_RESET` | on | `0`: do not reset the LRZ state for each draw |
+| `A5VK_CCU_CNTL` | `56080` | Hexadecimal `RB_CCU_CNTL` for draws |
+| `A5VK_BLIT2D_CCU_CNTL` | `10000000` | Hexadecimal `RB_CCU_CNTL` for 2D blits |
+
 ## Device-lost reporting
 
 When `a5vk` submits work, it waits synchronously for the `drm/msm` fence. If the
@@ -162,44 +208,59 @@ for a hang, capture `/sys/class/devcoredump` before releasing it and attach the
 `crashdec` report to the issue. Do not run the conformance pass during an
 active Iced soak or restart the shell session.
 
-### Bounded baseline runner
+### Conformance runs with expectation files
 
-`graphics/a5vk/cts-baseline.txt` contains 49 exact cases from the mustpass
-lists at VK-GL-CTS commit `bd3cef040530c66b56a7ad0dbb4d853e44588d5b`.
-It covers device information, device initialization, smoke, buffer and image
-transfers, graphics, compute, texture, render-pass and synchronization. This
-diagnostic subset is a starting point for the full targeted CTS workflow.
+`graphics/a5vk/cts-suite.py` runs one fraction of the must-pass list on the
+phone and compares the results with the files in `graphics/a5vk/cts`:
 
-After the operator-approved staging of the AArch64 `deqp-vk` binary and its
-archive data under `/root/cts-stage` (microSD) or a staging directory beneath
-`/tmp`, run from the host:
+| File | Contents |
+|---|---|
+| `a5vk-fails.txt` | `CASE,STATUS` for each expected failure |
+| `a5vk-flakes.txt` | patterns for cases with results that change |
+| `a5vk-skips.txt` | patterns for cases that do not run, each with a reason |
+| `suite.toml` | the `deqp-runner` suite |
+| `smoke.txt` | 49 cases to test a new stage first |
+
+The files use Mesa's format. Any difference fails the run: a new failure, an
+unexpected pass, a new flake, or a case without a result.
+
+Check the files on the host after each edit:
 
 ```sh
-uv run --offline --no-project graphics/a5vk/cts-run.py \
-  --ssh-target XP8_SSH_HOST --remote-dir /root/cts-stage \
-  --cts-revision bd3cef040530c66b56a7ad0dbb4d853e44588d5b \
-  --cases graphics/a5vk/cts-baseline.txt --out /path/to/new-results \
-  --timeout 45 --budget-seconds 300
+uv run --offline --no-project graphics/a5vk/cts-suite.py check \
+  --caselist VK-GL-CTS/external/vulkancts/mustpass/main/vk-default.txt
+uv run --offline --no-project graphics/a5vk/test-cts-suite.py
 ```
 
-The runner creates a unique `/tmp/a5vk-cts-*` directory on the phone for the
-QPA logs, uses it as the working/cache directory, selects the private ICD and
-compiler shim and disables the shader cache. It collects each case's QPA,
-stdout, stderr, elapsed time and status independently, including timeout and
-crash outcomes. The host manifest records the exact cases, CTS binary and
-private runtime hashes, kernel version and boot ID. A repeated invocation with the
-same output directory resumes only if those identifiers and case timeouts
-still match. A time budget stops between cases; the maximum extra time is
-one bounded case plus SSH collection.
+Build `deqp-runner` for the phone once:
 
-The runner stops on an incomplete QPA record, timeout, crash, device loss,
-observed device reset or SSH infrastructure failure. Capture GPU diagnostics and investigate before
-using `--continue-after-crash` to continue the same unchanged build. A failed
-transport is retried on resume if the boot ID is unchanged; a reboot or new driver/CTS build uses a fresh output
-directory. Remote logs are retained for diagnostics and can be removed by
-the operator after the evidence is copied. `summary.json` includes individual
-case outcomes and counts. A zero exit requires every executed case to have
-passed or reported `NotSupported`; the latter is reported separately and
-must be evaluated against the advertised capabilities.
+```sh
+graphics/a5vk/ci/sysroot.sh SYSROOT
+graphics/a5vk/cts/build-runner.sh SYSROOT NEW_BUILD_DIR
+```
 
-Host-only mock tests: `uv run --offline --no-project graphics/a5vk/test-cts-run.py`.
+After the operator approves the run and `deqp-vk` with its data is in
+`/root/cts-stage` (microSD) or below `/tmp`:
+
+```sh
+uv run --offline --no-project graphics/a5vk/cts-suite.py run \
+  --ssh-target XP8_SSH_HOST --cts-dir /root/cts-stage \
+  --runtime graphics/a5vk/runtime --deqp-runner NEW_BUILD_DIR/deqp-runner \
+  --cts-revision bd3cef040530c66b56a7ad0dbb4d853e44588d5b \
+  --caselist VK-GL-CTS/external/vulkancts/mustpass/main/vk-default.txt \
+  --fraction 1000 --fraction-start 1 --budget-seconds 3600 --out NEW_RESULTS_DIR
+```
+
+The program puts the driver, shim, worker and expectation files in a new
+`/tmp/a5vk-cts-*` directory. It does not use the installed runtime. A guard on
+the phone stops the run when the kernel logs a new GPU fault, when a device
+core dump appears, or when the time is used up. A lost connection does not
+stop the run.
+
+`NEW_RESULTS_DIR` then has `manifest.json` (hashes, counts and result),
+`differences.txt`, and `phone/` with `results.csv`, the logs, new kernel lines
+and any core dump. After a hang, the last `#beginTestCaseResult` line in
+`phone/*.qpa` names the case. Exit code 0 means that all results match, 1
+that some differ, and 2 that the run is not complete. After an incomplete run
+the directory stays on the phone with the diagnostics, and the next run does
+not start until it is removed.

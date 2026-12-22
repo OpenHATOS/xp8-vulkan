@@ -4,8 +4,10 @@
 //! this skeleton.  This file owns the loader ABI, instance/physical-device
 //! queries, device creation, GEM-backed `VkDeviceMemory`, and buffers.
 
+use crate::entrypoints::{Extension, ALIASES, DEVICE_EXTENSIONS, INSTANCE_EXTENSIONS};
+use crate::settings;
 use std::collections::HashMap;
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,24 +56,7 @@ const VENDOR_QUALCOMM: u32 = 0x5143;
 const DEVICE_A508: u32 = 0x0508;
 const COLOR_SAMPLE_COUNTS: vk::SampleCountFlags = vk::SampleCountFlags::from_raw(0b111);
 
-const EXT_GET_PHYSICAL_DEVICE_PROPERTIES2: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_get_physical_device_properties2\0") };
-const EXT_KHR_SURFACE: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_surface\0") };
-const EXT_KHR_WAYLAND_SURFACE: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_wayland_surface\0") };
-const EXT_KHR_SWAPCHAIN: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_swapchain\0") };
-const EXT_KHR_DRAW_INDIRECT_COUNT: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_draw_indirect_count\0") };
-const EXT_KHR_MAINTENANCE2: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_maintenance2\0") };
-const EXT_KHR_PUSH_DESCRIPTOR: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_KHR_push_descriptor\0") };
-const EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_EXT_pipeline_creation_cache_control\0") };
-const EXT_EXT_HOST_QUERY_RESET: &CStr =
-    unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_EXT_host_query_reset\0") };
+const EXT_KHR_WAYLAND_SURFACE: &CStr = c"VK_KHR_wayland_surface";
 
 #[repr(C)]
 struct Instance {
@@ -105,6 +90,8 @@ struct Device {
     sync: Arc<SyncState>,
     executor: QueueExecutor,
     queue: Box<Queue>,
+    /// Names from `DEVICE_EXTENSIONS` that the application enabled.
+    extensions: Vec<&'static str>,
 }
 
 struct DeviceState {
@@ -234,6 +221,17 @@ struct DescriptorPool {
     sets: Vec<u64>,
 }
 
+impl DescriptorPool {
+    /// Vulkan 1.1 has its own error for a full pool. Applications create
+    /// another pool when they get it.
+    fn check_room(&self, count: u32) -> Result<(), vk::Result> {
+        if self.sets.len() as u64 + u64::from(count) > u64::from(self.max_sets) {
+            return Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct ImageBinding {
     image_view: u64,
@@ -304,8 +302,7 @@ impl PipelineShader {
     }
 
     fn gpu_code(&self, state: &mut DeviceState) -> Result<Arc<ShaderCode>, vk::Result> {
-        let cache = std::env::var_os("A5VK_CACHE_SHADER_CODE").as_deref()
-            != Some(std::ffi::OsStr::new("0"));
+        let cache = settings::get().cache_shader_code;
         if cache {
             if let Some(code) = self.code.get() {
                 return Ok(code.clone());
@@ -919,7 +916,15 @@ fn write_name(dst: &mut [c_char], name: &str) {
     }
 }
 
-fn physical_limits() -> vk::PhysicalDeviceLimits {
+// Descriptor slots of one shader stage. The pipeline code gives out these slots
+// and the limits report them.
+const STAGE_UBOS: u32 = 16;
+const STAGE_SSBOS: u32 = 8;
+const STAGE_TEXTURES: u32 = 16;
+const STAGE_SAMPLERS: u32 = 16;
+const STAGE_STORAGE_IMAGES: u32 = 4;
+
+pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     let mut l = vk::PhysicalDeviceLimits::default();
     l.max_image_dimension1_d = 8192;
     l.max_image_dimension2_d = 8192;
@@ -935,30 +940,24 @@ fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.buffer_image_granularity = 64;
     l.sparse_address_space_size = 0;
     l.max_bound_descriptor_sets = 4;
-    l.max_per_stage_descriptor_samplers = 16;
-    l.max_per_stage_descriptor_uniform_buffers = 16;
-    l.max_per_stage_descriptor_storage_buffers = 8;
-    l.max_per_stage_descriptor_sampled_images = 16;
-    l.max_per_stage_descriptor_storage_images = 4;
+    l.max_per_stage_descriptor_samplers = STAGE_SAMPLERS;
+    l.max_per_stage_descriptor_uniform_buffers = STAGE_UBOS;
+    l.max_per_stage_descriptor_storage_buffers = STAGE_SSBOS;
+    l.max_per_stage_descriptor_sampled_images = STAGE_TEXTURES;
+    l.max_per_stage_descriptor_storage_images = STAGE_STORAGE_IMAGES;
     l.max_per_stage_descriptor_input_attachments = 4;
     l.max_per_stage_resources = 64;
-    l.max_descriptor_set_samplers = 16;
-    l.max_descriptor_set_uniform_buffers = 16;
+    // Vertex, fragment and compute have independent slots, so a set can fill
+    // each of them. Without stage maps all stages share one numbering.
+    let stages = if stage_descriptor_maps_enabled() { 3 } else { 1 };
+    l.max_descriptor_set_samplers = stages * STAGE_SAMPLERS;
+    l.max_descriptor_set_uniform_buffers = stages * STAGE_UBOS;
     l.max_descriptor_set_uniform_buffers_dynamic = 8;
-    l.max_descriptor_set_storage_buffers = 8;
+    l.max_descriptor_set_storage_buffers = stages * STAGE_SSBOS;
     l.max_descriptor_set_storage_buffers_dynamic = 4;
-    l.max_descriptor_set_sampled_images = 16;
-    l.max_descriptor_set_storage_images = 4;
+    l.max_descriptor_set_sampled_images = stages * STAGE_TEXTURES;
+    l.max_descriptor_set_storage_images = stages * STAGE_STORAGE_IMAGES;
     l.max_descriptor_set_input_attachments = 4;
-    if stage_descriptor_maps_enabled() {
-        // Vertex and fragment stages have independent UBO and texture state.
-        // Compute has its own tables. Read-only graphics SSBO pointers use
-        // separate reserved slots within their own shader constant state.
-        l.max_descriptor_set_samplers = 32;
-        l.max_descriptor_set_uniform_buffers = 32;
-        l.max_descriptor_set_sampled_images = 32;
-        l.max_descriptor_set_storage_buffers = 16;
-    }
     l.max_vertex_input_attributes = 16;
     l.max_vertex_input_bindings = 16;
     l.max_vertex_input_attribute_offset = 2047;
@@ -967,7 +966,10 @@ fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.max_fragment_input_components = 64;
     l.max_fragment_output_attachments = 4;
     l.max_fragment_dual_src_attachments = 0;
-    l.max_fragment_combined_output_resources = if stage_descriptor_maps_enabled() { 9 } else { 4 };
+    // wgpu divides this between storage images, storage buffers and colour
+    // attachments, so it is the sum of the three.
+    l.max_fragment_combined_output_resources =
+        STAGE_STORAGE_IMAGES + STAGE_SSBOS + l.max_fragment_output_attachments;
     l.max_compute_shared_memory_size = 32768;
     l.max_compute_work_group_count = [65535, 65535, 65535];
     l.max_compute_work_group_invocations = 1024;
@@ -1092,12 +1094,12 @@ fn queue_family_properties() -> vk::QueueFamilyProperties {
 }
 
 fn bc_enabled() -> bool {
-    std::env::var_os("A5VK_BC").as_deref() != Some(std::ffi::OsStr::new("0"))
+    settings::get().bc
 }
 
 fn supported_format(format: vk::Format) -> bool {
     if format == vk::Format::D24_UNORM_S8_UINT {
-        return std::env::var_os("A5VK_D24S8").as_deref() != Some(std::ffi::OsStr::new("0"));
+        return settings::get().d24s8;
     }
     if transfer::bc_block_bytes(format).is_some() {
         return bc_enabled();
@@ -1149,7 +1151,7 @@ fn supported_format(format: vk::Format) -> bool {
     )
 }
 
-fn format_properties(format: vk::Format) -> vk::FormatProperties {
+pub(crate) fn format_properties(format: vk::Format) -> vk::FormatProperties {
     let format = transfer::canonical_color_format(format);
     let mut p = vk::FormatProperties::default();
     if vertex_format_from_vk(format).is_some() {
@@ -1265,10 +1267,59 @@ fn image_geometry(
     Some((geometry.bpp, geometry.row_pitch, geometry.slice_pitch, geometry.size))
 }
 
-unsafe fn requested_extension_supported(name: &CStr) -> bool {
-    name == EXT_GET_PHYSICAL_DEVICE_PROPERTIES2
-        || name == EXT_KHR_SURFACE
-        || name == EXT_KHR_WAYLAND_SURFACE
+fn extension_listed(extensions: &[Extension], name: &CStr) -> bool {
+    extensions.iter().any(|extension| extension.name.as_bytes() == name.to_bytes())
+}
+
+/// The enabled device extensions. `has_extension` has checked the names.
+unsafe fn enabled_extensions(info: &vk::DeviceCreateInfo<'_>) -> Vec<&'static str> {
+    (0..info.enabled_extension_count as usize)
+        .filter_map(|i| {
+            let name = CStr::from_ptr(*info.pp_enabled_extension_names.add(i)).to_bytes();
+            DEVICE_EXTENSIONS.iter().map(|extension| extension.name).find(|known| known.as_bytes() == name)
+        })
+        .collect()
+}
+
+/// False for a command that belongs only to extensions that are not enabled.
+fn command_enabled(name: &CStr, enabled: &[&str]) -> bool {
+    let mut owners = DEVICE_EXTENSIONS.iter()
+        .filter(|extension| extension.commands.iter().any(|command| command.as_bytes() == name.to_bytes()))
+        .peekable();
+    owners.peek().is_none() || owners.any(|extension| enabled.contains(&extension.name))
+}
+
+/// Common part of the two extension enumeration commands.
+unsafe fn enumerate_extensions(
+    extensions: &[Extension],
+    p_layer_name: *const c_char,
+    p_count: *mut u32,
+    p_properties: *mut vk::ExtensionProperties,
+) -> vk::Result {
+    if p_count.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if !p_layer_name.is_null() {
+        return vk::Result::ERROR_LAYER_NOT_PRESENT;
+    }
+    let total = extensions.len() as u32;
+    if p_properties.is_null() {
+        *p_count = total;
+        return vk::Result::SUCCESS;
+    }
+    let writable = (*p_count).min(total);
+    for (i, extension) in extensions.iter().take(writable as usize).enumerate() {
+        let mut properties = vk::ExtensionProperties::default();
+        write_name(&mut properties.extension_name, extension.name);
+        properties.spec_version = extension.spec_version;
+        *p_properties.add(i) = properties;
+    }
+    *p_count = writable;
+    if writable < total {
+        vk::Result::INCOMPLETE
+    } else {
+        vk::Result::SUCCESS
+    }
 }
 
 unsafe fn has_extension(
@@ -1288,7 +1339,7 @@ unsafe fn has_extension(
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
         if !supported(CStr::from_ptr(name)) {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: extension not present: {:?}", CStr::from_ptr(name));
             }
             return Err(vk::Result::ERROR_EXTENSION_NOT_PRESENT);
@@ -1339,35 +1390,7 @@ unsafe extern "system" fn vkEnumerateInstanceExtensionProperties(
     p_count: *mut u32,
     p_properties: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    if p_count.is_null() {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    if !p_layer_name.is_null() {
-        return vk::Result::ERROR_LAYER_NOT_PRESENT;
-    }
-    let names: [(&CStr, u32); 3] = [
-        (EXT_GET_PHYSICAL_DEVICE_PROPERTIES2, 2),
-        (EXT_KHR_SURFACE, 25),
-        (EXT_KHR_WAYLAND_SURFACE, 6),
-    ];
-    let total = names.len() as u32;
-    if p_properties.is_null() {
-        *p_count = total;
-        return vk::Result::SUCCESS;
-    }
-    let writable = (*p_count).min(total);
-    for (i, (name, version)) in names.iter().take(writable as usize).enumerate() {
-        let mut prop = vk::ExtensionProperties::default();
-        write_name(&mut prop.extension_name, name.to_str().unwrap_or(""));
-        prop.spec_version = *version;
-        *p_properties.add(i) = prop;
-    }
-    *p_count = writable;
-    if writable < total {
-        vk::Result::INCOMPLETE
-    } else {
-        vk::Result::SUCCESS
-    }
+    enumerate_extensions(INSTANCE_EXTENSIONS, p_layer_name, p_count, p_properties)
 }
 
 unsafe extern "system" fn vkCreateInstance(
@@ -1385,7 +1408,7 @@ unsafe extern "system" fn vkCreateInstance(
     if has_extension(
         info.enabled_extension_count,
         info.pp_enabled_extension_names,
-        |name| requested_extension_supported(name),
+        |name| extension_listed(INSTANCE_EXTENSIONS, name),
     )
     .is_err()
     {
@@ -1440,9 +1463,7 @@ unsafe extern "system" fn vkEnumeratePhysicalDevices(
     let mut guard = instance.physical.lock().unwrap();
     if guard.is_none() {
         if let Ok(msm) = MsmDevice::open_default() {
-            let path = std::env::var_os("A5VK_DRM_RENDER_NODE")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/dev/dri/renderD128"));
+            let path = settings::get().render_node.clone();
             *guard = Some(Box::new(PhysicalDevice {
                 loader: ICD_LOADER_MAGIC,
                 info: msm.info().clone(),
@@ -1478,7 +1499,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties(
     }
 }
 
-fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size: u64) {
+pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size: u64) {
     while !next.is_null() {
         let base = next as *mut vk::BaseOutStructure<'_>;
         let s_type = unsafe { (*base).s_type };
@@ -1565,11 +1586,10 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties2KHR(
     vkGetPhysicalDeviceProperties2(physical, p_properties);
 }
 
-fn supported_core_features() -> vk::PhysicalDeviceFeatures {
+pub(crate) fn supported_core_features() -> vk::PhysicalDeviceFeatures {
     // Opt-in while bench validates the ~158 precise occlusion query CTS cases
     // against hardware ZPASS_DONE counts (conservative queries verified 283/0).
-    let precise = std::env::var_os("A5VK_OCCLUSION_PRECISE").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
+    let precise = settings::get().occlusion_precise;
     vk::PhysicalDeviceFeatures {
         image_cube_array: vk::Bool32::from(cube_array_enabled()),
         occlusion_query_precise: vk::Bool32::from(precise),
@@ -1579,15 +1599,15 @@ fn supported_core_features() -> vk::PhysicalDeviceFeatures {
 }
 
 fn cube_array_enabled() -> bool {
-    std::env::var_os("A5VK_CUBE_ARRAY").as_deref() != Some(std::ffi::OsStr::new("0"))
+    settings::get().cube_array
 }
 
 fn sampled_msaa_enabled() -> bool {
-    std::env::var_os("A5VK_SAMPLED_MSAA").as_deref() != Some(std::ffi::OsStr::new("0"))
+    settings::get().sampled_msaa
 }
 
 fn stage_descriptor_maps_enabled() -> bool {
-    std::env::var_os("A5VK_STAGE_DESCRIPTOR_MAPS").as_deref() == Some(std::ffi::OsStr::new("1"))
+    settings::get().stage_descriptor_maps
 }
 
 fn sampled_msaa_format(format: vk::Format) -> bool {
@@ -1675,7 +1695,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties(
     if let Some(physical) = physical_from_handle(physical) {
         if !p_memory_properties.is_null() {
             *p_memory_properties = memory_properties(physical);
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: memory heaps={} types={} heap0_size={} t0={} t1={}", (*p_memory_properties).memory_heap_count, (*p_memory_properties).memory_type_count, (*p_memory_properties).memory_heaps[0].size, (*p_memory_properties).memory_types[0].property_flags.as_raw(), (*p_memory_properties).memory_types[1].property_flags.as_raw());
             }
         }
@@ -1706,7 +1726,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
     p_format_properties: *mut vk::FormatProperties,
 ) {
     let props = format_properties(format);
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!(
             "a5vk: format raw {} linear={:#x} optimal={:#x}",
             format.as_raw(),
@@ -1719,7 +1739,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
     }
 }
 
-fn image_format_properties_for(
+pub(crate) fn image_format_properties_for(
     format: vk::Format,
     image_type: vk::ImageType,
     tiling: vk::ImageTiling,
@@ -2002,38 +2022,7 @@ unsafe extern "system" fn vkEnumerateDeviceExtensionProperties(
     p_count: *mut u32,
     p_properties: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    if p_count.is_null() {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    if !p_layer_name.is_null() {
-        return vk::Result::ERROR_LAYER_NOT_PRESENT;
-    }
-    const DEVICE_EXTENSIONS: [(&str, u32); 6] = [
-        ("VK_KHR_swapchain", 70),
-        ("VK_KHR_push_descriptor", 2),
-        ("VK_KHR_draw_indirect_count", 1),
-        ("VK_KHR_maintenance2", 1),
-        ("VK_EXT_pipeline_creation_cache_control", 3),
-        ("VK_EXT_host_query_reset", 1),
-    ];
-    let total = DEVICE_EXTENSIONS.len() as u32;
-    if p_properties.is_null() {
-        *p_count = total;
-        return vk::Result::SUCCESS;
-    }
-    let writable = (*p_count).min(total);
-    for (i, (name, version)) in DEVICE_EXTENSIONS.iter().take(writable as usize).enumerate() {
-        let mut ext = vk::ExtensionProperties::default();
-        write_name(&mut ext.extension_name, name);
-        ext.spec_version = *version;
-        *p_properties.add(i) = ext;
-    }
-    *p_count = writable;
-    if writable < total {
-        vk::Result::INCOMPLETE
-    } else {
-        vk::Result::SUCCESS
-    }
+    enumerate_extensions(DEVICE_EXTENSIONS, p_layer_name, p_count, p_properties)
 }
 
 // ---------------------------------------------------------------------------
@@ -2382,7 +2371,7 @@ unsafe extern "system" fn vkCreateSwapchainKHR(
         };
         let mut dmabuf_image = None;
         if let Some(format) = dmabuf_format {
-            if std::env::var_os("A5VK_NO_DMABUF").is_none() && target.supports_dmabuf(format) {
+            if !settings::get().no_dmabuf && target.supports_dmabuf(format) {
                 let row_pitch = state
                     .images
                     .get(&image_id)
@@ -2403,13 +2392,13 @@ unsafe extern "system" fn vkCreateSwapchainKHR(
                         ) {
                             Ok(image) => dmabuf_image = Some(image),
                             Err(error) => {
-                                if std::env::var_os("A5VK_DEBUG").is_some() {
+                                if settings::get().debug {
                                     eprintln!("a5vk: dmabuf buffer create failed: {error:?}");
                                 }
                             }
                         },
                         Some(Err(error)) => {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: dmabuf export failed: {error:?}");
                             }
                         }
@@ -2418,7 +2407,7 @@ unsafe extern "system" fn vkCreateSwapchainKHR(
                 }
             }
         }
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             if let Some(format) = dmabuf_format {
                 if dmabuf_image.is_some() {
                     eprintln!("a5vk: swapchain image using dmabuf {format:?}");
@@ -2542,6 +2531,80 @@ unsafe extern "system" fn vkGetSwapchainImagesKHR(
     } else {
         vk::Result::SUCCESS
     }
+}
+
+/// The device group has one device, which presents its own images.
+unsafe extern "system" fn vkGetDeviceGroupPresentCapabilitiesKHR(
+    _device: vk::Device,
+    p_capabilities: *mut vk::DeviceGroupPresentCapabilitiesKHR<'_>,
+) -> vk::Result {
+    let Some(capabilities) = p_capabilities.as_mut() else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    capabilities.present_mask.fill(0);
+    capabilities.present_mask[0] = 1;
+    capabilities.modes = vk::DeviceGroupPresentModeFlagsKHR::LOCAL;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkGetDeviceGroupSurfacePresentModesKHR(
+    _device: vk::Device,
+    surface: vk::SurfaceKHR,
+    p_modes: *mut vk::DeviceGroupPresentModeFlagsKHR,
+) -> vk::Result {
+    if p_modes.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if !surface_exists(surface) {
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    }
+    *p_modes = vk::DeviceGroupPresentModeFlagsKHR::LOCAL;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkGetPhysicalDevicePresentRectanglesKHR(
+    physical: vk::PhysicalDevice,
+    surface: vk::SurfaceKHR,
+    p_rect_count: *mut u32,
+    p_rects: *mut vk::Rect2D,
+) -> vk::Result {
+    if p_rect_count.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if physical_from_handle(physical).is_none() || !surface_exists(surface) {
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    }
+    write_present_rectangle(p_rect_count, p_rects)
+}
+
+/// One rectangle covers the surface. A Wayland surface has no size of its
+/// own, so the extent has the special value of `currentExtent`.
+unsafe fn write_present_rectangle(p_rect_count: *mut u32, p_rects: *mut vk::Rect2D) -> vk::Result {
+    if p_rects.is_null() {
+        *p_rect_count = 1;
+        return vk::Result::SUCCESS;
+    }
+    if *p_rect_count == 0 {
+        return vk::Result::INCOMPLETE;
+    }
+    *p_rects = vk::Rect2D {
+        offset: vk::Offset2D { x: 0, y: 0 },
+        extent: vk::Extent2D { width: u32::MAX, height: u32::MAX },
+    };
+    *p_rect_count = 1;
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn vkAcquireNextImage2KHR(
+    device: vk::Device,
+    p_info: *const vk::AcquireNextImageInfoKHR<'_>,
+    p_image_index: *mut u32,
+) -> vk::Result {
+    // The only valid device mask is 1.
+    let Some(info) = p_info.as_ref() else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    vkAcquireNextImageKHR(device, info.swapchain, info.timeout, info.semaphore, info.fence, p_image_index)
 }
 
 unsafe extern "system" fn vkAcquireNextImageKHR(
@@ -2854,8 +2917,7 @@ fn draw_scratch_bo(
     }
     let (gem, addr) = alloc_bo(msm, iova, size, MSM_BO_WC)
         .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
-    let reuse_mapping = reuse && std::env::var_os("A5VK_CACHE_DRAW_MAPPINGS").as_deref()
-        != Some(std::ffi::OsStr::new("0"));
+    let reuse_mapping = reuse && settings::get().cache_draw_mappings;
     let mapping = if reuse_mapping { gem.map(gem.size(), 0).ok() } else { None };
     let bo = Arc::new(DrawScratch { mapping, gem, iova: addr });
     if reuse {
@@ -2996,7 +3058,7 @@ unsafe extern "system" fn vkCreateDevice(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCreateDevice queues={} exts={}", info.queue_create_info_count, info.enabled_extension_count);
     }
     if info.queue_create_info_count == 0 {
@@ -3008,14 +3070,7 @@ unsafe extern "system" fn vkCreateDevice(
     if has_extension(
         info.enabled_extension_count,
         info.pp_enabled_extension_names,
-        |name| {
-            name == EXT_KHR_SWAPCHAIN
-                || name == EXT_KHR_PUSH_DESCRIPTOR
-                || name == EXT_KHR_DRAW_INDIRECT_COUNT
-                || name == EXT_KHR_MAINTENANCE2
-                || name == EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
-                || name == EXT_EXT_HOST_QUERY_RESET
-        },
+        |name| extension_listed(DEVICE_EXTENSIONS, name),
     )
     .is_err()
     {
@@ -3024,7 +3079,7 @@ unsafe extern "system" fn vkCreateDevice(
     let msm = match MsmDevice::open_path(&physical.path) {
         Ok(msm) => msm,
         Err(err) => {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: open_path failed: {err:?}");
             }
             return vk::Result::ERROR_INITIALIZATION_FAILED;
@@ -3102,10 +3157,11 @@ unsafe extern "system" fn vkCreateDevice(
         sync,
         executor,
         queue,
+        extensions: enabled_extensions(info),
     });
     device.queue.device = &mut *device as *mut Device;
     *p_device = vk::Device::from_raw(handle_from_box(device));
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCreateDevice success");
     }
     vk::Result::SUCCESS
@@ -3176,7 +3232,7 @@ unsafe extern "system" fn vkCreateBuffer(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCreateBuffer size={}", info.size);
     }
     if info.size == 0 {
@@ -3280,7 +3336,7 @@ unsafe extern "system" fn vkGetBufferMemoryRequirements(
             alignment: 4096,
             memory_type_bits: 0b11,
         };
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: buffer req size={} bits={}", (*p_memory_requirements).size, (*p_memory_requirements).memory_type_bits);
         }
     }
@@ -3300,7 +3356,7 @@ unsafe extern "system" fn vkAllocateMemory(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_allocate_info;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkAllocateMemory size={} type={}", info.allocation_size, info.memory_type_index);
     }
     if info.memory_type_index > 1 || info.allocation_size == 0 {
@@ -3317,7 +3373,7 @@ unsafe extern "system" fn vkAllocateMemory(
     let (gem, iova) = match alloc_bo(&state.msm, &state.iova, aligned, mem_flags) {
         Ok(bo) => bo,
         Err(err) => {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: GEM allocation ({aligned}, type {}): {err:?}", info.memory_type_index);
             }
             return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
@@ -3439,7 +3495,7 @@ unsafe extern "system" fn vkBindBufferMemory(
             .map(|v| v > mem_size)
             .unwrap_or(true)
     {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!(
                 "a5vk: bind buffer offset={memory_offset} size={} mem_size={mem_size} invalid",
                 buffer.size
@@ -3447,7 +3503,7 @@ unsafe extern "system" fn vkBindBufferMemory(
         }
         return vk::Result::ERROR_UNKNOWN;
     }
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: bind buffer offset={memory_offset} size={} mem_size={mem_size}", buffer.size);
     }
     buffer.memory = Some(BoundMemory {
@@ -3510,7 +3566,7 @@ unsafe extern "system" fn vkCreateImage(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!(
             "a5vk: vkCreateImage format={:?} {}x{} mips={} layers={} samples={:?} tiling={:?} usage={:?}",
             info.format.as_raw(),
@@ -3527,11 +3583,11 @@ unsafe extern "system" fn vkCreateImage(
         info.image_type,
         vk::ImageType::TYPE_1D | vk::ImageType::TYPE_2D | vk::ImageType::TYPE_3D
     ) {
-        if std::env::var_os("A5VK_DEBUG").is_some() { eprintln!("a5vk: image type unsupported"); }
+        if settings::get().debug { eprintln!("a5vk: image type unsupported"); }
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
     if !supported_format(info.format) {
-        if std::env::var_os("A5VK_DEBUG").is_some() { eprintln!("a5vk: image format unsupported"); }
+        if settings::get().debug { eprintln!("a5vk: image format unsupported"); }
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     }
     if ((storage_image_format(info.format).is_some()
@@ -3693,7 +3749,7 @@ unsafe extern "system" fn vkGetImageMemoryRequirements(
         alignment: 4096,
         memory_type_bits: 0b11,
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: image req size={} align=4096 bits=0b11", image.size);
     }
 }
@@ -3748,7 +3804,7 @@ unsafe extern "system" fn vkBindImageMemory(
             .map(|end| end > memory_size)
             .unwrap_or(true)
     {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!(
                 "a5vk: bind image failed id={} mem={} offset={} size={} memory_size={}",
                 image.as_raw(),
@@ -3760,7 +3816,7 @@ unsafe extern "system" fn vkBindImageMemory(
         }
         return vk::Result::ERROR_UNKNOWN;
     }
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!(
             "a5vk: bind image id={} mem={} offset={} size={}",
             image.as_raw(),
@@ -3895,7 +3951,7 @@ unsafe extern "system" fn vkCreateImageView(
         _ => false,
     };
     if !view_ok {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: unsupported image view type {}", info.view_type.as_raw());
         }
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
@@ -3927,7 +3983,7 @@ unsafe extern "system" fn vkCreateImageView(
             components: info.components,
         },
     );
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!(
             "a5vk: create image view id={} image={} type={} format={} aspect={}",
             id,
@@ -4040,7 +4096,7 @@ unsafe extern "system" fn vkCmdCopyImageToBuffer(
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCmdCopyImageToBuffer");
     }
     if cb.state != CommandBufferState::Recording || p_regions.is_null() {
@@ -4406,7 +4462,7 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCmdBeginRenderPass");
     }
     if cb.state != CommandBufferState::Recording || cb.level != vk::CommandBufferLevel::PRIMARY {
@@ -5057,13 +5113,13 @@ fn graphics_binding_maps(
             };
             let (flat_slot, sampler_slot) = match kind {
                 BindingKind::Ubo => {
-                    if ubo_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if ubo_next >= STAGE_UBOS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = ubo_next;
                     ubo_next += 1;
                     (s, 0)
                 }
                 BindingKind::Ssbo => {
-                    if ssbo_next >= 8 {
+                    if ssbo_next >= STAGE_SSBOS {
                         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
                     }
                     // The matched shim lowers read-only graphics SSBO loads
@@ -5074,19 +5130,19 @@ fn graphics_binding_maps(
                     (s, 0)
                 }
                 BindingKind::SampledImage | BindingKind::StorageImage => {
-                    if texture_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if texture_next >= STAGE_TEXTURES { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = texture_next;
                     texture_next += 1;
                     (s, 0)
                 }
                 BindingKind::Sampler => {
-                    if sampler_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let s = sampler_next;
                     sampler_next += 1;
                     (s, s)
                 }
                 BindingKind::CombinedImageSampler => {
-                    if texture_next >= 16 || sampler_next >= 16 { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
+                    if texture_next >= STAGE_TEXTURES || sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
                     let t = texture_next;
                     let s = sampler_next;
                     texture_next += 1;
@@ -5123,7 +5179,7 @@ unsafe extern "system" fn vkCreateGraphicsPipelines(
     p_pipelines: *mut vk::Pipeline,
 ) -> vk::Result {
     let _entry_span = diagnostics::span("vk:CreateGraphicsPipelines");
-    let debug = std::env::var_os("A5VK_DEBUG").is_some();
+    let debug = settings::get().debug;
     if debug {
         eprintln!("a5vk: vkCreateGraphicsPipelines count={create_info_count}");
     }
@@ -5283,7 +5339,7 @@ unsafe fn create_single_graphics_pipeline(
         None if discard => (vs_module, vs_entry.clone(), Vec::new()),
         None => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: graphics pipeline stage vs='{vs_entry}' fs='{fs_entry}'");
     }
 
@@ -5466,7 +5522,7 @@ unsafe fn create_single_graphics_pipeline(
     let stage_local = stage_descriptor_maps_enabled();
     let vs_bindings = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, stage_local)?;
     let fs_bindings = graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, stage_local)?;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: graphics VS mappings {vs_bindings:?}");
         eprintln!("a5vk: graphics FS mappings {fs_bindings:?}");
     }
@@ -5481,7 +5537,7 @@ unsafe fn create_single_graphics_pipeline(
     ) {
         Ok(shader) => shader,
         Err(error) => {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: graphics VS compile '{vs_entry}' failed: {error}");
             }
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
@@ -5495,7 +5551,7 @@ unsafe fn create_single_graphics_pipeline(
         ) {
             Ok(shader) => shader,
             Err(error) => {
-                if std::env::var_os("A5VK_DEBUG").is_some() {
+                if settings::get().debug {
                     eprintln!("a5vk: graphics FS compile '{fs_entry}' failed: {error}");
                 }
                 return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
@@ -5507,7 +5563,7 @@ unsafe fn create_single_graphics_pipeline(
     if vs.num_ssbos != 0 || fs.num_ssbos != 0 || vs.has_ssbo || fs.has_ssbo {
         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: graphics pipeline vs='{vs_entry}' fs='{fs_entry}' bindings={}/{}", vs_bindings.len(), fs_bindings.len());
     }
     let id = state.next_handle();
@@ -5996,7 +6052,7 @@ unsafe extern "system" fn vkCmdDraw(
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCmdDraw count={} inst={}", vertex_count, instance_count);
     }
     push_graphics_draw(
@@ -6018,7 +6074,7 @@ unsafe extern "system" fn vkCmdDrawIndexed(
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
         return;
     };
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!(
             "a5vk: vkCmdDrawIndexed count={} inst={} first={} vtx={}",
             index_count, instance_count, first_index, vertex_offset
@@ -6261,14 +6317,14 @@ unsafe extern "system" fn vkCreateSampler(
     if p_create_info.is_null() || p_sampler.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCreateSampler");
     }
     let info = &*p_create_info;
     let uses_border = [info.address_mode_u, info.address_mode_v, info.address_mode_w]
         .contains(&vk::SamplerAddressMode::CLAMP_TO_BORDER);
     if uses_border && standard_border_color_index(info.border_color).is_none() {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: unsupported custom border color {:?}", info.border_color.as_raw());
         }
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
@@ -6510,30 +6566,11 @@ unsafe extern "system" fn vkCreateComputePipelines(
     })
 }
 
-unsafe fn create_single_compute_pipeline(
-    device: &Device,
-    info: &vk::ComputePipelineCreateInfo<'_>,
-) -> Result<vk::Pipeline, vk::Result> {
-    if info.stage.stage != vk::ShaderStageFlags::COMPUTE {
-        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-    }
-    let entry_name = if info.stage.p_name.is_null() {
-        "main".to_string()
-    } else {
-        match CStr::from_ptr(info.stage.p_name).to_str() {
-            Ok(name) => name.to_string(),
-            Err(_) => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
-        }
-    };
-    let module = info.stage.module.as_raw();
-    let layout_id = info.layout.as_raw();
-    let mut state = device.state.lock().unwrap();
-    let Some(spirv) = state.shader_modules.get(&module).cloned() else {
-        return Err(vk::Result::ERROR_UNKNOWN);
-    };
-    let Some(layout) = state.pipeline_layouts.get(&layout_id) else {
-        return Err(vk::Result::ERROR_UNKNOWN);
-    };
+/// Slot numbers for the compiler, and one entry for each descriptor.
+fn compute_binding_maps(
+    layout: &PipelineLayout,
+    stage_local: bool,
+) -> Result<(Vec<RawBindingMap>, Vec<ComputeDescriptorBinding>), vk::Result> {
     let mut bindings = Vec::new();
     let mut descriptor_bindings = Vec::new();
     let mut ubo_next = 0u32;
@@ -6541,7 +6578,6 @@ unsafe fn create_single_compute_pipeline(
     let mut image_next = 0u32;
     let mut texture_next = 0u32;
     let mut sampler_next = 0u32;
-    let stage_local = stage_descriptor_maps_enabled();
     for (set_idx, dl) in layout.set_layouts.iter().enumerate() {
         for lb in &dl.bindings {
             if stage_local && !lb.stages.contains(vk::ShaderStageFlags::COMPUTE) {
@@ -6551,12 +6587,12 @@ unsafe fn create_single_compute_pipeline(
                 return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
             };
             let (next, limit) = match kind {
-                BindingKind::Ubo => (&mut ubo_next, 16),
-                BindingKind::Ssbo => (&mut ssbo_next, 8),
-                BindingKind::StorageImage if lb.count == 1 => (&mut image_next, 4),
+                BindingKind::Ubo => (&mut ubo_next, STAGE_UBOS),
+                BindingKind::Ssbo => (&mut ssbo_next, STAGE_SSBOS),
+                BindingKind::StorageImage if lb.count == 1 => (&mut image_next, STAGE_STORAGE_IMAGES),
                 BindingKind::SampledImage | BindingKind::CombinedImageSampler
-                    if lb.count == 1 => (&mut texture_next, 16),
-                BindingKind::Sampler if lb.count == 1 => (&mut sampler_next, 16),
+                    if lb.count == 1 => (&mut texture_next, STAGE_TEXTURES),
+                BindingKind::Sampler if lb.count == 1 => (&mut sampler_next, STAGE_SAMPLERS),
                 _ => return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT),
             };
             let slot = *next;
@@ -6569,7 +6605,7 @@ unsafe fn create_single_compute_pipeline(
             *next = end;
             let sampler_slot = match kind {
                 BindingKind::CombinedImageSampler => {
-                    if sampler_next >= 16 {
+                    if sampler_next >= STAGE_SAMPLERS {
                         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
                     }
                     let sampler = sampler_next;
@@ -6600,6 +6636,34 @@ unsafe fn create_single_compute_pipeline(
         bindings.push(map);
         descriptor_bindings.push(ComputeDescriptorBinding { map, array_element: 0 });
     }
+    Ok((bindings, descriptor_bindings))
+}
+
+unsafe fn create_single_compute_pipeline(
+    device: &Device,
+    info: &vk::ComputePipelineCreateInfo<'_>,
+) -> Result<vk::Pipeline, vk::Result> {
+    if info.stage.stage != vk::ShaderStageFlags::COMPUTE {
+        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+    }
+    let entry_name = if info.stage.p_name.is_null() {
+        "main".to_string()
+    } else {
+        match CStr::from_ptr(info.stage.p_name).to_str() {
+            Ok(name) => name.to_string(),
+            Err(_) => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
+        }
+    };
+    let module = info.stage.module.as_raw();
+    let layout_id = info.layout.as_raw();
+    let mut state = device.state.lock().unwrap();
+    let Some(spirv) = state.shader_modules.get(&module).cloned() else {
+        return Err(vk::Result::ERROR_UNKNOWN);
+    };
+    let Some(layout) = state.pipeline_layouts.get(&layout_id) else {
+        return Err(vk::Result::ERROR_UNKNOWN);
+    };
+    let (bindings, descriptor_bindings) = compute_binding_maps(layout, stage_descriptor_maps_enabled())?;
     let spec = specialization_words(info.stage.p_specialization_info)?;
     let compiled = compile_spirv_specialized(
         &spirv, Stage::Compute, &bindings, &entry_name, &spec,
@@ -6701,13 +6765,17 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
     if info.descriptor_set_count == 0 || info.p_set_layouts.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
+    // After a failure, every output handle must be null.
+    for i in 0..info.descriptor_set_count as usize {
+        *p_descriptor_sets.add(i) = vk::DescriptorSet::null();
+    }
     let mut state = device.state.lock().unwrap();
     let pool_id = info.descriptor_pool.as_raw();
     let Some(pool) = state.descriptor_pools.get(&pool_id) else {
         return vk::Result::ERROR_UNKNOWN;
     };
-    if pool.sets.len() + info.descriptor_set_count as usize > pool.max_sets as usize {
-        return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
+    if let Err(error) = pool.check_room(info.descriptor_set_count) {
+        return error;
     }
     for i in 0..info.descriptor_set_count as usize {
         let layout = (*info.p_set_layouts.add(i)).as_raw();
@@ -6922,7 +6990,7 @@ unsafe extern "system" fn vkCreateCommandPool(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkCreateCommandPool family={}", info.queue_family_index);
     }
     if info.queue_family_index != 0 {
@@ -7106,7 +7174,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
 
 unsafe extern "system" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) -> vk::Result {
     let _entry_span = diagnostics::span("vk:EndCommandBuffer");
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkEndCommandBuffer");
     }
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
@@ -7652,7 +7720,7 @@ fn flush_draw_batch(state: &mut DeviceState) -> Result<(), vk::Result> {
         state.draw_batch = batch;
         return Ok(());
     }
-    if std::env::var_os("A5VK_BATCH_STATS").is_some() {
+    if settings::get().batch_stats {
         eprintln!("a5vk: batch flush cmds={} bos={}", batch.cmds.len(), batch.bos.len());
     }
     let msm = state.msm.clone();
@@ -7670,7 +7738,7 @@ fn flush_draw_batch(state: &mut DeviceState) -> Result<(), vk::Result> {
             let delta = stop.wrapping_sub(start);
             if let Some((_, query_idx, samples)) = state.active_occlusion_query.as_mut() {
                 *samples = samples.saturating_add(delta);
-                if std::env::var_os("A5VK_DEBUG").is_some() {
+                if settings::get().debug {
                     eprintln!(
                         "a5vk: occlusion query={} start={} stop={} delta={} total={}",
                         query_idx, start, stop, delta, *samples,
@@ -8491,8 +8559,7 @@ fn buffer_ubo_upload(
     let available = descriptor.size - u64::from(range.start_bytes);
     let copy_len = u64::from(range.size_bytes).min(available);
     let memory = state.memories.get(&descriptor.memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let reuse_mapping = std::env::var_os("A5VK_REUSE_UBO_MAPPINGS").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
+    let reuse_mapping = settings::get().reuse_ubo_mappings;
     let mapping = if reuse_mapping { memory.mapped.as_ref() } else { None };
     let bytes = read_gem_range_mapped(
         &memory.gem,
@@ -8883,7 +8950,7 @@ fn attachment_subresource(
 }
 
 fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Result> {
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: execute_draw");
     }
     if let CommandOp::Draw {
@@ -9159,14 +9226,12 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     let hazards = state
         .hazards
         .before_draw(image_gpu, image_mem_id.unwrap_or(0), &read_mem_ids);
-    let reuse_draw_bos = std::env::var_os("A5VK_CACHE_DRAW_BOS").as_deref()
-        != Some(std::ffi::OsStr::new("0"));
+    let reuse_draw_bos = settings::get().cache_draw_bos;
     let completion = draw_scratch_bo(
         &msm, &state.iova, &mut state.draw_completion, 4096, reuse_draw_bos,
     )?;
     let (flush_gem, flush_iova) = (&completion.gem, completion.iova);
-    let flush_every_submit = std::env::var_os("A5VK_FLUSH_EVERY_SUBMIT").as_deref()
-        != Some(std::ffi::OsStr::new("0"));
+    let flush_every_submit = settings::get().flush_every_submit;
     let occlusion_active = state.active_occlusion_query.is_some();
     // Words 0..3 hold cache/completion timestamps; bytes 16..47 hold 16-byte
     // aligned ZPASS_DONE start (offset 16) and stop (offset 32) u64 counters.
@@ -9283,7 +9348,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         // the next draw overwrites them.
         flush_draw_batch(state)?;
     }
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: draw stream={} batched", stream.len());
     }
     Ok(())
@@ -10014,7 +10079,7 @@ fn copy_ranges_in_buffer(
 fn shader_depth_copy(format: vk::Format) -> bool {
     transfer::is_depth_format(format)
         && format != vk::Format::D24_UNORM_S8_UINT
-        && std::env::var_os("A5VK_CPU_DEPTH_COPY").as_deref() == Some(std::ffi::OsStr::new("0"))
+        && settings::get().shader_depth_copy
 }
 
 fn execute_copy_buffer_to_image(
@@ -10635,7 +10700,7 @@ fn try_gpu_clear_attachment_rects(
     value: [u32; 4],
     rects: &[vk::ClearRect],
 ) -> Result<bool, vk::Result> {
-    if std::env::var_os("A5VK_CPU_CLEAR").is_some() {
+    if settings::get().cpu_clear {
         return Ok(false);
     }
     let (image_id, width, height, key) = {
@@ -10708,7 +10773,7 @@ fn execute_clear_attachment_rects(
 ) -> Result<(), vk::Result> {
     let gpu_clear_span = diagnostics::span("clear:gpu_attempt");
     if try_gpu_clear_attachment_rects(state, view_id, aspect, value, rects).map_err(|e| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects gpu clear failed: {}", e.as_raw());
         }
         e
@@ -10718,38 +10783,38 @@ fn execute_clear_attachment_rects(
     drop(gpu_clear_span);
     let _cpu_clear_span = diagnostics::span("clear:cpu");
     flush_hazards_for_cpu(state, true).map_err(|e| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects flush failed: {}", e.as_raw());
         }
         e
     })?;
     let view = state.image_views.get(&view_id).ok_or_else(|| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects missing view failed: {}", view_id);
         }
         vk::Result::ERROR_UNKNOWN
     })?;
     let image = state.images.get(&view.image).ok_or_else(|| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects missing image failed: {}", view.image);
         }
         vk::Result::ERROR_UNKNOWN
     })?;
     let bound = image.memory.ok_or_else(|| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects unbound image failed: {}", view.image);
         }
         vk::Result::ERROR_UNKNOWN
     })?;
     let memory = state.memories.get(&bound.memory).ok_or_else(|| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects missing memory failed: {}", bound.memory);
         }
         vk::Result::ERROR_UNKNOWN
     })?;
     if bound.offset.checked_add(image.size).is_none_or(|end| end > memory.size)
         || !view.aspect.contains(aspect) {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!(
                 "a5vk: clear_attachment_rects guard failed bound_end={} mem_size={} view_aspect={} aspect={}",
                 bound.offset.saturating_add(image.size), memory.size, view.aspect.as_raw(), aspect.as_raw()
@@ -10758,7 +10823,7 @@ fn execute_clear_attachment_rects(
         return Err(vk::Result::ERROR_UNKNOWN);
     }
     let mut geometry = image_geometry_of(image).map_err(|e| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects geometry failed: {}", e.as_raw());
         }
         e
@@ -10768,7 +10833,7 @@ fn execute_clear_attachment_rects(
     }
     geometry.format = transfer::canonical_color_format(view.format);
     let mapped = map_gem(&memory.gem, MSM_PREP_WRITE | if image.format == vk::Format::D24_UNORM_S8_UINT { MSM_PREP_READ } else { 0 }).map_err(|e| {
-        if std::env::var_os("A5VK_DEBUG").is_some() {
+        if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects map failed: {}", e.as_raw());
         }
         e
@@ -10781,7 +10846,7 @@ fn execute_clear_attachment_rects(
             rect.layer_count = view.layer_count.saturating_sub(rect.base_array_layer);
         }
         if rect.base_array_layer.checked_add(rect.layer_count).is_none_or(|end| end > view.layer_count) {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!(
                     "a5vk: clear_attachment_rects oob failed view={} view_base={} view_layers={} img_layers={} rect_base={} rect_layers={}",
                     view_id, view.base_array_layer, view.layer_count, image.array_layers, rect.base_array_layer, rect.layer_count
@@ -10793,7 +10858,7 @@ fn execute_clear_attachment_rects(
             .ok_or(transfer::TransferError::OutOfBounds)?;
         let res = transfer::clear_attachment_rect(image_slice, &geometry, value, aspect, view.base_mip_level, rect);
         if let Err(err) = &res {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!(
                     "a5vk: clear_attachment_rect failed err={:?} fmt={} aspect={} view_base={} view_layers={} img_layers={} rect=({},{} {}x{} base={} layers={})",
                     err, view.format.as_raw(), aspect.as_raw(), view.base_array_layer, view.layer_count, image.array_layers,
@@ -10902,8 +10967,7 @@ fn submit_cache_action(
         return Ok(());
     }
     diagnostics::dump_command_stream("barrier", &dwords);
-    let reuse = std::env::var_os("A5VK_CACHE_DRAW_BOS").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
+    let reuse = settings::get().cache_barrier_bos;
     let commands = draw_scratch_bo(
         &msm, &state.iova, &mut state.draw_commands,
         (dwords.len() as u64 * 4).max(4), reuse,
@@ -10981,8 +11045,7 @@ fn execute_barrier(
     // invalidation can wait until the next graphics/compute stream, both
     // of which invalidate UCHE before any shader reads. Keep dirty-state
     // tracking intact until an actual cache operation occurs.
-    let defer = std::env::var_os("A5VK_DEFER_REDUNDANT_BARRIERS").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
+    let defer = settings::get().defer_redundant_barriers;
     if defer && !state.hazards.color_dirty() && !state.hazards.cache_dirty() {
         return Ok(());
     }
@@ -11048,7 +11111,7 @@ unsafe extern "system" fn vkQueueSubmit(
     fence: vk::Fence,
 ) -> vk::Result {
     let _entry_span = diagnostics::span("vk:QueueSubmit");
-    if std::env::var_os("A5VK_DEBUG").is_some() {
+    if settings::get().debug {
         eprintln!("a5vk: vkQueueSubmit");
     }
     let Some(queue) = queue_from_handle(queue) else {
@@ -11104,7 +11167,7 @@ unsafe extern "system" fn vkQueueSubmit(
     }
     let fence_id = fence.as_raw();
     if defer {
-        if std::env::var_os("A5VK_PROFILE").is_some() {
+        if settings::get().profile {
             static DEFERRED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = DEFERRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             if n % 50 == 0 {
@@ -11128,7 +11191,7 @@ unsafe extern "system" fn vkQueueSubmit(
             }
         });
         if let Err(error) = device.executor.enqueue(job) {
-            if std::env::var_os("A5VK_DEBUG").is_some() {
+            if settings::get().debug {
                 eprintln!("a5vk: queue executor start failed: {error}");
             }
             return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
@@ -11175,7 +11238,7 @@ fn execute_submissions(
             state.active_occlusion_query = None;
             for op in ops {
                 if !matches!(&op, CommandOp::Draw { .. }) {
-                    if std::env::var_os("A5VK_BATCH_STATS").is_some() {
+                    if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
                     }
                     let _flush_span = diagnostics::span("flush_batch_before_op");
@@ -11238,7 +11301,7 @@ fn execute_submissions(
                         if let Err(result) =
                             execute_copy_buffer_to_image(&mut state, buffer, image, &regions)
                         {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_copy_buffer_to_image failed: {}", result.as_raw());
                             }
                             return result;
@@ -11246,7 +11309,7 @@ fn execute_submissions(
                     }
                     CommandOp::CopyImage { src, dst, regions } => {
                         if let Err(result) = execute_copy_image(&mut state, src, dst, &regions) {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_copy_image failed: {}", result.as_raw());
                             }
                             return result;
@@ -11256,7 +11319,7 @@ fn execute_submissions(
                         if let Err(result) =
                             execute_copy_image_to_buffer(&mut state, image, buffer, &regions)
                         {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_copy_image_to_buffer failed: {}", result.as_raw());
                             }
                             return result;
@@ -11266,7 +11329,7 @@ fn execute_submissions(
                         if let Err(result) =
                             execute_clear_color_image(&mut state, image, color, &ranges)
                         {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_clear_color_image failed: {}", result.as_raw());
                             }
                             return result;
@@ -11275,7 +11338,7 @@ fn execute_submissions(
                     CommandOp::ClearAttachmentRects { view, aspect, value, rects, .. } => {
                         let Some(view) = view else { continue; };
                         if let Err(result) = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects) {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_clear_attachment_rects failed: {}", result.as_raw());
                             }
                             return result;
@@ -11283,7 +11346,7 @@ fn execute_submissions(
                     }
                     CommandOp::ResolveImage { src, dst, regions } => {
                         if let Err(result) = execute_resolve_image(&mut state, src, dst, &regions) {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_resolve_image failed: {}", result.as_raw());
                             }
                             return result;
@@ -11293,7 +11356,7 @@ fn execute_submissions(
                         if let Err(result) =
                             execute_blit_image(&mut state, src, dst, &regions, filter)
                         {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_blit_image failed: {}", result.as_raw());
                             }
                             return result;
@@ -11301,7 +11364,7 @@ fn execute_submissions(
                     }
                     CommandOp::Barrier { images, cache } => {
                         if let Err(result) = execute_barrier(&mut state, &images, cache) {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_barrier failed: {}", result.as_raw());
                             }
                             return result;
@@ -11364,7 +11427,7 @@ fn execute_submissions(
                     }
                     CommandOp::Draw { .. } => {
                         if let Err(result) = execute_draw(&mut state, &op) {
-                            if std::env::var_os("A5VK_DEBUG").is_some() {
+                            if settings::get().debug {
                                 eprintln!("a5vk: execute_draw failed: {result:?}");
                             }
                             return result;
@@ -12402,6 +12465,10 @@ unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
         b"vkGetSwapchainImagesKHR" => fp!(vkGetSwapchainImagesKHR),
         b"vkAcquireNextImageKHR" => fp!(vkAcquireNextImageKHR),
         b"vkQueuePresentKHR" => fp!(vkQueuePresentKHR),
+        b"vkGetDeviceGroupPresentCapabilitiesKHR" => fp!(vkGetDeviceGroupPresentCapabilitiesKHR),
+        b"vkGetDeviceGroupSurfacePresentModesKHR" => fp!(vkGetDeviceGroupSurfacePresentModesKHR),
+        b"vkGetPhysicalDevicePresentRectanglesKHR" => fp!(vkGetPhysicalDevicePresentRectanglesKHR),
+        b"vkAcquireNextImage2KHR" => fp!(vkAcquireNextImage2KHR),
         b"vkCreateDevice" => fp!(vkCreateDevice),
         b"vkDestroyDevice" => fp!(vkDestroyDevice),
         b"vkGetDeviceQueue" => fp!(vkGetDeviceQueue),
@@ -12538,7 +12605,10 @@ unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
         b"vkDestroyDescriptorUpdateTemplate" => fp!(vkDestroyDescriptorUpdateTemplate),
         b"vkUpdateDescriptorSetWithTemplate" => fp!(vkUpdateDescriptorSetWithTemplate),
         b"vkCmdPushDescriptorSetWithTemplateKHR" => fp!(vkCmdPushDescriptorSetWithTemplateKHR),
-        _ => crate::core_queries::lookup_proc(name),
+        bytes => crate::core_queries::lookup_proc(name).or_else(|| {
+            let (_, target) = ALIASES.iter().find(|(alias, _)| alias.as_bytes() == bytes)?;
+            lookup_proc(&CString::new(*target).ok()?)
+        }),
     }
 }
 
@@ -12571,13 +12641,18 @@ pub unsafe extern "system" fn vk_icdGetPhysicalDeviceProcAddr(
 
 #[no_mangle]
 pub unsafe extern "system" fn vkGetDeviceProcAddr(
-    _device: vk::Device,
+    device: vk::Device,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
     if p_name.is_null() {
         return None;
     }
-    lookup_proc(CStr::from_ptr(p_name))
+    let name = CStr::from_ptr(p_name);
+    // Vulkan requires null for a command of an extension that is not enabled.
+    if device_from_handle(device).is_some_and(|device| !command_enabled(name, &device.extensions)) {
+        return None;
+    }
+    lookup_proc(name)
 }
 
 
@@ -12596,7 +12671,7 @@ mod tests {
         let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap();
         assert_eq!(maps.iter().map(|m| (m.binding, m.flat_slot, m.kind)).collect::<Vec<_>>(),
             [(0, 17, 0), (1, 18, 0), (2, 0, 0)]);
-        if std::env::var_os("A5VK_COMPILER_LIB").is_some() {
+        if settings::get().compiler_lib.is_some() {
             for (stage, source) in [
                 (Stage::Vertex, include_bytes!("../../../apps/xp8-vktransfer/src/shaders/buffer_reads.vert.spv").as_slice()),
                 (Stage::Fragment, include_bytes!("../../../apps/xp8-vktransfer/src/shaders/buffer_reads.frag.spv").as_slice()),
@@ -12649,6 +12724,56 @@ mod tests {
             binding, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: fragment,
         }));
         assert!(graphics_binding_maps(&excessive, fragment, true).is_err());
+    }
+
+    /// One set with `count` descriptors of a type for each of the three stages.
+    fn layout_with_each_stage(ty: vk::DescriptorType, count: u32) -> PipelineLayout {
+        let stages = [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT, vk::ShaderStageFlags::COMPUTE];
+        let bindings = (0..3 * count)
+            .map(|binding| LayoutBinding { binding, ty, count: 1, stages: stages[(binding / count) as usize] })
+            .collect();
+        PipelineLayout { set_layouts: vec![Arc::new(DescriptorLayout { bindings })], push_ranges: Vec::new() }
+    }
+
+    #[test]
+    fn a_set_can_reach_each_descriptor_limit_and_not_pass_it() {
+        let l = physical_limits();
+        for (ty, per_stage, per_set) in [
+            (vk::DescriptorType::UNIFORM_BUFFER, l.max_per_stage_descriptor_uniform_buffers, l.max_descriptor_set_uniform_buffers),
+            (vk::DescriptorType::STORAGE_BUFFER, l.max_per_stage_descriptor_storage_buffers, l.max_descriptor_set_storage_buffers),
+            (vk::DescriptorType::SAMPLED_IMAGE, l.max_per_stage_descriptor_sampled_images, l.max_descriptor_set_sampled_images),
+            (vk::DescriptorType::SAMPLER, l.max_per_stage_descriptor_samplers, l.max_descriptor_set_samplers),
+        ] {
+            assert_eq!(per_set, 3 * per_stage);
+            let full = layout_with_each_stage(ty, per_stage);
+            let over = layout_with_each_stage(ty, per_stage + 1);
+            for stage in [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT] {
+                assert_eq!(graphics_binding_maps(&full, stage, true).unwrap().len() as u32, per_stage);
+                assert!(graphics_binding_maps(&over, stage, true).is_err());
+            }
+            assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
+            assert!(compute_binding_maps(&over, true).is_err());
+        }
+        // Only compute shaders can use storage images.
+        let images = l.max_per_stage_descriptor_storage_images;
+        assert_eq!(l.max_descriptor_set_storage_images, 3 * images);
+        let storage = vk::DescriptorType::STORAGE_IMAGE;
+        assert!(compute_binding_maps(&layout_with_each_stage(storage, images), true).is_ok());
+        assert!(compute_binding_maps(&layout_with_each_stage(storage, images + 1), true).is_err());
+    }
+
+    #[test]
+    fn wgpu_gets_the_buffers_and_attachments_that_bevy_needs() {
+        // wgpu takes half of a per-set limit for each stage. It lowers the
+        // values if their sum passes the combined limits.
+        let l = physical_limits();
+        let uniform = l.max_per_stage_descriptor_uniform_buffers.min(l.max_descriptor_set_uniform_buffers / 2);
+        let storage = l.max_per_stage_descriptor_storage_buffers.min(l.max_descriptor_set_storage_buffers / 2);
+        let images = l.max_per_stage_descriptor_storage_images.min(l.max_descriptor_set_storage_images / 2);
+        let textures = l.max_per_stage_descriptor_sampled_images.min(l.max_descriptor_set_sampled_images / 2);
+        assert!(uniform >= 9 && storage >= 7 && l.max_color_attachments == 4);
+        assert!(images + storage + l.max_color_attachments <= l.max_fragment_combined_output_resources);
+        assert!(textures + uniform + images + storage + l.max_color_attachments <= l.max_per_stage_resources);
     }
 
     #[test]
@@ -12920,7 +13045,7 @@ mod tests {
         );
         let found = props.iter().find(|p| {
             let name = unsafe { CStr::from_ptr(p.extension_name.as_ptr()) };
-            name == EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
+            name == c"VK_EXT_pipeline_creation_cache_control"
         });
         assert_eq!(found.map(|p| p.spec_version), Some(3));
 
@@ -12942,7 +13067,7 @@ mod tests {
         assert_eq!(inst_count, 1);
         assert_eq!(
             unsafe { CStr::from_ptr(one[0].extension_name.as_ptr()) },
-            EXT_GET_PHYSICAL_DEVICE_PROPERTIES2
+            c"VK_KHR_get_physical_device_properties2"
         );
     }
 
@@ -13005,7 +13130,7 @@ mod tests {
 
     #[test]
     fn clear_shaders_compile_for_each_kind() {
-        if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        if settings::get().compiler_lib.is_none() {
             return;
         }
         for kind in [clear::ClearShaderKind::Float, clear::ClearShaderKind::Uint, clear::ClearShaderKind::Sint] {
@@ -13040,6 +13165,14 @@ mod tests {
         assert_eq!(clear_pipeline_key(stencil, vk::Format::D24_UNORM_S8_UINT), Some(ClearPipelineKey::DepthStencil { depth_write: false }));
         assert_eq!(clear_pipeline_key(depth, vk::Format::R8G8B8A8_UNORM), None);
         assert_eq!(clear_pipeline_key(color | depth, vk::Format::R8G8B8A8_UNORM), None);
+    }
+
+    #[test]
+    fn every_supported_colour_format_has_a_clear_encoding() {
+        for format in (1..=184).map(vk::Format::from_raw).filter(|format| supported_format(*format)) {
+            let cannot_clear = transfer::is_depth_format(format) || transfer::bc_block_bytes(format).is_some();
+            assert!(cannot_clear || transfer::clear_words_bytes(format, [1; 4]).is_some(), "format {}", format.as_raw());
+        }
     }
 
     #[test]
@@ -13188,6 +13321,83 @@ mod tests {
     }
 
     #[test]
+    fn every_registry_command_has_an_entry_point() {
+        let extensions = INSTANCE_EXTENSIONS.iter().chain(DEVICE_EXTENSIONS);
+        let missing: Vec<&str> = crate::entrypoints::CORE_COMMANDS.iter()
+            .chain(extensions.flat_map(|extension| extension.commands))
+            .filter(|name| proc(name).is_none())
+            .copied()
+            .collect();
+        assert!(missing.is_empty(), "missing entry points: {missing:?}");
+    }
+
+    #[test]
+    fn extension_names_are_exact() {
+        assert!(extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance1"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_timeline_semaphore"));
+        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_surface"));
+        assert!(!extension_listed(INSTANCE_EXTENSIONS, c"VK_KHR_swapchain"));
+    }
+
+    #[test]
+    fn device_commands_need_their_extension() {
+        assert!(command_enabled(c"vkBindBufferMemory2", &[]));
+        assert!(!command_enabled(c"vkBindBufferMemory2KHR", &[]));
+        assert!(command_enabled(c"vkBindBufferMemory2KHR", &["VK_KHR_bind_memory2"]));
+        assert!(!command_enabled(c"vkQueuePresentKHR", &["VK_KHR_bind_memory2"]));
+        // Two extensions define this command; one of them is enough.
+        let shared = c"vkCmdPushDescriptorSetWithTemplateKHR";
+        assert!(!command_enabled(shared, &[]));
+        assert!(command_enabled(shared, &["VK_KHR_push_descriptor"]));
+        assert!(command_enabled(shared, &["VK_KHR_descriptor_update_template"]));
+    }
+
+    #[test]
+    fn enabled_extension_names_are_collected() {
+        let names = [c"VK_KHR_swapchain".as_ptr(), c"VK_KHR_maintenance1".as_ptr()];
+        let info = vk::DeviceCreateInfo::default().enabled_extension_names(&names);
+        assert_eq!(unsafe { enabled_extensions(&info) }, ["VK_KHR_swapchain", "VK_KHR_maintenance1"]);
+        assert!(unsafe { enabled_extensions(&vk::DeviceCreateInfo::default()) }.is_empty());
+    }
+
+    #[test]
+    fn full_descriptor_pool_has_its_own_error() {
+        let pool = DescriptorPool { max_sets: 3, sets: vec![1, 2] };
+        assert_eq!(pool.check_room(1), Ok(()));
+        assert_eq!(pool.check_room(2), Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY));
+        assert_eq!(pool.check_room(u32::MAX), Err(vk::Result::ERROR_OUT_OF_POOL_MEMORY));
+    }
+
+    #[test]
+    fn device_group_presents_locally() {
+        let mut capabilities = vk::DeviceGroupPresentCapabilitiesKHR::default();
+        capabilities.present_mask.fill(7);
+        let result = unsafe {
+            vkGetDeviceGroupPresentCapabilitiesKHR(vk::Device::null(), &mut capabilities)
+        };
+        assert_eq!(result, vk::Result::SUCCESS);
+        assert_eq!(capabilities.present_mask[0], 1);
+        assert!(capabilities.present_mask[1..].iter().all(|mask| *mask == 0));
+        assert_eq!(capabilities.modes.as_raw(), vk::DeviceGroupPresentModeFlagsKHR::LOCAL.as_raw());
+    }
+
+    #[test]
+    fn present_rectangle_enumeration() {
+        let mut count = 0;
+        let mut rect = vk::Rect2D::default();
+        unsafe {
+            assert_eq!(write_present_rectangle(&mut count, ptr::null_mut()), vk::Result::SUCCESS);
+            assert_eq!(count, 1);
+            count = 0;
+            assert_eq!(write_present_rectangle(&mut count, &mut rect), vk::Result::INCOMPLETE);
+            count = 5;
+            assert_eq!(write_present_rectangle(&mut count, &mut rect), vk::Result::SUCCESS);
+        }
+        assert_eq!((count, rect.extent.width), (1, u32::MAX));
+    }
+
+    #[test]
     fn creates_instance_and_reports_extensions() {
         let create = vk::InstanceCreateInfo::default();
         let mut instance = vk::Instance::null();
@@ -13214,8 +13424,8 @@ mod tests {
             .iter()
             .map(|p| p.extension_name_as_c_str().unwrap())
             .collect();
-        assert!(names.contains(&EXT_GET_PHYSICAL_DEVICE_PROPERTIES2));
-        assert!(names.contains(&EXT_KHR_SURFACE));
+        assert!(names.contains(&c"VK_KHR_get_physical_device_properties2"));
+        assert!(names.contains(&c"VK_KHR_surface"));
         assert!(names.contains(&EXT_KHR_WAYLAND_SURFACE));
 
         unsafe {
@@ -13235,9 +13445,8 @@ mod tests {
             )
         };
         assert_eq!(result, vk::Result::SUCCESS);
-        assert_eq!(count, 6);
-        let mut props = [vk::ExtensionProperties::default(); 6];
-        let mut count = 6u32;
+        assert_eq!(count as usize, DEVICE_EXTENSIONS.len());
+        let mut props = vec![vk::ExtensionProperties::default(); count as usize];
         let result = unsafe {
             vkEnumerateDeviceExtensionProperties(
                 vk::PhysicalDevice::null(),
@@ -13247,30 +13456,10 @@ mod tests {
             )
         };
         assert_eq!(result, vk::Result::SUCCESS);
-        assert_eq!(
-            props[0].extension_name_as_c_str().unwrap(),
-            EXT_KHR_SWAPCHAIN
-        );
-        assert_eq!(
-            props[1].extension_name_as_c_str().unwrap(),
-            EXT_KHR_PUSH_DESCRIPTOR
-        );
-        assert_eq!(
-            props[2].extension_name_as_c_str().unwrap(),
-            EXT_KHR_DRAW_INDIRECT_COUNT
-        );
-        assert_eq!(
-            props[3].extension_name_as_c_str().unwrap(),
-            EXT_KHR_MAINTENANCE2
-        );
-        assert_eq!(
-            props[4].extension_name_as_c_str().unwrap(),
-            EXT_EXT_PIPELINE_CREATION_CACHE_CONTROL
-        );
-        assert_eq!(
-            props[5].extension_name_as_c_str().unwrap(),
-            EXT_EXT_HOST_QUERY_RESET
-        );
+        for (found, wanted) in props.iter().zip(DEVICE_EXTENSIONS) {
+            assert_eq!(found.extension_name_as_c_str().unwrap().to_str(), Ok(wanted.name));
+            assert_eq!(found.spec_version, wanted.spec_version);
+        }
         assert!(unsafe { lookup_proc(c"vkResetQueryPool") }.is_some());
         assert!(unsafe { lookup_proc(c"vkResetQueryPoolEXT") }.is_some());
 
@@ -13313,7 +13502,7 @@ mod tests {
 
     #[test]
     fn enabled_wayland_extension_validates_surface_info() {
-        let names = [EXT_KHR_SURFACE.as_ptr(), EXT_KHR_WAYLAND_SURFACE.as_ptr()];
+        let names = [c"VK_KHR_surface".as_ptr(), EXT_KHR_WAYLAND_SURFACE.as_ptr()];
         let create = vk::InstanceCreateInfo {
             enabled_extension_count: names.len() as u32,
             pp_enabled_extension_names: names.as_ptr(),
