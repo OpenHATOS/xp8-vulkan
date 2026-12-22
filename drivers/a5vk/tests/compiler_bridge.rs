@@ -1013,3 +1013,13 @@ fn a_fragment_shader_reads_storage_images_as_textures() {
     // The driver does not report fragmentStoresAndAtomics.
     assert!(compile_spirv(include_bytes!("fixtures/storage-write.frag.spv"), Stage::Fragment, &maps(storage)).is_err());
 }
+
+#[test]
+fn the_empty_fragment_shader_has_no_outputs() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let shader = compile_spirv(include_bytes!("../src/shaders/empty.frag.spv"), Stage::Fragment, &[]).unwrap();
+    assert!(shader.outputs.is_empty() && !shader.writes_pos);
+    assert_eq!((shader.num_textures, shader.num_samplers, shader.num_ssbos), (0, 0, 0));
+}
