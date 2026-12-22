@@ -158,7 +158,33 @@ from the local Cargo cache and builds with `--frozen`. Record the lockfile,
 advisory database revision, compiler shim and runtime hashes in the trust
 ledger for each tested release.
 
-## Install and rollback
+## Install and rollback on a running phone
+
+A release archive carries `install-phone.sh`. Copy the unpacked archive to
+the phone, check `SHA256SUMS`, then run the installer there:
+
+```sh
+sh /tmp/a5vk-runtime-VERSION-aarch64-musl/install-phone.sh           # runtime only
+sh /tmp/a5vk-runtime-VERSION-aarch64-musl/install-phone.sh --shell   # and the Iced shell launcher files
+```
+
+The installer checks the package, copies it beside the installed runtime,
+checks the copy, and replaces `/usr/local/lib/xp8-vulkan` by two renames.
+It prints the name of the preserved previous directory and never deletes
+one. It does not restart the session; a running program keeps the old
+driver until it restarts.
+
+```sh
+sh install-phone.sh --rollback xp8-vulkan.previous.ID
+```
+
+A rollback is refused when the previous directory fails its checksums. For
+a hand-installed runtime without a manifest, check its files against your
+own records first, then use `--rollback-unverified`.
+
+Host-only tests: `sh graphics/a5vk/test-install-phone.sh`.
+
+## Install and rollback with the microSD mounted on the host
 
 Run on the Fedora host with the XP8 microSD root mounted independently of
 the handset. The installer requires an explicit removable/USB/MMC block
