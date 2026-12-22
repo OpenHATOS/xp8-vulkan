@@ -1,0 +1,20 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+// Must give the same code as subgroup-basic-expected.comp.
+layout(local_size_x = 4, local_size_y = 3, local_size_z = 2) in;
+layout(set = 0, binding = 0) buffer Data { uint data[]; };
+shared uint total;
+void main() {
+    uint base = gl_LocalInvocationIndex * 5;
+    data[base] = gl_SubgroupSize;
+    data[base + 1] = gl_SubgroupInvocationID;
+    subgroupMemoryBarrierBuffer();
+    data[base + 2] = gl_SubgroupID;
+    data[base + 3] = gl_NumSubgroups;
+    subgroupBarrier();
+    if (subgroupElect())
+        atomicAdd(total, 1);
+    subgroupMemoryBarrierShared();
+    barrier();
+    data[base + 4] = total;
+}
