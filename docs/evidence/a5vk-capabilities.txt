@@ -180,7 +180,7 @@ PhysicalDeviceLimits {
     framebuffer_no_attachments_sample_counts: TYPE_1,
     max_color_attachments: 4,
     sampled_image_color_sample_counts: TYPE_1 | TYPE_2 | TYPE_4,
-    sampled_image_integer_sample_counts: TYPE_1,
+    sampled_image_integer_sample_counts: TYPE_1 | TYPE_2 | TYPE_4,
     sampled_image_depth_sample_counts: TYPE_1,
     sampled_image_stencil_sample_counts: TYPE_1,
     storage_image_sample_counts: TYPE_1,

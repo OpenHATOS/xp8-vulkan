@@ -1059,7 +1059,7 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     } else {
         vk::SampleCountFlags::TYPE_1
     };
-    l.sampled_image_integer_sample_counts = vk::SampleCountFlags::TYPE_1;
+    l.sampled_image_integer_sample_counts = l.sampled_image_color_sample_counts;
     l.sampled_image_depth_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.sampled_image_stencil_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.storage_image_sample_counts = vk::SampleCountFlags::TYPE_1;
@@ -1662,7 +1662,7 @@ fn stage_descriptor_maps_enabled() -> bool {
 }
 
 fn sampled_msaa_format(format: vk::Format) -> bool {
-    color_format_from_vk(format).is_some() && !transfer::is_integer_format(format)
+    color_format_from_vk(format).is_some()
 }
 
 unsafe extern "system" fn vkGetPhysicalDeviceFeatures(
@@ -12893,12 +12893,11 @@ mod tests {
         assert_eq!(set.image(0, 0).map(|image| image.image_view), Some(5));
         assert!(graphics_binding_kind(ty) == Some(BindingKind::SampledImage));
 
-        // As for sampled images, integer formats have one sample only.
         let samples = |format| image_format_properties_for(format, vk::ImageType::TYPE_2D, vk::ImageTiling::OPTIMAL,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
             vk::ImageCreateFlags::empty()).unwrap().sample_counts;
         assert_eq!(samples(vk::Format::R8G8B8A8_UNORM), COLOR_SAMPLE_COUNTS);
-        assert_eq!(samples(vk::Format::R8G8B8A8_UINT), vk::SampleCountFlags::TYPE_1);
+        assert_eq!(samples(vk::Format::R8G8B8A8_UINT), COLOR_SAMPLE_COUNTS);
     }
 
     #[test]
