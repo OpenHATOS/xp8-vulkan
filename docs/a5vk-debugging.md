@@ -70,6 +70,7 @@ Span names have the form `group:name`:
 | `vk` | A Vulkan entry point |
 | `rec` | Recording a command |
 | `op` | Running a recorded command at submit |
+| `draw` | One part of `op:Draw`: uniform reads, texture descriptors, building the commands, appending them to the batch |
 | `msm_submit`, `msm_wait` | The submit call, and the wait for the GPU |
 | `flush` | Submitting batched draws or caches before other work |
 | `clear` | Clearing attachments |
