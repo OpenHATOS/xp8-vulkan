@@ -588,6 +588,7 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
         cull_back: false,
         front_cw: false,
         color_write_mask: 0xf,
+        coverage: Default::default(),
         color_format: ColorFormat::Rgba8Unorm,
         viewport: Viewport {
             x: 10.0,

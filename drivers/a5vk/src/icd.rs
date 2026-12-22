@@ -27,7 +27,7 @@ use crate::diagnostics;
 use crate::graphics::{
     batch_completion_seqno, COMPLETION_SEQNO,
     emit_graphics_completion, emit_graphics_with_query, emit_graphics_with_query_and_border,
-    standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat,
+    standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat, Coverage,
     DepthFormat, DepthState, DepthTarget, DrawParameters, GraphicsJob, StencilFaceState,
     StencilState, IndexType, IndexedDraw, Scissor, VertexAttribute, VertexBinding, VertexFormat,
     Viewport,
@@ -348,6 +348,7 @@ struct GraphicsPipeline {
     cull_back: bool,
     front_cw: bool,
     color_write_mask: u32,
+    coverage: Coverage,
     blend: BlendState,
     blend_constants: [f32; 4],
     depth_state: DepthState,
@@ -5347,6 +5348,15 @@ unsafe fn vkCreateGraphicsPipelines_inner(
     })
 }
 
+/// A pipeline without a sample mask writes all samples.
+unsafe fn coverage_from_vk(ms: &vk::PipelineMultisampleStateCreateInfo<'_>) -> Coverage {
+    Coverage {
+        // The device has 4 samples at most, so one word is enough.
+        sample_mask: if ms.p_sample_mask.is_null() { 0xffff } else { *ms.p_sample_mask as u16 },
+        alpha_to_coverage: ms.alpha_to_coverage_enable != vk::FALSE,
+    }
+}
+
 unsafe fn create_single_graphics_pipeline(
     device: &Device,
     info: &vk::GraphicsPipelineCreateInfo<'_>,
@@ -5525,8 +5535,10 @@ unsafe fn create_single_graphics_pipeline(
         }
     }
     let mut samples = 1u32;
+    let mut coverage = Coverage::default();
     if !info.p_multisample_state.is_null() {
         let ms = &*info.p_multisample_state;
+        coverage = coverage_from_vk(ms);
         samples = match ms.rasterization_samples {
             vk::SampleCountFlags::TYPE_1 => 1,
             vk::SampleCountFlags::TYPE_2 => 2,
@@ -5629,6 +5641,7 @@ unsafe fn create_single_graphics_pipeline(
             cull_back,
             front_cw,
             color_write_mask,
+            coverage,
             blend: blend_state,
             blend_constants: pipeline_blend_constants,
             depth_state,
@@ -9186,6 +9199,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         cull_back: pipeline.cull_back,
         front_cw: pipeline.front_cw,
         color_write_mask: pipeline.color_write_mask,
+        coverage: pipeline.coverage,
         color_format,
         viewport: *viewport,
         scissor: *scissor,
@@ -9729,6 +9743,7 @@ fn execute_depth_buffer_image_copy(
                     cull_back: false,
                     front_cw: false,
                     color_write_mask: 0,
+                    coverage: Coverage::default(),
                     color_format: ColorFormat::Rgba8Unorm,
                     viewport: Viewport {
                         x: 0.0,
@@ -10371,6 +10386,7 @@ fn execute_depth_image_to_image(
                 cull_back: false,
                 front_cw: false,
                 color_write_mask: 0,
+                coverage: Coverage::default(),
                 color_format: ColorFormat::Rgba8Unorm,
                 viewport: Viewport {
                     x: 0.0,
@@ -10669,6 +10685,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Resu
             cull_back: false,
             front_cw: false,
             color_write_mask,
+            coverage: Coverage::default(),
             blend: BlendState::default(),
             blend_constants: [0.0; 4],
             depth_state,
@@ -12878,6 +12895,15 @@ mod tests {
         // An error keeps the count, so a later fault is still found.
         assert_eq!(new_gpu_faults(&mut known, Err(std::io::ErrorKind::InvalidInput.into())), None);
         assert_eq!(new_gpu_faults(&mut known, Ok(3)), Some(1));
+    }
+
+    #[test]
+    fn the_multisample_state_selects_the_samples() {
+        let coverage = |ms: &vk::PipelineMultisampleStateCreateInfo<'_>| unsafe { coverage_from_vk(ms) };
+        assert_eq!(coverage(&vk::PipelineMultisampleStateCreateInfo::default()), Coverage::default());
+        let mask = [0b0110];
+        let ms = vk::PipelineMultisampleStateCreateInfo::default().sample_mask(&mask).alpha_to_coverage_enable(true);
+        assert_eq!(coverage(&ms), Coverage { sample_mask: 0b0110, alpha_to_coverage: true });
     }
 
     #[test]
