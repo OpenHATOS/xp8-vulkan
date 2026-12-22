@@ -1,22 +1,21 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "platformAutomerge": false,
   "packageRules": [
     {
       "description": "Merge small updates of the actions that each pull request build runs, one week after their release. Everything else needs a person: crates, Rust, new major versions, and the actions that only a release runs.",
       "matchManagers": ["github-actions"],
-      "matchPackageNames": [
-        "actions/checkout",
-        "actions/cache",
-        "actions/upload-artifact"
-      ],
+      "matchPackageNames": ["actions/checkout", "actions/cache", "actions/upload-artifact"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "minimumReleaseAge": "7 days",
       "automerge": true
+    },
+    {
+      "description": "The test programs show what wgpu needs from the driver, so they stay on the version that the Iced shell uses. Raise this limit when the shell moves.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["wgpu"],
+      "allowedVersions": "<28"
     }
   ]
 }
