@@ -159,6 +159,7 @@ impl DescriptorSet {
                 }
             }
             vk::DescriptorType::SAMPLED_IMAGE
+            | vk::DescriptorType::INPUT_ATTACHMENT
             | vk::DescriptorType::STORAGE_IMAGE
             | vk::DescriptorType::SAMPLER
             | vk::DescriptorType::COMBINED_IMAGE_SAMPLER if !write.p_image_info.is_null() => {

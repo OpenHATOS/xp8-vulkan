@@ -562,6 +562,37 @@ static void shared_type_info(const struct glsl_type *type, unsigned *size,
     *alignment = component_size;
 }
 
+/* An input attachment is a texture that a fragment reads at its own position.
+ * The driver draws to one layer, so the fetch has no layer coordinate. */
+static bool lower_input_attachment(nir_builder *b, nir_intrinsic_instr *intr,
+                                   void *data)
+{
+    (void)data;
+    if (intr->intrinsic != nir_intrinsic_image_deref_load)
+        return false;
+    enum glsl_sampler_dim dim = nir_intrinsic_image_dim(intr);
+    bool multisampled = dim == GLSL_SAMPLER_DIM_SUBPASS_MS;
+    if (dim != GLSL_SAMPLER_DIM_SUBPASS && !multisampled)
+        return false;
+    b->cursor = nir_before_instr(&intr->instr);
+    nir_def *position = nir_f2i32(b, nir_build_frag_coord(b, 2));
+    nir_def *coord = nir_iadd(b, position, nir_trim_vector(b, intr->src[1].ssa, 2));
+    nir_tex_instr *tex = nir_tex_instr_create(b->shader, 3);
+    tex->op = multisampled ? nir_texop_txf_ms : nir_texop_txf;
+    tex->sampler_dim = multisampled ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D;
+    tex->dest_type = nir_intrinsic_dest_type(intr);
+    tex->coord_components = 2;
+    tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_texture_deref, intr->src[0].ssa);
+    tex->src[1] = nir_tex_src_for_ssa(nir_tex_src_coord, coord);
+    tex->src[2] = multisampled ?
+        nir_tex_src_for_ssa(nir_tex_src_ms_index, intr->src[2].ssa) :
+        nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(b, 0));
+    nir_def_init(&tex->instr, &tex->def, nir_tex_instr_dest_size(tex), 32);
+    nir_builder_instr_insert(b, &tex->instr);
+    nir_def_replace(&intr->def, nir_trim_vector(b, &tex->def, intr->def.num_components));
+    return true;
+}
+
 /* These logical operations must be lowered before entering ir3. Returning
  * an error here avoids its fatal unsupported-intrinsic path for shaders
  * whose resource layout the current bridge cannot resolve. */
@@ -693,6 +724,11 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     NIR_PASS(progress, nir, nir_opt_copy_prop);
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     NIR_PASS(progress, nir, nir_opt_deref);
+
+    /* This must come before the texture derefs get their table slots. */
+    if (stage == MESA_SHADER_FRAGMENT)
+        nir_shader_intrinsics_pass(nir, lower_input_attachment,
+                                   nir_metadata_control_flow, NULL);
 
     /* SPIR-V translation alone does not populate fragment helper-lane
      * requirements. Gather them while resource and varying variables still
