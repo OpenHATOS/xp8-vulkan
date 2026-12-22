@@ -3,12 +3,13 @@
 #
 # Recorded on 2026-12-21 and 2026-12-22 with VK-GL-CTS bd3cef04
 # (docs/evidence/vulkan-gpu/gpu-clears-20261221/cts, phone-20261222 and
-# phone-20261222b). Only
-# the groups in that evidence have run. The full must-pass list has not run
-# yet, so other failures are not listed.
+# phone-20261222b). Only the groups in that evidence have run. The full
+# must-pass list has not run yet, so other failures are not listed.
 #
 # info.device_features and info.device_properties: issue #30.
-# formats.*.input.*_ms: multisampled integer images, not supported, issue #42.
+# formats.*.input.*: issue #42. Five formats ran with input attachments
+# (phone-20261222b): only the multisampled integer cases (_ms) still fail. The
+# entries of the other formats are from before that and have to run again.
 # late_fragment_tests: stencil clear with a depth-only view, issue #50.
 
 dEQP-VK.info.device_features,Fail

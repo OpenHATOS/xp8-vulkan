@@ -50,5 +50,6 @@ The same program and settings as in the [first run](../phone-20261222/README.md)
 
 ## Not tested
 
-The full must-pass list, the compiler worker, recovery from a GPU fault, and
+The 1344 input attachment cases of other formats in `a5vk-fails.txt`, which
+failed before the driver had input attachments. The full must-pass list, the compiler worker, recovery from a GPU fault, and
 the Iced shell with this build.
