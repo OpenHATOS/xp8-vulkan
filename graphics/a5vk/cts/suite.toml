@@ -14,6 +14,8 @@ deqp_args = [
     "--deqp-log-images=disable",
     "--deqp-log-shader-sources=disable",
 ]
+# A5VK_COMPILER_WORKER is not set: shaders compile in the deqp-vk process,
+# which is the driver's default. The matched worker is staged for later use.
 [deqp.env]
 A5VK_DEQP_VK = "@CTS@/deqp-vk"
 A5VK_COMPILER_LIB = "@STAGE@/runtime/liba5vk_compiler.so"

@@ -215,4 +215,6 @@ stop the run.
 `differences.txt`, and `phone/` with `results.csv`, the logs, new kernel lines
 and any core dump. After a hang, the last `#beginTestCaseResult` line in
 `phone/*.qpa` names the case. Exit code 0 means that all results match, 1
-that some differ, and 2 that the run is not complete.
+that some differ, and 2 that the run is not complete. After an incomplete run
+the directory stays on the phone with the diagnostics, and the next run does
+not start until it is removed.

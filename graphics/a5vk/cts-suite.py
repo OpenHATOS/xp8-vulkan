@@ -169,12 +169,20 @@ def require(target, command, **options):
     return result.stdout
 
 
-def digest(path):
-    with open(path, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
 
 
-def stage_archive(args, stage, cases):
+def read_inputs(args):
+    """Read each file once, so that the recorded hashes are of the staged
+    bytes even if a build replaces the runtime at the same time."""
+    inputs = {f"runtime/{name}": (args.runtime / name).read_bytes() for name in RUNTIME_FILES}
+    inputs.update({name: (FILES / name).read_bytes() for name in EXPECTATIONS + SCRIPTS})
+    inputs["deqp-runner"] = args.deqp_runner.read_bytes()
+    return inputs
+
+
+def stage_archive(args, stage, cases, inputs):
     """Everything the phone needs, except deqp-vk and its data."""
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -183,19 +191,14 @@ def stage_archive(args, stage, cases):
             info.size, info.mode = len(data), mode
             archive.addfile(info, io.BytesIO(data))
 
-        for name in RUNTIME_FILES:
-            add(f"runtime/{name}", (args.runtime / name).read_bytes(), 0o755)
+        for name, data in inputs.items():
+            add(name, data, 0o644 if name in EXPECTATIONS else 0o755)
         manifest = json.loads((HERE / "a5vk_icd.aarch64.json").read_text())
         manifest["ICD"]["library_path"] = f"{stage}/runtime/libvulkan_a5vk.so"
         add("runtime/icd.json", json.dumps(manifest, indent=4).encode())
-        for name in EXPECTATIONS:
-            add(name, (FILES / name).read_bytes())
-        for name in SCRIPTS:
-            add(name, (FILES / name).read_bytes(), 0o755)
         config = "".join(line for line in (FILES / "suite.toml").read_text().splitlines(True)
                          if not line.startswith("#"))
         add("suite.toml", config.replace("@STAGE@", stage).replace("@CTS@", args.cts_dir).encode())
-        add("deqp-runner", args.deqp_runner.read_bytes(), 0o755)
         add("cases.txt", ("\n".join(cases) + "\n").encode())
     return buffer.getvalue()
 
@@ -220,27 +223,32 @@ def run(args):
     cases = select(read_caselist(args.caselist), args.fraction, args.fraction_start)
     if not cases:
         raise RuntimeError("this fraction has no cases")
+    inputs = read_inputs(args)
+    old = require(args.ssh_target, "ls -d /tmp/a5vk-cts-* 2>/dev/null || true").decode().split()
+    if old:
+        raise RuntimeError(f"an earlier run is on the phone: {' '.join(old)}. If it has out/guard-status "
+                           "it has ended: copy what you need and remove the directory")
     boot = "cat /proc/sys/kernel/random/boot_id"
     first_boot = require(args.ssh_target, boot)
     stage = f"/tmp/a5vk-cts-{uuid.uuid4().hex[:12]}"
     # No SSH target or address here: this record can be committed as evidence.
     record = {
         "caselist_cases": len(cases),
-        "cases_sha256": hashlib.sha256(("\n".join(cases) + "\n").encode()).hexdigest(),
+        "cases_sha256": digest(("\n".join(cases) + "\n").encode()),
         "fraction": f"{args.fraction_start}/{args.fraction}",
         "cts_revision": args.cts_revision,
         "deqp_vk_sha256": require(args.ssh_target, f"sha256sum {args.cts_dir}/deqp-vk",
                                   timeout=120).decode().split()[0],
-        "deqp_runner_sha256": digest(args.deqp_runner),
-        "runtime_sha256": {name: digest(args.runtime / name) for name in RUNTIME_FILES},
-        "expectations_sha256": {name: digest(FILES / name) for name in EXPECTATIONS},
+        "deqp_runner_sha256": digest(inputs["deqp-runner"]),
+        "runtime_sha256": {name: digest(inputs[f"runtime/{name}"]) for name in RUNTIME_FILES},
+        "expectations_sha256": {name: digest(inputs[name]) for name in EXPECTATIONS},
         "kernel": require(args.ssh_target, "uname -r").decode().strip(),
     }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "cases.txt").write_text("\n".join(cases) + "\n")
 
     require(args.ssh_target, f"umask 077 && mkdir {stage} && tar -xzf - -C {stage}",
-            data=stage_archive(args, stage, cases), timeout=300)
+            data=stage_archive(args, stage, cases, inputs), timeout=300)
     runner = (f"nice -n 10 {stage}/deqp-runner suite --suite {stage}/suite.toml "
               f"--output {stage}/out/results --jobs 1")
     # The guard has its own session, so it continues if this connection drops.
@@ -264,8 +272,9 @@ def run(args):
         results = path.read_text() if path.exists() else ""
         if require(args.ssh_target, boot) != first_boot:
             status = record["guard_status"] = f"rebooted ({status})"
-        else:
+        elif status.startswith("completed"):
             # The results are on the host now, and /tmp on the phone is memory.
+            # After any other end the directory stays, with the diagnostics.
             ssh(args.ssh_target, f"rm -rf {stage}")
 
     counts, problems = judge(results, cases)

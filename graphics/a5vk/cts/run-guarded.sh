@@ -5,7 +5,8 @@
 # compositor. This script stops the whole process group when the kernel logs a
 # new GPU fault, when a device core dump appears, or when the time is used up.
 # OUT_DIR/guard-status then has one line:
-#   completed RC | kernel-fault | devcoredump | budget | refused REASON
+#   completed RC | kernel-fault | devcoredump | kernel-log-lost | budget |
+#   refused: REASON
 # Only BusyBox tools are needed.
 set -u
 if [ "$#" -lt 3 ]; then
@@ -26,9 +27,11 @@ finish() {
 }
 
 # Kernel lines later than the last line at the start.
-last=$(dmesg | sed -n 's/^\[ *\([0-9][0-9.]*\)\].*/\1/p' | tail -n 1)
+first=$(dmesg) || finish "refused: cannot read the kernel log"
+last=$(printf '%s\n' "$first" | sed -n 's/^\[ *\([0-9][0-9.]*\)\].*/\1/p' | tail -n 1)
 new_kernel_lines() {
-    dmesg | awk -v last="${last:-0}" '
+    log=$(dmesg) || return 1
+    printf '%s\n' "$log" | awk -v last="${last:-0}" '
         match($0, /^\[ *[0-9.]+\]/) {
             stamp = substr($0, 2, RLENGTH - 2)
             if (stamp + 0 > last + 0) print
@@ -53,7 +56,9 @@ copy_dumps() {
 fault_state() {
     if have_dump; then
         echo devcoredump
-    elif new_kernel_lines | grep -Eiq 'gpu fault|hangcheck|smmu.*fault|iommu.*fault'; then
+    elif ! lines=$(new_kernel_lines); then
+        echo kernel-log-lost
+    elif printf '%s\n' "$lines" | grep -Eiq 'gpu fault|hangcheck|smmu.*fault|iommu.*fault'; then
         echo kernel-fault
     fi
 }
@@ -92,10 +97,13 @@ if [ -n "$state" ]; then
 else
     wait "$child"
     rc=$?
+    # If the runner itself failed, deqp-vk can still be there.
+    stop_group
+    state=$(fault_state)
 fi
-if [ "$state" != budget ]; then
+if [ -n "$state" ] && [ "$state" != budget ]; then
     # The kernel writes the core dump a moment after the log line.
-    [ -z "$state" ] || sleep 2
+    sleep 2
     now=$(fault_state)
     state=${now:-$state}
 fi

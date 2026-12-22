@@ -158,6 +158,30 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(status, "devcoredump")
         self.assertEqual((self.out / "devcoredump-devcd1").read_text(), "state\n")
 
+    def test_unreadable_kernel_log(self):
+        (self.root / "bin/dmesg").write_text("#!/bin/sh\nexit 1\n")
+        self.assertTrue(self.guard("echo started").startswith("refused"))
+        self.assertFalse((self.out / "runner.log").exists())
+
+    def test_kernel_log_lost_during_the_run(self):
+        self.assertEqual(self.guard(f"rm '{self.log}'; sleep 25"), "kernel-log-lost")
+        self.assertLess(self.elapsed, 15)
+
+    def test_leftover_child_is_stopped_after_a_normal_exit(self):
+        marker = self.root / "marker"
+        self.assertEqual(self.guard(f"(sleep 5; touch '{marker}') & exit 0"), "completed 0")
+        time.sleep(6)
+        self.assertFalse(marker.exists())
+
+    def test_late_core_dump_after_a_fault_at_the_end(self):
+        # The dump appears after the command has ended, outside its group.
+        dump = self.root / "dumps/devcd2"
+        late = subprocess.Popen(["sh", "-c", f"while [ ! -e '{self.root}/end' ]; do sleep 0.1; done; "
+                                 f"sleep 1; mkdir '{dump}'; echo late > '{dump}/data'"])
+        self.addCleanup(late.wait)
+        self.guard(f"echo '[   20.500000] gpu fault' >> '{self.log}'; touch '{self.root}/end'")
+        self.assertEqual((self.out / "devcoredump-devcd2").read_text(), "late\n")
+
     def test_old_core_dump_refuses_to_start(self):
         (self.root / "dumps/devcd1").mkdir()
         (self.root / "dumps/devcd1/data").write_text("old")
@@ -191,6 +215,7 @@ class RunTests(unittest.TestCase):
             (runtime / name).write_text(name)
         (self.root / "deqp-runner").write_text("runner")
         (self.root / "cases.txt").write_text(f"{A}\n{B}\n")
+        self.commands = []
         self.args = argparse.Namespace(
             ssh_target="mock", cts_dir="/root/cts-stage", runtime=runtime,
             deqp_runner=self.root / "deqp-runner", caselist=self.root / "cases.txt",
@@ -198,7 +223,7 @@ class RunTests(unittest.TestCase):
             out=self.root / "out", poll_seconds=0)
 
     def test_stage_never_names_the_installed_runtime(self):
-        archive = tarfile.open(fileobj=io.BytesIO(suite.stage_archive(self.args, "/tmp/a5vk-cts-x", [A])))
+        archive = tarfile.open(fileobj=io.BytesIO(suite.stage_archive(self.args, "/tmp/a5vk-cts-x", [A], suite.read_inputs(self.args))))
         text = {m.name: archive.extractfile(m).read().decode() for m in archive if m.isfile()}
         manifest = json.loads(text["runtime/icd.json"])
         self.assertEqual(manifest["ICD"]["library_path"], "/tmp/a5vk-cts-x/runtime/libvulkan_a5vk.so")
@@ -208,7 +233,7 @@ class RunTests(unittest.TestCase):
         self.assertFalse(any("/usr/local/lib" in value for value in text.values()))
 
     def fake_phone(self, status="completed 0", results=f"{A},Pass,0\n{B},Skip,0\n", boots=("b1", "b1"),
-                   drop_polls=0):
+                   drop_polls=0, old_stage=b""):
         boots, polls = iter(boots), iter(range(1000))
 
         def ssh(_target, command, data=None, timeout=30):
@@ -216,6 +241,9 @@ class RunTests(unittest.TestCase):
                 return subprocess.CompletedProcess([], code, text, b"")
             if "boot_id" in command:
                 return reply(next(boots).encode() + b"\n")
+            self.commands.append(command)
+            if "ls -d" in command:
+                return reply(old_stage)
             if "sha256sum" in command:
                 return reply(b"1" * 64 + b"  deqp-vk\n")
             if "guard-status 2>" in command:
@@ -253,6 +281,23 @@ class RunTests(unittest.TestCase):
 
     def test_runner_failure_without_results_is_incomplete(self):
         self.assertEqual(self.run_with(status="completed 101", results=""), 2)
+
+    def test_stage_is_removed_only_after_a_complete_run(self):
+        self.run_with()
+        self.assertTrue(any(command.startswith("rm -rf /tmp/a5vk-cts-") for command in self.commands))
+        self.commands, self.args.out = [], self.root / "out2"
+        self.run_with(status="devcoredump")
+        self.assertFalse(any("rm -rf" in command for command in self.commands))
+
+    def test_earlier_run_on_the_phone_refuses_to_start(self):
+        with self.assertRaisesRegex(RuntimeError, "a5vk-cts-old"):
+            self.run_with(old_stage=b"/tmp/a5vk-cts-old\n")
+
+    def test_recorded_hashes_are_of_the_staged_bytes(self):
+        inputs = suite.read_inputs(self.args)
+        (self.args.runtime / "libvulkan_a5vk.so").write_text("rebuilt")
+        archive = tarfile.open(fileobj=io.BytesIO(suite.stage_archive(self.args, "/tmp/a5vk-cts-x", [A], inputs)))
+        self.assertEqual(archive.extractfile("runtime/libvulkan_a5vk.so").read(), b"libvulkan_a5vk.so")
 
     def test_dropped_connection_is_retried(self):
         self.assertEqual(self.run_with(drop_polls=3), 0)
