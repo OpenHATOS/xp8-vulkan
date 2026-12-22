@@ -1337,6 +1337,16 @@ unsafe fn enabled_extensions(info: &vk::DeviceCreateInfo<'_>) -> Vec<&'static st
         .collect()
 }
 
+/// True for a command that takes an instance or a physical device, or no
+/// handle. `vkGetDeviceProcAddr` gives null for these.
+fn is_instance_command(name: &CStr) -> bool {
+    let name = name.to_bytes();
+    name.starts_with(b"vkGetPhysicalDevice")
+        || name.starts_with(b"vkEnumerate")
+        || matches!(name, b"vkCreateInstance" | b"vkDestroyInstance" | b"vkGetInstanceProcAddr" | b"vkCreateDevice"
+            | b"vkCreateWaylandSurfaceKHR" | b"vkDestroySurfaceKHR")
+}
+
 /// False for a command that belongs only to extensions that are not enabled.
 fn command_enabled(name: &CStr, enabled: &[&str]) -> bool {
     let mut owners = DEVICE_EXTENSIONS.iter()
@@ -12729,6 +12739,9 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
         return None;
     }
     let name = CStr::from_ptr(p_name);
+    if is_instance_command(name) {
+        return None;
+    }
     // Vulkan requires null for a command of an extension that is not enabled.
     if device_from_handle(device).is_some_and(|device| !command_enabled(name, &device.extensions)) {
         return None;
@@ -13659,6 +13672,13 @@ mod tests {
 
     #[test]
     fn device_commands_need_their_extension() {
+        for name in [c"vkGetPhysicalDeviceFeatures2KHR", c"vkDestroySurfaceKHR", c"vkCreateDevice", c"vkEnumerateInstanceVersion"] {
+            assert!(unsafe { lookup_proc(name) }.is_some());
+            assert!(unsafe { vkGetDeviceProcAddr(vk::Device::null(), name.as_ptr()) }.is_none());
+        }
+        for name in [c"vkGetDeviceQueue", c"vkQueuePresentKHR", c"vkGetDeviceProcAddr", c"vkDestroyDevice"] {
+            assert!(unsafe { vkGetDeviceProcAddr(vk::Device::null(), name.as_ptr()) }.is_some());
+        }
         assert!(command_enabled(c"vkBindBufferMemory2", &[]));
         assert!(!command_enabled(c"vkBindBufferMemory2KHR", &[]));
         assert!(command_enabled(c"vkBindBufferMemory2KHR", &["VK_KHR_bind_memory2"]));
