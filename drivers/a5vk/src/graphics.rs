@@ -910,15 +910,20 @@ fn color_output_regid(fs: &CompiledShader, location: u32) -> u32 {
         .map_or(INVALID_REG, |output| output.regid | if output.flags & 1 != 0 { HALF_REG_ID } else { 0 })
 }
 
-/// Alpha-to-coverage uses the alpha of location 0, also when that location is
-/// `VK_ATTACHMENT_UNUSED`. The hardware sees no alpha if block 0 is empty, so
-/// the block gets the first used target, with all writes off.
-fn use_alpha_of_location_0(targets: &mut [Option<ColorTarget>]) {
-    if let Some(target) = targets.iter().flatten().next().copied() {
-        targets[0].get_or_insert(ColorTarget {
-            output: ColorOutput { write_mask: 0, blend: BlendState::default() },
-            ..target
-        });
+/// Alpha-to-coverage uses the alpha of location 0, also when that location has
+/// no attachment. The hardware sees no alpha if block 0 is empty, so the block
+/// gets the first used target or the depth buffer, with all writes off.
+fn target_for_alpha(targets: &[Option<ColorTarget>], depth: Option<DepthTarget>) -> Option<ColorTarget> {
+    let output = ColorOutput { write_mask: 0, blend: BlendState::default() };
+    match targets.iter().flatten().next() {
+        Some(target) => Some(ColorTarget { output, ..*target }),
+        None => depth.map(|depth| ColorTarget {
+            addr: depth.addr,
+            pitch: depth.pitch,
+            // Not larger than a depth texel, so the block stays in the buffer.
+            format: if depth.format == DepthFormat::D16Unorm { ColorFormat::Rg8Unorm } else { ColorFormat::Rgba8Unorm },
+            output,
+        }),
     }
 }
 
@@ -1565,12 +1570,13 @@ pub fn emit_graphics_with_query_and_border(
     if target_count > MAX_COLOR_TARGETS {
         return Err(Pm4Error("too many color targets".into()));
     }
-    let color_targets = &mut [None; MAX_COLOR_TARGETS][..target_count];
-    color_targets.copy_from_slice(&job.color_targets[..target_count]);
-    if job.coverage.alpha_to_coverage {
-        use_alpha_of_location_0(color_targets);
+    let mut blocks = [None; MAX_COLOR_TARGETS];
+    blocks[..target_count].copy_from_slice(&job.color_targets[..target_count]);
+    if job.coverage.alpha_to_coverage && blocks[0].is_none() {
+        blocks[0] = target_for_alpha(job.color_targets, job.depth_target);
     }
-    let color_targets = &*color_targets;
+    let target_count = target_count.max(usize::from(blocks[0].is_some()));
+    let color_targets = &blocks[..target_count];
     emit_framebuffer(&mut b, color_targets, job.render_width, job.render_height, job.samples, job.depth_target)?;
     emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, target_count as u32)?;
     // The program's HLSQ_UPDATE_CNTL discards unbound state loaded before it,
@@ -2837,6 +2843,25 @@ mod tests {
         assert_eq!(state(&[None, Some(TEST_TARGET)], false), (0xf0, 0, 0));
         assert_ne!(state(&[Some(TEST_TARGET)], true).2, 0);
         assert_eq!(state(&[], true), (0, 0, 0));
+
+        // With only a depth buffer, block 0 has its address and writes nothing.
+        let depth = DepthTarget { addr: 0x40_0000, pitch: 256, array_pitch: 4096, format: DepthFormat::D16Unorm };
+        assert_eq!(target_for_alpha(&[], None).map(|target| target.addr), None);
+        for format in [DepthFormat::D16Unorm, DepthFormat::D24UnormS8, DepthFormat::D32Sfloat] {
+            let mut job = minimal_job(&vs, &fs, draw);
+            job.color_targets = &[];
+            job.depth_target = Some(DepthTarget { format, ..depth });
+            job.coverage = Coverage { sample_mask: 0xffff, alpha_to_coverage: true };
+            let words = emit_graphics(&job).unwrap();
+            let block = |reg, count: usize| {
+                let header = crate::pm4::pkt4_hdr(reg, count).unwrap();
+                let at = words.iter().position(|&w| w == header).unwrap();
+                words[at + 1..at + 1 + count].to_vec()
+            };
+            assert_eq!(block(REG_A5XX_RB_RENDER_COMPONENTS, 1)[0], 0xf);
+            assert_eq!(block(0xe152, 5)[3], depth.addr as u32);
+            assert_eq!(block(0xe150, 1)[0] & A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__MASK, 0);
+        }
     }
 
     #[test]

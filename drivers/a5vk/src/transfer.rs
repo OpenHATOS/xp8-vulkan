@@ -186,10 +186,13 @@ fn depth_aspect_valid(format: vk::Format, aspect: vk::ImageAspectFlags) -> bool 
             && aspect == (vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL))
 }
 
+/// Copy the aspects of one pixel, which can have more than one sample.
 fn copy_depth_aspects(format: vk::Format, aspect: vk::ImageAspectFlags, src: &[u8], dst: &mut [u8]) {
     if format != vk::Format::D24_UNORM_S8_UINT {
         dst.copy_from_slice(src);
-    } else {
+        return;
+    }
+    for (src, dst) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
         if aspect.contains(vk::ImageAspectFlags::DEPTH) {
             dst[..3].copy_from_slice(&src[..3]);
         }
@@ -1324,10 +1327,10 @@ pub fn copy_image(
     if src_geometry.bpp != dst_geometry.bpp || (depth_copy && src_geometry.format != dst_geometry.format) {
         return Err(TransferError::UnsupportedFormat);
     }
-    if src_geometry.samples != dst_geometry.samples || (depth_copy && src_geometry.samples != 1) {
+    if src_geometry.samples != dst_geometry.samples {
         return Err(TransferError::UnsupportedFormat);
     }
-    // Linear A5xx color images store every sample of a pixel consecutively.
+    // A5xx images store every sample of a pixel consecutively, also in tiles.
     let bpp = u64::from(src_geometry.bpp) * u64::from(src_geometry.samples);
     for region in regions {
         let aspects_valid = if depth_copy {
@@ -1409,9 +1412,9 @@ pub fn copy_image(
                 if depth_copy {
                     for y in 0..height {
                         for x in 0..width_blocks {
-                            let so = src_base + tiled_depth_offset(src_pitch, src_geometry.bpp,
+                            let so = src_base + tiled_depth_offset(src_pitch, bpp as u32,
                                 (src_x + x) as u32, (src_y + y) as u32);
-                            let doff = dst_base + tiled_depth_offset(dst_pitch, dst_geometry.bpp,
+                            let doff = dst_base + tiled_depth_offset(dst_pitch, bpp as u32,
                                 (dst_x + x) as u32, (dst_y + y) as u32);
                             let source = src.get(so as usize..(so + bpp) as usize)
                                 .ok_or(TransferError::OutOfBounds)?;
@@ -1846,12 +1849,15 @@ pub fn clear_attachment_rect(
             pixel = clear_color_bytes(geometry.format, [depth_value, 0.0, 0.0, 0.0])
                 .ok_or(TransferError::UnsupportedFormat)?;
         }
-        let bpp = u64::from(geometry.bpp);
+        for sample in 1..geometry.samples as usize {
+            pixel.copy_within(..geometry.bpp as usize, sample * geometry.bpp as usize);
+        }
+        let bpp = u64::from(geometry.bpp) * u64::from(geometry.samples);
         for layer in rect.base_array_layer..layer_end {
             let base = geometry.subresource_offset(mip_level, layer)?;
             for py in y..end_y {
                 for px in x..end_x {
-                    let offset = base + tiled_depth_offset(pitch, geometry.bpp, px, py);
+                    let offset = base + tiled_depth_offset(pitch, bpp as u32, px, py);
                     let dst = image.get_mut(offset as usize..(offset + bpp) as usize)
                         .ok_or(TransferError::OutOfBounds)?;
                     copy_depth_aspects(geometry.format, aspect, &pixel[..bpp as usize], dst);
@@ -3325,6 +3331,45 @@ mod tests {
         };
         clear_color_image(&mut image, &geometry, [0.5, 0.0, 0.0, 0.0], &[range]).unwrap();
         assert!(image.chunks_exact(2).all(|c| c == 0x8000u16.to_le_bytes()));
+    }
+
+    #[test]
+    fn multisample_depth_clears_and_copies_all_samples_of_a_pixel() {
+        let (depth, stencil) = (vk::ImageAspectFlags::DEPTH, vk::ImageAspectFlags::STENCIL);
+        for (format, samples) in [
+            (vk::Format::D16_UNORM, 2), (vk::Format::D16_UNORM, 4), (vk::Format::D32_SFLOAT, 4),
+            (vk::Format::D24_UNORM_S8_UINT, 2), (vk::Format::D24_UNORM_S8_UINT, 4),
+        ] {
+            let g = ImageGeometry::new_with_samples(format, 70, 20, 1, 1, samples).unwrap();
+            let rect = |x, y, width, height| vk::ClearRect {
+                rect: vk::Rect2D { offset: vk::Offset2D { x, y }, extent: vk::Extent2D { width, height } },
+                base_array_layer: 0, layer_count: 1,
+            };
+            let changed = |image: &[u8]| image.iter().filter(|&&byte| byte != 0x55).count() as u32;
+            let one = [1.0f32.to_bits(), 0xee, 0, 0];
+            let mut image = vec![0x55u8; g.size as usize];
+            clear_attachment_rect(&mut image, &g, one, depth, 0, rect(3, 5, 60, 13)).unwrap();
+            let depth_bytes = if format == vk::Format::D24_UNORM_S8_UINT { 3 } else { g.bpp };
+            assert_eq!(changed(&image), 60 * 13 * samples * depth_bytes);
+            let mut copy = vec![0x55u8; g.size as usize];
+            let region = |x, y| ImageImageCopy {
+                src_aspect_mask: depth, src_mip_level: 0, src_base_array_layer: 0, src_layer_count: 1,
+                src_offset: vk::Offset3D { x: 3, y: 5, z: 0 },
+                dst_aspect_mask: depth, dst_mip_level: 0, dst_base_array_layer: 0, dst_layer_count: 1,
+                dst_offset: vk::Offset3D { x, y, z: 0 }, extent: vk::Extent3D { width: 60, height: 13, depth: 1 },
+            };
+            copy_image(&image, &mut copy, &g, &g, &[region(3, 5)]).unwrap();
+            assert!(copy == image);
+            let mut moved = vec![0x55u8; g.size as usize];
+            copy_image(&image, &mut moved, &g, &g, &[region(10, 0)]).unwrap();
+            let mut expected = vec![0x55u8; g.size as usize];
+            clear_attachment_rect(&mut expected, &g, one, depth, 0, rect(10, 0, 60, 13)).unwrap();
+            assert!(moved == expected);
+            if format == vk::Format::D24_UNORM_S8_UINT {
+                clear_attachment_rect(&mut image, &g, one, stencil, 0, rect(3, 5, 60, 13)).unwrap();
+                assert_eq!(image.iter().filter(|&&byte| byte == 0xee).count() as u32, 60 * 13 * samples);
+            }
+        }
     }
 
     #[test]

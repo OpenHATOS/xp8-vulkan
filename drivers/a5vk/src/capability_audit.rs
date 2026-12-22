@@ -22,13 +22,9 @@ use Bound::{AtLeast, AtMost, HasBits};
 const KNOWN_GAPS: &[(&str, &str)] = &[
     ("feature multiview", "#30"),
     ("feature robustBufferAccess", "#30"),
-    ("limit framebuffer_depth_sample_counts", "#30"),
     ("limit framebuffer_no_attachments_sample_counts", "#30"),
-    ("limit framebuffer_stencil_sample_counts", "#30"),
     ("limit maxMultiviewInstanceIndex", "#30"),
     ("limit maxMultiviewViewCount", "#30"),
-    ("limit sampled_image_depth_sample_counts", "#30"),
-    ("limit sampled_image_stencil_sample_counts", "#30"),
 ];
 
 enum Bound {

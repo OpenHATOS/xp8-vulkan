@@ -58,7 +58,7 @@ pub const ICD_LOADER_MAGIC: usize = 0x01cd_c0de;
 const API_VERSION: u32 = vk::API_VERSION_1_1;
 const VENDOR_QUALCOMM: u32 = 0x5143;
 const DEVICE_A508: u32 = 0x0508;
-const COLOR_SAMPLE_COUNTS: vk::SampleCountFlags = vk::SampleCountFlags::from_raw(0b111);
+const ATTACHMENT_SAMPLE_COUNTS: vk::SampleCountFlags = vk::SampleCountFlags::from_raw(0b111);
 
 const EXT_KHR_WAYLAND_SURFACE: &CStr = c"VK_KHR_wayland_surface";
 
@@ -126,7 +126,7 @@ struct DeviceState {
     graphics_pipelines: HashMap<u64, GraphicsPipeline>,
     /// Internal full-target pipelines (one per clear colour) that clear 8-bit
     /// colour attachments on the GPU, and the shared vertex shader.
-    clear_pipelines: HashMap<ClearPipelineKey, u64>,
+    clear_pipelines: HashMap<(ClearPipelineKey, u32), u64>,
     clear_vs: Option<Arc<PipelineShader>>,
     depth_upload_vs: Option<Arc<PipelineShader>>,
     depth_upload_fs: Option<Arc<PipelineShader>>,
@@ -1054,19 +1054,19 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     l.max_framebuffer_width = 4096;
     l.max_framebuffer_height = 4096;
     l.max_framebuffer_layers = 256;
-    l.framebuffer_color_sample_counts = COLOR_SAMPLE_COUNTS;
-    l.framebuffer_depth_sample_counts = vk::SampleCountFlags::TYPE_1;
-    l.framebuffer_stencil_sample_counts = vk::SampleCountFlags::TYPE_1;
+    l.framebuffer_color_sample_counts = ATTACHMENT_SAMPLE_COUNTS;
+    l.framebuffer_depth_sample_counts = ATTACHMENT_SAMPLE_COUNTS;
+    l.framebuffer_stencil_sample_counts = ATTACHMENT_SAMPLE_COUNTS;
     l.framebuffer_no_attachments_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.max_color_attachments = MAX_COLOR_TARGETS as u32;
     l.sampled_image_color_sample_counts = if sampled_msaa_enabled() {
-        COLOR_SAMPLE_COUNTS
+        ATTACHMENT_SAMPLE_COUNTS
     } else {
         vk::SampleCountFlags::TYPE_1
     };
     l.sampled_image_integer_sample_counts = l.sampled_image_color_sample_counts;
-    l.sampled_image_depth_sample_counts = vk::SampleCountFlags::TYPE_1;
-    l.sampled_image_stencil_sample_counts = vk::SampleCountFlags::TYPE_1;
+    l.sampled_image_depth_sample_counts = l.sampled_image_color_sample_counts;
+    l.sampled_image_stencil_sample_counts = l.sampled_image_color_sample_counts;
     l.storage_image_sample_counts = vk::SampleCountFlags::TYPE_1;
     l.max_sample_mask_words = 1;
     l.timestamp_compute_and_graphics = vk::FALSE;
@@ -1677,7 +1677,7 @@ fn stage_descriptor_maps_enabled() -> bool {
 }
 
 fn sampled_msaa_format(format: vk::Format) -> bool {
-    color_format_from_vk(format).is_some()
+    color_format_from_vk(format).is_some() || transfer::is_depth_format(format)
 }
 
 unsafe extern "system" fn vkGetPhysicalDeviceFeatures(
@@ -1930,13 +1930,13 @@ pub(crate) fn image_format_properties_for(
     let max_mip_levels = 32 - max_dim.leading_zeros();
     let sample_counts = if image_type == vk::ImageType::TYPE_2D
         && tiling == vk::ImageTiling::OPTIMAL
-        && features.contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
+        && features.intersects(vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
         && !flags.contains(vk::ImageCreateFlags::CUBE_COMPATIBLE)
         && !usage.contains(vk::ImageUsageFlags::STORAGE)
         && (!usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
             || (sampled_msaa_enabled() && sampled_msaa_format(format)))
     {
-        COLOR_SAMPLE_COUNTS
+        ATTACHMENT_SAMPLE_COUNTS
     } else {
         vk::SampleCountFlags::TYPE_1
     };
@@ -3661,8 +3661,8 @@ unsafe extern "system" fn vkCreateImage(
             && info.usage.contains(vk::ImageUsageFlags::STORAGE))
         || transfer::is_depth_format(info.format)
         || transfer::bc_block_bytes(info.format).is_some())
-        && (info.samples != vk::SampleCountFlags::TYPE_1
-            || image_format_properties_for(info.format, info.image_type, info.tiling, info.usage, info.flags).is_err())
+        && !image_format_properties_for(info.format, info.image_type, info.tiling, info.usage, info.flags)
+            .is_ok_and(|properties| properties.sample_counts.contains(info.samples))
     {
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     }
@@ -3743,7 +3743,7 @@ unsafe extern "system" fn vkCreateImage(
     }
     if samples > 1
         && (info.tiling != vk::ImageTiling::OPTIMAL
-            || color_format_from_vk(info.format).is_none()
+            || !sampled_msaa_format(info.format)
             || info.usage.contains(vk::ImageUsageFlags::STORAGE)
             || (info.usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
                 && !(sampled_msaa_enabled() && sampled_msaa_format(info.format))))
@@ -9129,7 +9129,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
             let view = depth_view.and_then(|id| state.image_views.get(&id));
             let (addr, dw, dh, pitch, array_pitch) =
                 attachment_subresource(depth_obj, depth_bound.gpu_addr, view)?;
-            if depth_obj.samples != 1
+            if depth_obj.samples != image_samples
                 || dw < image_width
                 || dh < image_height
             {
@@ -10723,8 +10723,8 @@ fn compile_clear_fragment(kind: clear::ClearShaderKind) -> Result<compiler::Comp
 /// Returns the internal clear pipeline for `key`, creating it on first use: a
 /// vertex-index fullscreen triangle plus a fragment shader that writes the
 /// push-constant colour, so the hardware does the format conversion.
-fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Result<u64, vk::Result> {
-    if let Some(id) = state.clear_pipelines.get(&key) {
+fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples: u32) -> Result<u64, vk::Result> {
+    if let Some(id) = state.clear_pipelines.get(&(key, samples)) {
         return Ok(*id);
     }
     if state.clear_vs.is_none() {
@@ -10764,7 +10764,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Resu
             depth_state,
             stencil_state: StencilState::default(),
             stencil_dynamic: StencilDynamicFlags::default(),
-            samples: 1,
+            samples,
             default_viewport: None,
             default_scissor: None,
             dynamic_viewport: false,
@@ -10773,8 +10773,43 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Resu
             discard: false,
         },
     );
-    state.clear_pipelines.insert(key, id);
+    state.clear_pipelines.insert((key, samples), id);
     Ok(id)
+}
+
+/// The single-layer views and rects that clear a multisample depth view with
+/// more than one layer. `None` for any other view.
+fn multisample_depth_layers(
+    state: &DeviceState,
+    view_id: u64,
+    rects: &[vk::ClearRect],
+) -> Option<Vec<(ImageView, vk::ClearRect)>> {
+    let view = state.image_views.get(&view_id)?;
+    let image = state.images.get(&view.image)?;
+    if image.samples == 1 || !transfer::is_depth_format(image.format) || view.layer_count == 1 {
+        return None;
+    }
+    let mut layers = Vec::new();
+    for rect in rects {
+        let end = if rect.layer_count == vk::REMAINING_ARRAY_LAYERS {
+            view.layer_count
+        } else {
+            rect.base_array_layer.checked_add(rect.layer_count)?
+        };
+        if end > view.layer_count {
+            return None;
+        }
+        for layer in rect.base_array_layer..end {
+            let view = ImageView {
+                view_type: vk::ImageViewType::TYPE_2D,
+                base_array_layer: view.base_array_layer + layer,
+                layer_count: 1,
+                ..*view
+            };
+            layers.push((view, vk::ClearRect { rect: rect.rect, base_array_layer: 0, layer_count: 1 }));
+        }
+    }
+    Some(layers)
 }
 
 /// Clears attachment rects (colour, depth and/or stencil) with GPU draws.
@@ -10790,13 +10825,26 @@ fn try_gpu_clear_attachment_rects(
     if settings::get().cpu_clear {
         return Ok(false);
     }
-    let (image_id, width, height, key) = {
+    if let Some(layers) = multisample_depth_layers(state, view_id, rects) {
+        // One draw writes one layer.
+        for (view, rect) in layers {
+            let layer_view = state.next_handle();
+            state.image_views.insert(layer_view, view);
+            let result = try_gpu_clear_attachment_rects(state, layer_view, aspect, value, &[rect]);
+            state.image_views.remove(&layer_view);
+            if !result? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let (image_id, width, height, samples, key) = {
         let Some(view) = state.image_views.get(&view_id) else { return Ok(false); };
         let Some(image) = state.images.get(&view.image) else { return Ok(false); };
         if image.image_type != vk::ImageType::TYPE_2D
             || view.format != image.format
             || !attachment_aspects(view.format).contains(aspect)
-            || image.samples != 1
+            || (image.samples != 1 && !transfer::is_depth_format(image.format))
             || image.memory.is_none()
             || view.layer_count != 1
             || rects.iter().any(|r| r.base_array_layer != 0 || r.layer_count != 1)
@@ -10807,7 +10855,7 @@ fn try_gpu_clear_attachment_rects(
         let Ok((_, width, height, _, _)) = attachment_subresource(image, 0, Some(view)) else {
             return Ok(false);
         };
-        (view.image, width, height, key)
+        (view.image, width, height, image.samples, key)
     };
     let is_color = matches!(key, ClearPipelineKey::Color(_));
     let (viewport, stencil_state, push_constants) = if is_color {
@@ -10820,7 +10868,7 @@ fn try_gpu_clear_attachment_rects(
         let Some(ds) = clear::depth_stencil_clear(aspect, value, width, height) else { return Ok(false); };
         (ds.viewport, ds.stencil_state, None)
     };
-    let pipeline = ensure_clear_pipeline(state, key)?;
+    let pipeline = ensure_clear_pipeline(state, key, samples)?;
     for rect in rects {
         let Some(scissor) = clear::clip_rect(rect.rect, width, height) else { continue; };
         let op = CommandOp::Draw {
@@ -13029,8 +13077,8 @@ mod tests {
         let samples = |format| image_format_properties_for(format, vk::ImageType::TYPE_2D, vk::ImageTiling::OPTIMAL,
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
             vk::ImageCreateFlags::empty()).unwrap().sample_counts;
-        assert_eq!(samples(vk::Format::R8G8B8A8_UNORM), COLOR_SAMPLE_COUNTS);
-        assert_eq!(samples(vk::Format::R8G8B8A8_UINT), COLOR_SAMPLE_COUNTS);
+        assert_eq!(samples(vk::Format::R8G8B8A8_UNORM), ATTACHMENT_SAMPLE_COUNTS);
+        assert_eq!(samples(vk::Format::R8G8B8A8_UINT), ATTACHMENT_SAMPLE_COUNTS);
     }
 
     #[test]
@@ -13333,7 +13381,7 @@ mod tests {
         ).unwrap();
         assert_eq!(d16_props.max_mip_levels, 14);
         assert_eq!(d16_props.max_array_layers, 256);
-        assert_eq!(d16_props.sample_counts.as_raw(), vk::SampleCountFlags::TYPE_1.as_raw());
+        assert_eq!(d16_props.sample_counts, ATTACHMENT_SAMPLE_COUNTS);
     }
 
     #[test]

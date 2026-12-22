@@ -6,7 +6,7 @@
 # have run. The full must-pass list has not run yet, so other failures are not
 # listed.
 #
-# info.*, alpha_to_coverage*, raster_samples: issue #30.
+# info.*: issue #30.
 # descriptor_copy.compute.sampler_*: border colors in compute, issue #65.
 
 dEQP-VK.info.device_features,Fail
@@ -14,13 +14,3 @@ dEQP-VK.info.device_properties,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array1,Fail
-dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage.samples_2.alpha_invisible_check_depth,Fail
-dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage.samples_4.alpha_invisible_check_depth,Fail
-dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage_no_color_attachment.samples_2.alpha_opaque,Fail
-dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage_no_color_attachment.samples_4.alpha_opaque,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_2.depth,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_2.depth_stencil,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_2.stencil,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_4.depth,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_4.depth_stencil,Fail
-dEQP-VK.pipeline.monolithic.multisample.raster_samples.samples_4.stencil,Fail
