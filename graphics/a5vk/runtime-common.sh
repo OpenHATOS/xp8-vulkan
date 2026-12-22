@@ -21,6 +21,31 @@ verify_manifest() (
         cmp - SHA256SUMS || { echo "invalid runtime manifest: $PWD" >&2; exit 1; }
 )
 
+# Checksums for every file of an unpacked release archive, so the phone can
+# check the installer, VERSION and the shell files as well as the runtime.
+write_package_manifest() (
+    cd "$1" || exit 1
+    find . -type f ! -name PACKAGE.SHA256SUMS | LC_ALL=C sort |
+        xargs sha256sum > PACKAGE.SHA256SUMS
+)
+
+# Every listed file must match, and no unlisted file may be present.
+verify_package_manifest() (
+    cd "$1" || exit 1
+    if [ ! -s PACKAGE.SHA256SUMS ] || [ -L PACKAGE.SHA256SUMS ]; then
+        echo "missing package manifest: $PWD/PACKAGE.SHA256SUMS" >&2
+        exit 1
+    fi
+    sha256sum -c PACKAGE.SHA256SUMS >/dev/null 2>&1 || {
+        echo "package files do not match PACKAGE.SHA256SUMS: $PWD" >&2; exit 1;
+    }
+    listed=$(sed 's/^[0-9a-f]*  //' PACKAGE.SHA256SUMS | LC_ALL=C sort)
+    present=$(find . ! -type d ! -name PACKAGE.SHA256SUMS | LC_ALL=C sort)
+    [ "$listed" = "$present" ] || {
+        echo "package holds files that PACKAGE.SHA256SUMS does not list: $PWD" >&2; exit 1;
+    }
+)
+
 set_runtime_permissions() (
     cd "$1" || exit 1
     chmod 0755 . libvulkan_a5vk.so liba5vk_compiler.so a5vk-compiler-worker

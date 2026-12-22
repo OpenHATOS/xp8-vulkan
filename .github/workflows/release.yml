@@ -89,8 +89,16 @@ jobs:
       - name: Check scripts
         run: |
           # The older scripts have known warnings; check the release path.
-          shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh
+          shellcheck -x graphics/a5vk/release.sh graphics/a5vk/ci/sysroot.sh \
+            graphics/a5vk/install-phone.sh graphics/a5vk/test-install-phone.sh
           sh graphics/a5vk/test-runtime.sh
+
+      - name: Installer tests under BusyBox
+        # The phone runs the installer with BusyBox tools, not GNU ones.
+        run: |
+          docker run --rm --network none -v "$PWD:/src:ro" \
+            docker.io/library/alpine:edge \
+            sh /src/graphics/a5vk/test-install-phone.sh
 
       - name: Host tests
         run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib

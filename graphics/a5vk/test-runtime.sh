@@ -64,4 +64,5 @@ verify_manifest "$temp/runtime"
 expect_failure env A5VK_COMPILER_SHIM="$temp/missing.so" sh "$here/build.sh"
 expect_failure sh "$here/install.sh" /
 expect_failure sh "$here/install.sh" "$temp"
+sh "$here/test-install-phone.sh"
 echo "runtime packaging tests passed"
