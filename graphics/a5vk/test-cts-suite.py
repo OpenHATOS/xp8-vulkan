@@ -180,7 +180,8 @@ class GuardTests(unittest.TestCase):
         late = subprocess.Popen(["sh", "-c", f"while [ ! -e '{self.root}/end' ]; do sleep 0.1; done; "
                                  f"sleep 1; mkdir '{dump}'; echo late > '{dump}/data'"])
         self.addCleanup(late.wait)
-        self.guard(f"echo '[   20.500000] gpu fault' >> '{self.log}'; touch '{self.root}/end'")
+        # The guard can stop the command directly after the fault line.
+        self.guard(f"touch '{self.root}/end'; echo '[   20.500000] gpu fault' >> '{self.log}'")
         self.assertEqual((self.out / "devcoredump-devcd2").read_text(), "late\n")
 
     def test_old_core_dump_refuses_to_start(self):
