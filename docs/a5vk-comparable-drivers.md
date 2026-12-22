@@ -233,7 +233,7 @@ Full detail is not feasible: about 2000 spans per frame at 30 fps is about 1.2 G
 
 ## Proposed changes to the 30 fps design
 
-For approval; the design document is unchanged until then.
+Approved by the operator on 2026-12-21 and applied to the [design](superpowers/specs/2026-12-21-a5vk-openbuild-30fps-design.md).
 
 | Order | Item | Design today | Proposed |
 |---|---|---|---|

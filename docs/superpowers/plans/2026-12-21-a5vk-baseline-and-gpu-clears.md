@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status: done (2026-12-21).** Executed in the private development repository before this one existed; the result is in the first commit here. Evidence: `docs/evidence/vulkan-gpu/baseline-20261221/` and `docs/evidence/vulkan-gpu/gpu-clears-20261221/`. The design has since been reordered: what this plan calls steps 0 and 1 are its "Done" section, and the remaining work is its items 1 to 9. Branch names, the work log and the ledger named below belong to the private repository.
+
 **Goal:** Finish the measured baseline for OpenBuild on a5vk (design step 0) and move attachment clears from the CPU to the GPU (design step 1, 306 ms of a 721 ms frame).
 
 **Architecture:** Clears stay inside the existing op executor: `execute_clear_attachment_rects` builds a `CommandOp::Draw` and runs it through `execute_draw`. The decisions (which shader, which constants, which depth/stencil state, whether the GPU path applies) move into a new pure module `clear.rs` that host tests cover. Colour comes from a push constant, depth from the viewport depth range, stencil from the draw's stencil reference, so no pipeline depends on a clear value.
