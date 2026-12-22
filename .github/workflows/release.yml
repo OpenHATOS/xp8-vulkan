@@ -161,7 +161,7 @@ jobs:
           if-no-files-found: error
 
   apps:
-    # The test programs run on the phone, so check them for its target.
+    # These programs run on the phone, so check them for its target.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -180,6 +180,8 @@ jobs:
             CARGO_TARGET_DIR="$RUNNER_TEMP/apps" cargo check --locked \
               --target aarch64-unknown-linux-musl --manifest-path "$manifest"
           done
+      - name: Trace export tests
+        run: cargo test --locked --manifest-path apps/a5vk-trace-export/Cargo.toml
 
   release:
     if: github.ref_type == 'tag'

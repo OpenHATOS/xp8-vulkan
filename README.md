@@ -17,7 +17,7 @@ Current work: make a 3D game playable at 30 fps. The measured frame is 366 ms (2
 |---|---|
 | `drivers/a5vk` | The driver crate (`liba5vk.so`). |
 | `graphics/a5vk` | Build and install scripts, the ICD manifest, the shader compiler shim and worker, clear shaders, and the conformance runner. |
-| `apps/` | Small Vulkan and wgpu test programs. |
+| `apps/` | Small Vulkan and wgpu test programs, and `a5vk-trace-export`, which sends the driver's frame records to a collector. |
 | `docs/` | Research, debugging notes, designs, plans and test evidence. |
 
 ## Build and test
