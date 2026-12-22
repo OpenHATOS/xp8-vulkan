@@ -526,7 +526,13 @@ mod tests {
         let size = reader.recv(&mut data).unwrap();
         assert_eq!(&data[..size], b"record\n");
         drop(reader);
-        assert!(sink.write("record\n").is_err());
+        // Another test starts a process. Until that process runs its program it
+        // has a copy of the reader, so the socket can stay open for a moment.
+        let closed = (0..500).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            sink.write("record\n").is_err()
+        });
+        assert!(closed);
         fs::remove_file(&path).unwrap();
     }
 

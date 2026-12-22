@@ -27,6 +27,8 @@ pub const MSM_PARAM_PRIORITIES: u32 = 0x07;
 pub const MSM_PARAM_VA_START: u32 = 0x0e;
 pub const MSM_PARAM_VA_SIZE: u32 = 0x0f;
 
+pub const MSM_SUBMITQUEUE_PARAM_FAULTS: u32 = 0;
+
 pub const MSM_BO_SCANOUT: u32 = 0x0000_0001;
 pub const MSM_BO_GPU_READONLY: u32 = 0x0000_0002;
 pub const MSM_BO_CACHE_MASK: u32 = 0x000f_0000;
@@ -190,6 +192,16 @@ pub struct DrmPrimeHandle {
     pub fd: i32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DrmMsmSubmitqueueQuery {
+    pub data: u64,
+    pub id: u32,
+    pub param: u32,
+    pub len: u32,
+    pub pad: u32,
+}
+
 // Linux `_IOC` encoding.  Keep these const so ioctl numbers are checked at
 // compile time and never depend on C struct packing in a header.
 const IOC_NRBITS: u32 = 8;
@@ -238,6 +250,8 @@ pub const DRM_IOCTL_MSM_GEM_SUBMIT: u64 =
     drm_iowr(DRM_COMMAND_BASE + 0x06, std::mem::size_of::<DrmMsmGemSubmit>());
 pub const DRM_IOCTL_MSM_WAIT_FENCE: u64 =
     drm_iowr(DRM_COMMAND_BASE + 0x07, std::mem::size_of::<DrmMsmWaitFence>());
+pub const DRM_IOCTL_MSM_SUBMITQUEUE_QUERY: u64 =
+    drm_iow(DRM_COMMAND_BASE + 0x0c, std::mem::size_of::<DrmMsmSubmitqueueQuery>());
 
 fn ioctl_inout<T>(fd: RawFd, request: u64, value: &mut T) -> io::Result<()> {
     loop {
@@ -469,6 +483,23 @@ impl MsmDevice {
         Ok(req.fence)
     }
 
+    /// GPU faults and hangs that the kernel blamed on submits of this file.
+    /// Faults of other clients are not in this count. After a hang the kernel
+    /// completes the fence, so a wait alone does not show the failure.
+    pub fn queue_faults(&self) -> io::Result<u32> {
+        let mut faults = 0u32;
+        // Queue 0 is the default queue, which `submit` uses.
+        let mut req = DrmMsmSubmitqueueQuery {
+            data: &mut faults as *mut u32 as u64,
+            param: MSM_SUBMITQUEUE_PARAM_FAULTS,
+            len: std::mem::size_of::<u32>() as u32,
+            ..Default::default()
+        };
+        ioctl_inout(self.fd, DRM_IOCTL_MSM_SUBMITQUEUE_QUERY, &mut req)?;
+        // The kernel wrote through the pointer in `req`.
+        Ok(unsafe { std::ptr::read_volatile(&faults) })
+    }
+
     pub fn wait_fence(&self, fence: u32, timeout_ms: u64) -> io::Result<()> {
         let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) } != 0 {
@@ -629,6 +660,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<DrmMsmGemSubmitCmd>(), 32);
         assert_eq!(std::mem::size_of::<DrmMsmGemSubmit>(), 72);
         assert_eq!(std::mem::size_of::<DrmMsmSyncobj>(), 16);
+        assert_eq!(std::mem::size_of::<DrmMsmSubmitqueueQuery>(), 24);
     }
 
     #[test]
@@ -642,6 +674,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<DrmPrimeHandle>(), 12);
         // DRM_IOCTL_PRIME_HANDLE_TO_FD: _IOWR('d', 0x2d, 12)
         assert_eq!(DRM_IOCTL_PRIME_HANDLE_TO_FD, 0xc00c_642d);
+        // DRM_IOCTL_MSM_SUBMITQUEUE_QUERY: _IOW('d', 0x4c, 24)
+        assert_eq!(DRM_IOCTL_MSM_SUBMITQUEUE_QUERY, 0x4018_644c);
     }
 
     #[test]
