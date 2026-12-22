@@ -133,7 +133,7 @@ Done in issue #18, except the two names marked as cheap. These are core 1.1 beha
 ### C4. One internal "begin rendering" primitive
 
 - **Upstream:** the shared runtime implements legacy render passes, render pass 2 and multiple subpasses on top of the driver's dynamic rendering entry point (`vk_render_pass.c`). PanVK implements only that entry point.
-- **a5vk today:** only the first subpass is read, and `vkCmdNextSubpass` is empty.
+- **a5vk today:** legacy render passes with several subpasses and input attachments work (#47, #48). The entry points below are missing.
 - **Gain:** `KHR_create_renderpass2`, `KHR_dynamic_rendering`, multiple subpasses, `KHR_imageless_framebuffer`. It unblocks the conformance groups that were NotSupported in today's run.
 - **Effort:** medium to large. **Risk:** medium, because it is the hot path. It fits naturally with P5.
 - **Not confirmed:** that it fixes the five device-loss cases in the format tests.
