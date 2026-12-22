@@ -9,6 +9,8 @@
 
 pub mod a5xx;
 pub mod blit2d;
+#[cfg(test)]
+mod capability_audit;
 mod clear;
 mod clear_shaders;
 pub mod compiler;

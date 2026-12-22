@@ -916,7 +916,7 @@ fn write_name(dst: &mut [c_char], name: &str) {
     }
 }
 
-fn physical_limits() -> vk::PhysicalDeviceLimits {
+pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
     let mut l = vk::PhysicalDeviceLimits::default();
     l.max_image_dimension1_d = 8192;
     l.max_image_dimension2_d = 8192;
@@ -1146,7 +1146,7 @@ fn supported_format(format: vk::Format) -> bool {
     )
 }
 
-fn format_properties(format: vk::Format) -> vk::FormatProperties {
+pub(crate) fn format_properties(format: vk::Format) -> vk::FormatProperties {
     let format = transfer::canonical_color_format(format);
     let mut p = vk::FormatProperties::default();
     if vertex_format_from_vk(format).is_some() {
@@ -1494,7 +1494,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties(
     }
 }
 
-fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size: u64) {
+pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size: u64) {
     while !next.is_null() {
         let base = next as *mut vk::BaseOutStructure<'_>;
         let s_type = unsafe { (*base).s_type };
@@ -1581,7 +1581,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties2KHR(
     vkGetPhysicalDeviceProperties2(physical, p_properties);
 }
 
-fn supported_core_features() -> vk::PhysicalDeviceFeatures {
+pub(crate) fn supported_core_features() -> vk::PhysicalDeviceFeatures {
     // Opt-in while bench validates the ~158 precise occlusion query CTS cases
     // against hardware ZPASS_DONE counts (conservative queries verified 283/0).
     let precise = settings::get().occlusion_precise;
@@ -1734,7 +1734,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
     }
 }
 
-fn image_format_properties_for(
+pub(crate) fn image_format_properties_for(
     format: vk::Format,
     image_type: vk::ImageType,
     tiling: vk::ImageTiling,
