@@ -910,6 +910,18 @@ fn color_output_regid(fs: &CompiledShader, location: u32) -> u32 {
         .map_or(INVALID_REG, |output| output.regid | if output.flags & 1 != 0 { HALF_REG_ID } else { 0 })
 }
 
+/// Alpha-to-coverage uses the alpha of location 0, also when that location is
+/// `VK_ATTACHMENT_UNUSED`. The hardware sees no alpha if block 0 is empty, so
+/// the block gets the first used target, with all writes off.
+fn use_alpha_of_location_0(targets: &mut [Option<ColorTarget>]) {
+    if let Some(target) = targets.iter().flatten().next().copied() {
+        targets[0].get_or_insert(ColorTarget {
+            output: ColorOutput { write_mask: 0, blend: BlendState::default() },
+            ..target
+        });
+    }
+}
+
 fn emit_framebuffer(
     b: &mut Pm4Builder,
     targets: &[Option<ColorTarget>],
@@ -1553,7 +1565,12 @@ pub fn emit_graphics_with_query_and_border(
     if target_count > MAX_COLOR_TARGETS {
         return Err(Pm4Error("too many color targets".into()));
     }
-    let color_targets = &job.color_targets[..target_count];
+    let color_targets = &mut [None; MAX_COLOR_TARGETS][..target_count];
+    color_targets.copy_from_slice(&job.color_targets[..target_count]);
+    if job.coverage.alpha_to_coverage {
+        use_alpha_of_location_0(color_targets);
+    }
+    let color_targets = &*color_targets;
     emit_framebuffer(&mut b, color_targets, job.render_width, job.render_height, job.samples, job.depth_target)?;
     emit_vs_fs_program(&mut b, job.vs, job.fs, job.vs_code, job.fs_code, private_addrs, &linkage, target_count as u32)?;
     // The program's HLSQ_UPDATE_CNTL discards unbound state loaded before it,
@@ -2794,6 +2811,32 @@ mod tests {
                 && w[1] == u32::MAX
                 && w[2] == 3
         }));
+    }
+
+    #[test]
+    fn alpha_to_coverage_uses_an_output_without_a_target() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        let draw = DrawParameters { vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed: None };
+        let state = |targets: &[Option<ColorTarget>], alpha_to_coverage| {
+            let mut job = minimal_job(&vs, &fs, draw);
+            job.color_targets = targets;
+            job.coverage = Coverage { sample_mask: 0xffff, alpha_to_coverage };
+            let words = emit_graphics(&job).unwrap();
+            let block = |reg, count: usize| {
+                let header = crate::pm4::pkt4_hdr(reg, count).unwrap();
+                let at = words.iter().position(|&w| w == header).unwrap();
+                words[at + 1..at + 1 + count].to_vec()
+            };
+            let writes = block(0xe150, 1)[0] & A5XX_RB_MRT_CONTROL_COMPONENT_ENABLE__MASK;
+            (block(REG_A5XX_RB_RENDER_COMPONENTS, 1)[0], block(0xe152, 5)[3], writes)
+        };
+        let address = TEST_TARGET.addr as u32;
+        // Block 0 has the address of the second target, but writes nothing.
+        assert_eq!(state(&[None, Some(TEST_TARGET)], true), (0xff, address, 0));
+        assert_eq!(state(&[None, Some(TEST_TARGET)], false), (0xf0, 0, 0));
+        assert_ne!(state(&[Some(TEST_TARGET)], true).2, 0);
+        assert_eq!(state(&[], true), (0, 0, 0));
     }
 
     #[test]
