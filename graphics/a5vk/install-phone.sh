@@ -15,6 +15,14 @@
 # directory is kept and never deleted. The script does not restart the
 # session; restart xp8-session.service yourself when ready.
 #
+# --shell keeps a copy of each shell file it replaces with different
+# content, as <file>.previous.<id>. A rollback restores the runtime only,
+# not those files.
+#
+# If a run is cut off between the two renames, no runtime is installed and
+# the old one is complete under its xp8-vulkan.previous.<id> name. Run the
+# install again, or --rollback with that name.
+#
 # Written for BusyBox sh: no GNU-only options.
 # XP8_ROOT is prefixed to every destination path. It exists for tests.
 set -eu
@@ -76,6 +84,56 @@ version_of() {
     fi
 }
 
+previous_names() {
+    for d in "$parent"/xp8-vulkan.previous.*; do
+        [ -d "$d" ] && printf ' %s' "${d##*/}"
+    done
+    return 0
+}
+
+# One run at a time. A lock left by a killed run must be removed by hand.
+lock=$parent/.xp8-vulkan-lock
+take_lock() {
+    mkdir -p -- "$parent"
+    mkdir -- "$lock" 2>/dev/null || {
+        echo "another install or rollback holds $lock; refusing." >&2
+        echo "If none is running, remove that empty directory and run again." >&2
+        exit 1
+    }
+    trap 'rmdir -- "$lock" 2>/dev/null || :' EXIT
+    trap 'exit 1' HUP INT TERM
+}
+
+# swap NEW OLD_NAME: make NEW the live runtime. The live runtime, if any,
+# is kept under OLD_NAME. Signals are held off so the two renames are not
+# separated by a dropped connection. Sets $result.
+swap() {
+    trap '' HUP INT TERM
+    if [ -d "$dest" ]; then
+        [ ! -e "$2" ] || { echo "unexpected existing path: $2" >&2; exit 1; }
+        mv -T -- "$dest" "$2"
+        if ! mv -T -- "$1" "$dest"; then
+            mv -T -- "$2" "$dest" ||
+                echo "could not restore the runtime; it is complete at $2" >&2
+            echo "failed; see above" >&2
+            exit 1
+        fi
+        result="$3 $2"
+    else
+        mv -T -- "$1" "$dest"
+        others=$(previous_names)
+        if [ -n "$others" ]; then
+            result="no runtime was installed; existing previous directories:$others"
+        elif [ "$mode" = rollback ]; then
+            result="no runtime was installed"
+        else
+            result="no previous runtime"
+        fi
+    fi
+    sync
+    trap 'exit 1' HUP INT TERM
+}
+
 if [ "$mode" = rollback ]; then
     check_dest
     previous=$parent/$name
@@ -83,31 +141,44 @@ if [ "$mode" = rollback ]; then
         echo "no such previous runtime: $previous" >&2
         exit 1
     fi
-    [ -d "$dest" ] || { echo "missing installed runtime: $dest" >&2; exit 1; }
     if "$verify_previous"; then
         verify_manifest "$previous" || {
             echo "refusing: $previous fails its checksums." >&2
-            echo "Check its files against the trust ledger, then use --rollback-unverified." >&2
+            echo "Check its files against your own records, then use --rollback-unverified." >&2
             exit 1
         }
+    else
+        for file in libvulkan_a5vk.so liba5vk_compiler.so a5vk_icd.aarch64.json; do
+            if [ ! -s "$previous/$file" ] || [ -L "$previous/$file" ]; then
+                echo "refusing: $previous has no usable $file" >&2
+                exit 1
+            fi
+        done
     fi
+    take_lock
     replaced=$(mktemp -u "$parent/xp8-vulkan.previous.XXXXXX")
-    mv -- "$dest" "$replaced"
-    if ! mv -- "$previous" "$dest"; then
-        mv -- "$replaced" "$dest"
-        echo "rollback failed; the installed runtime is unchanged" >&2
-        exit 1
-    fi
-    sync
-    echo "rolled back to $(version_of "$dest"); replaced runtime preserved at $replaced"
+    swap "$previous" "$replaced" "replaced runtime preserved at"
+    echo "rolled back to $(version_of "$dest"); $result"
     exit 0
 fi
 
+# Check everything before anything on the phone changes.
+verify_package_manifest "$here"
 verify_manifest "$here"
 [ -s "$here/VERSION" ] || { echo "missing VERSION in $here" >&2; exit 1; }
 version=$(head -n 1 "$here/VERSION")
+if "$shell"; then
+    for file in iced-vulkan-test.sh iced-tiny-skia-fallback.sh iced-vulkan-default.conf; do
+        if [ ! -s "$here/shell/$file" ] || [ -L "$here/shell/$file" ]; then
+            echo "missing or empty shell file: $here/shell/$file" >&2
+            exit 1
+        fi
+    done
+    sh -n "$here/shell/iced-vulkan-test.sh"
+    sh -n "$here/shell/iced-tiny-skia-fallback.sh"
+fi
 check_dest
-mkdir -p -- "$parent"
+take_lock
 stage=$(mktemp -d "$parent/.xp8-vulkan-stage.XXXXXX")
 # From here on the stage directory is left in place on any failure, so an
 # interrupted run never deletes a complete tree.
@@ -118,26 +189,24 @@ verify_manifest "$stage"
 set_runtime_permissions "$stage"
 chmod 0644 "$stage/VERSION"
 sync
-
-if [ -d "$dest" ]; then
-    previous=$parent/xp8-vulkan.previous.${stage##*.}
-    [ ! -e "$previous" ] || { echo "unexpected existing path: $previous" >&2; exit 1; }
-    mv -- "$dest" "$previous"
-    if ! mv -- "$stage" "$dest"; then
-        mv -- "$previous" "$dest"
-        echo "install failed; the installed runtime is unchanged" >&2
-        exit 1
-    fi
-    result="previous runtime preserved at $previous"
-else
-    mv -- "$stage" "$dest"
-    result="no previous runtime"
-fi
-sync
+id=${stage##*.}
+swap "$stage" "$parent/xp8-vulkan.previous.$id" "previous runtime preserved at"
+# Printed before the shell files are touched, so the name is on record even
+# if a later step fails.
+echo "installed $version; $result"
 
 # install_file SOURCE DEST MODE: write beside the destination, then rename.
+# A destination with different content is kept as DEST.previous.<id>.
 install_file() {
     mkdir -p -- "${2%/*}"
+    if [ -e "$2" ] && cmp -s -- "$1" "$2"; then
+        chmod "$3" "$2"
+        return 0
+    fi
+    if [ -e "$2" ] || [ -L "$2" ]; then
+        mv -- "$2" "$2.previous.$id"
+        echo "kept $2.previous.$id"
+    fi
     cp -- "$1" "$2.new"
     chmod "$3" "$2.new"
     mv -- "$2.new" "$2"
@@ -153,5 +222,5 @@ if "$shell"; then
     if [ -z "$root" ]; then
         systemctl daemon-reload
     fi
+    echo "installed shell launcher files"
 fi
-echo "installed $version; $result"

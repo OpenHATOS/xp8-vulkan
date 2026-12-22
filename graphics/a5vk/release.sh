@@ -33,6 +33,8 @@ cp -- "$here/install-phone.sh" "$here/runtime-common.sh" "$stage/$name/"
 chmod 0755 "$stage/$name/install-phone.sh"
 printf '%s\n' "$1" > "$stage/$name/VERSION"
 verify_manifest "$stage/$name"
+write_package_manifest "$stage/$name"
+verify_package_manifest "$stage/$name"
 # Fixed order, owner and times so the same inputs give the same archive.
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00:00Z' \
     -C "$stage" -cf - "$name" | gzip -n > "$out/$name.tar.gz"

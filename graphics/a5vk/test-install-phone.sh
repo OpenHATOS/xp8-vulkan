@@ -31,6 +31,7 @@ make_package() {
     cp "$here/install-phone.sh" "$here/runtime-common.sh" "$1/"
     cp "$here/iced-vulkan-test.sh" "$here/iced-vulkan-default.conf" \
         "$here/iced-tiny-skia-fallback.sh" "$1/shell/"
+    write_package_manifest "$1"
 }
 previous_dirs() { find "$1/$lib" -maxdepth 1 -name 'xp8-vulkan.previous.*' | sort; }
 
@@ -143,6 +144,72 @@ dropin=$root/etc/systemd/system/xp8-session.service.d/91-vulkan-default.conf
 [ "$(stat -c %a "$dropin")" = 644 ] || fail "drop-in mode"
 cmp "$here/iced-vulkan-test.sh" "$root/usr/local/bin/xp8-shell-iced-vulkan" || fail "launcher content"
 cmp "$here/iced-vulkan-default.conf" "$dropin" || fail "drop-in content"
+
+# interrupted between the two renames: no live runtime, a complete previous
+# directory. Rollback must repair it, and an install must name what exists.
+root=$temp/gap
+mkdir "$root"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-old/install-phone.sh"
+mv "$root/$lib/xp8-vulkan" "$root/$lib/xp8-vulkan.previous.GAPGAP"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --rollback xp8-vulkan.previous.GAPGAP
+grep -q 'rolled back to 0.0.1; no runtime was installed' "$temp/out" || fail "gap rollback message"
+[ ! -e "$root/$lib/xp8-vulkan.previous.GAPGAP" ] || fail "gap rollback left the previous name"
+grep -qx old "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "gap rollback did not restore"
+mv "$root/$lib/xp8-vulkan" "$root/$lib/xp8-vulkan.previous.GAPGAP"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
+grep -q 'no runtime was installed; existing previous directories:' "$temp/out" || fail "gap install message"
+grep -q 'xp8-vulkan.previous.GAPGAP' "$temp/out" || fail "gap install does not name the previous directory"
+
+# a second run is refused while a lock is held, and changes nothing
+root=$temp/locked
+mkdir "$root"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-old/install-phone.sh"
+mkdir "$root/$lib/.xp8-vulkan-lock"
+expect_status 1 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
+grep -q 'another install' "$temp/out" || fail "lock message"
+grep -qx old "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "locked run changed the runtime"
+[ -d "$root/$lib/.xp8-vulkan-lock" ] || fail "locked run removed a lock it did not take"
+rmdir "$root/$lib/.xp8-vulkan-lock"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
+[ ! -e "$root/$lib/.xp8-vulkan-lock" ] || fail "lock not released"
+
+# a damaged file outside the four runtime files is refused before any change
+root=$temp/pkgsum
+mkdir "$root"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-old/install-phone.sh"
+cp -r "$temp/pkg-new" "$temp/pkg-emptyshell"
+: > "$temp/pkg-emptyshell/shell/iced-vulkan-test.sh"
+expect_status 1 env XP8_ROOT="$root" sh "$temp/pkg-emptyshell/install-phone.sh" --shell
+grep -qx old "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "runtime swapped despite a damaged shell file"
+[ ! -e "$root/usr/local/bin/xp8-shell-iced-vulkan" ] || fail "damaged launcher installed"
+cp -r "$temp/pkg-new" "$temp/pkg-noshell"
+rm "$temp/pkg-noshell/shell/iced-tiny-skia-fallback.sh"
+expect_status 1 env XP8_ROOT="$root" sh "$temp/pkg-noshell/install-phone.sh" --shell
+grep -qx old "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "runtime swapped despite a missing shell file"
+cp -r "$temp/pkg-new" "$temp/pkg-nomanifest"
+rm "$temp/pkg-nomanifest/PACKAGE.SHA256SUMS"
+expect_status 1 env XP8_ROOT="$root" sh "$temp/pkg-nomanifest/install-phone.sh"
+
+# --shell keeps a copy of a launcher it replaces with different content
+root=$temp/shellbackup
+mkdir -p "$root/usr/local/bin"
+printf '%s\n' 'local edit' > "$root/usr/local/bin/xp8-shell-iced-vulkan"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --shell
+backup=$(find "$root/usr/local/bin" -name 'xp8-shell-iced-vulkan.previous.*')
+[ -n "$backup" ] || fail "replaced launcher was not kept"
+grep -qx 'local edit' "$backup" || fail "launcher backup content"
+grep -q "kept $backup" "$temp/out" || fail "launcher backup not reported"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --shell
+[ "$(find "$root/usr/local/bin" -name 'xp8-shell-iced-vulkan.previous.*' | wc -l)" = 1 ] ||
+    fail "an unchanged launcher was backed up again"
+
+# an unverified rollback still needs the files a driver cannot work without
+root=$temp/rollback-empty
+mkdir "$root"
+expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
+mkdir "$root/$lib/xp8-vulkan.previous.EMPTY1"
+expect_status 1 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --rollback-unverified xp8-vulkan.previous.EMPTY1
+grep -qx new "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "live runtime replaced by an empty directory"
 
 # usage
 expect_status 2 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --bogus
