@@ -2303,14 +2303,16 @@ fn read_pixel(
     layer: u32,
     x: i32,
     y: i32,
+    z: i32,
 ) -> Result<[f32; 4], TransferError> {
     let (w, h, pitch) = geometry.mip_extent(mip_level)?;
+    let z = z.clamp(0, geometry.mip_depth(mip_level)? as i32 - 1) as u32;
     let x = x.clamp(0, w as i32 - 1) as u64;
     let y = y.clamp(0, h as i32 - 1) as u64;
     let bpp = u64::from(geometry.bpp);
     let block = u64::from(format_block_extent(geometry.format));
     let offset = geometry
-        .subresource_offset(mip_level, layer)?
+        .subresource_slice_offset(mip_level, layer, z)?
         .checked_add(pitch.checked_mul(y / block).ok_or(TransferError::OutOfBounds)?)
         .and_then(|v| v.checked_add((x / block).checked_mul(bpp)?))
         .ok_or(TransferError::OutOfBounds)?;
@@ -2326,6 +2328,27 @@ fn read_pixel(
     } else {
         decode_pixel(bytes, geometry.format).ok_or(TransferError::UnsupportedFormat)
     }
+}
+
+/// First slice, end slice and mirroring of a blit's Z offsets. An image that
+/// is not a volume has one slice; callers may give 0 or 1 as its end.
+fn blit_slices(
+    geometry: &ImageGeometry,
+    mip_level: u32,
+    offsets: &[vk::Offset3D; 2],
+) -> Result<(i32, i32, bool), TransferError> {
+    if !geometry.volume {
+        return if offsets[0].z == 0 && matches!(offsets[1].z, 0 | 1) {
+            Ok((0, 1, false))
+        } else {
+            Err(TransferError::UnsupportedFormat)
+        };
+    }
+    let (first, end) = (offsets[0].z.min(offsets[1].z), offsets[0].z.max(offsets[1].z));
+    if first < 0 || end <= first || end > geometry.mip_depth(mip_level)? as i32 {
+        return Err(TransferError::OutOfBounds);
+    }
+    Ok((first, end, offsets[0].z > offsets[1].z))
 }
 
 pub fn blit_image(
@@ -2361,15 +2384,16 @@ pub fn blit_image(
         {
             return Err(TransferError::UnsupportedFormat);
         }
-        if src_geometry.volume
-            || dst_geometry.volume
-            || region.src_offsets[0].z != 0
-            || !matches!(region.src_offsets[1].z, 0 | 1)
-            || region.dst_offsets[0].z != 0
-            || !matches!(region.dst_offsets[1].z, 0 | 1)
-        {
-            return Err(TransferError::UnsupportedFormat);
-        }
+        let (src_z0, src_z1, src_mirror_z) = blit_slices(src_geometry, region.src_mip_level, &region.src_offsets)?;
+        let (dst_z0, dst_z1, dst_mirror_z) = blit_slices(dst_geometry, region.dst_mip_level, &region.dst_offsets)?;
+        let src_d = (src_z1 - src_z0) as f32;
+        let dst_d = (dst_z1 - dst_z0) as u32;
+        // Source position of the center of a destination slice, and that slice.
+        let slice = |dz: u32| {
+            let fz = (dz as f32 + 0.5) * src_d / dst_d as f32 + src_z0 as f32 - 0.5;
+            let tz = if src_mirror_z ^ dst_mirror_z { dst_z1 - 1 - dz as i32 } else { dst_z0 + dz as i32 };
+            (fz, tz as u32)
+        };
         let src_x0 = region.src_offsets[0].x.min(region.src_offsets[1].x);
         let src_x1 = region.src_offsets[0].x.max(region.src_offsets[1].x);
         let src_y0 = region.src_offsets[0].y.min(region.src_offsets[1].y);
@@ -2435,14 +2459,18 @@ pub fn blit_image(
             }
             let (_, _, src_pitch) = src_geometry.mip_extent(region.src_mip_level)?;
             let is_uint = is_uint_format(src_geometry.format);
-            for layer in 0..region.src_layer_count {
-                let src_base = src_geometry.subresource_offset(
+            let src_depth = src_geometry.mip_depth(region.src_mip_level)? as i32;
+            for (layer, dz) in (0..region.src_layer_count).flat_map(|layer| (0..dst_d).map(move |dz| (layer, dz))) {
+                let (fz, tz) = slice(dz);
+                let src_base = src_geometry.subresource_slice_offset(
                     region.src_mip_level,
                     region.src_base_array_layer + layer,
+                    (fz.round() as i32).clamp(0, src_depth - 1) as u32,
                 )?;
-                let dst_base = dst_geometry.subresource_offset(
+                let dst_base = dst_geometry.subresource_slice_offset(
                     region.dst_mip_level,
                     region.dst_base_array_layer + layer,
+                    tz,
                 )?;
                 for dy in 0..dst_h {
                     for dx in 0..dst_w {
@@ -2476,68 +2504,35 @@ pub fn blit_image(
             }
             continue;
         }
-        for layer in 0..region.src_layer_count {
+        for (layer, dz) in (0..region.src_layer_count).flat_map(|layer| (0..dst_d).map(move |dz| (layer, dz))) {
             let src_layer = region.src_base_array_layer + layer;
             let dst_layer = region.dst_base_array_layer + layer;
-            let dst_base = dst_geometry.subresource_offset(region.dst_mip_level, dst_layer)?;
+            let (fz, dst_z) = slice(dz);
+            let dst_base = dst_geometry.subresource_slice_offset(region.dst_mip_level, dst_layer, dst_z)?;
+            let read = |x, y, z| read_pixel(src, src_geometry, region.src_mip_level, src_layer, x, y, z);
             for dy in 0..dst_h {
                 for dx in 0..dst_w {
                     let fx = (dx as f32 + 0.5) * src_w / dst_w as f32 + src_x0 as f32 - 0.5;
                     let fy = (dy as f32 + 0.5) * src_h / dst_h as f32 + src_y0 as f32 - 0.5;
                     let pixel = match filter {
-                        BlitFilter::Nearest => {
-                            let sx = fx.round() as i32;
-                            let sy = fy.round() as i32;
-                            read_pixel(
-                                src,
-                                src_geometry,
-                                region.src_mip_level,
-                                src_layer,
-                                sx,
-                                sy,
-                            )?
-                        }
+                        BlitFilter::Nearest => read(fx.round() as i32, fy.round() as i32, fz.round() as i32)?,
                         BlitFilter::Linear => {
-                            let x0 = fx.floor() as i32;
-                            let y0 = fy.floor() as i32;
-                            let tx = fx - x0 as f32;
-                            let ty = fy - y0 as f32;
-                            let p00 = read_pixel(
-                                src,
-                                src_geometry,
-                                region.src_mip_level,
-                                src_layer,
-                                x0,
-                                y0,
-                            )?;
-                            let p10 = read_pixel(
-                                src,
-                                src_geometry,
-                                region.src_mip_level,
-                                src_layer,
-                                x0 + 1,
-                                y0,
-                            )?;
-                            let p01 = read_pixel(
-                                src,
-                                src_geometry,
-                                region.src_mip_level,
-                                src_layer,
-                                x0,
-                                y0 + 1,
-                            )?;
-                            let p11 = read_pixel(
-                                src,
-                                src_geometry,
-                                region.src_mip_level,
-                                src_layer,
-                                x0 + 1,
-                                y0 + 1,
-                            )?;
+                            let (x0, y0, z0) = (fx.floor() as i32, fy.floor() as i32, fz.floor() as i32);
+                            let (tx, ty, tz) = (fx - x0 as f32, fy - y0 as f32, fz - z0 as f32);
                             let mut out = [0.0f32; 4];
-                            for c in 0..4 {
-                                out[c] = (p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty)
-                                    + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty;
+                            for (dz, wz) in [(0, 1.0 - tz), (1, tz)] {
+                                // Always the case for an image with one slice.
+                                if wz == 0.0 {
+                                    continue;
+                                }
+                                let p00 = read(x0, y0, z0 + dz)?;
+                                let p10 = read(x0 + 1, y0, z0 + dz)?;
+                                let p01 = read(x0, y0 + 1, z0 + dz)?;
+                                let p11 = read(x0 + 1, y0 + 1, z0 + dz)?;
+                                for c in 0..4 {
+                                    out[c] += wz * ((p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty)
+                                        + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty);
+                                }
                             }
                             out
                         }
@@ -2858,6 +2853,58 @@ mod tests {
         clear_attachment_rect(&mut image, &depth, [0; 4], vk::ImageAspectFlags::DEPTH, 0, rect).unwrap();
         assert_eq!(&image[4..8], &[0; 4]);
         assert!(image[..4].iter().chain(&image[8..]).all(|&byte| byte == 0x55));
+    }
+
+    #[test]
+    fn blit_scales_and_mirrors_the_slices_of_a_volume() {
+        for format in [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_UINT] {
+            let volume = |depth| ImageGeometry::new_3d(format, 2, 2, depth, 1, 1, 1).unwrap();
+            let slices = |geometry: &ImageGeometry, image: &[u8]| -> Vec<u8> {
+                (0..geometry.depth).map(|z| {
+                    let base = geometry.subresource_slice_offset(0, 0, z).unwrap() as usize;
+                    let value = image[base];
+                    for (x, y) in [(1, 0), (0, 1), (1, 1)] {
+                        assert_eq!(image[base + y * geometry.row_pitch as usize + 4 * x], value);
+                    }
+                    value
+                }).collect()
+            };
+            let (src_g, dst_g) = (volume(2), volume(4));
+            let mut src = vec![0u8; src_g.size as usize];
+            for (z, value) in [(0, 40), (1, 80)] {
+                let base = src_g.subresource_slice_offset(0, 0, z).unwrap() as usize;
+                src[base..base + src_g.slice_pitch as usize].fill(value);
+            }
+            let color = vk::ImageAspectFlags::COLOR;
+            let at = |x, y, z| vk::Offset3D { x, y, z };
+            let region = |src_z: [i32; 2], dst_z: [i32; 2]| ImageBlitRegion {
+                src_aspect_mask: color, src_mip_level: 0, src_base_array_layer: 0, src_layer_count: 1,
+                src_offsets: [at(0, 0, src_z[0]), at(2, 2, src_z[1])],
+                dst_aspect_mask: color, dst_mip_level: 0, dst_base_array_layer: 0, dst_layer_count: 1,
+                dst_offsets: [at(0, 0, dst_z[0]), at(2, 2, dst_z[1])],
+            };
+            let blit = |src_z, dst_z, filter| {
+                let mut dst = vec![0u8; dst_g.size as usize];
+                blit_image(&src, &mut dst, &src_g, &dst_g, &[region(src_z, dst_z)], filter).map(|()| slices(&dst_g, &dst))
+            };
+            let nearest = BlitFilter::Nearest;
+            assert_eq!(blit([0, 2], [0, 4], nearest).unwrap(), [40, 40, 80, 80]);
+            assert_eq!(blit([2, 0], [0, 4], nearest).unwrap(), [80, 80, 40, 40]);
+            assert_eq!(blit([0, 2], [4, 0], nearest).unwrap(), [80, 80, 40, 40]);
+            assert_eq!(blit([2, 0], [4, 0], nearest).unwrap(), [40, 40, 80, 80]);
+            assert_eq!(blit([1, 2], [1, 3], nearest).unwrap(), [0, 80, 80, 0]);
+            assert!(blit([0, 3], [0, 4], nearest).is_err());
+            assert!(blit([0, 2], [0, 5], nearest).is_err());
+            assert!(blit([0, 2], [2, 2], nearest).is_err());
+            if format == vk::Format::R8G8B8A8_UNORM {
+                assert_eq!(blit([0, 2], [0, 4], BlitFilter::Linear).unwrap(), [40, 50, 70, 80]);
+            }
+            // One slice of the volume to a 2D image.
+            let plane = ImageGeometry::new(format, 2, 2, 1, 1).unwrap();
+            let mut dst = vec![0u8; plane.size as usize];
+            blit_image(&src, &mut dst, &src_g, &plane, &[region([1, 2], [0, 1])], nearest).unwrap();
+            assert_eq!(slices(&plane, &dst), [80]);
+        }
     }
 
     #[test]

@@ -4,3 +4,7 @@
 # deqp-vk is built for the headless target, and these cases would share the
 # display with the live shell session.
 dEQP-VK\.wsi\..*
+
+# The fragment shader writes to a storage buffer, but the test does not check
+# fragmentStoresAndAtomics. The driver reports that feature as false.
+dEQP-VK\.pipeline\..*\.bind_point\.graphics_compute\..*

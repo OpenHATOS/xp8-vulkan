@@ -5435,6 +5435,8 @@ unsafe fn coverage_from_vk(ms: &vk::PipelineMultisampleStateCreateInfo<'_>) -> C
     }
 }
 
+static EMPTY_FRAGMENT_SHADER: &[u8] = include_bytes!("shaders/empty.frag.spv");
+
 unsafe fn create_single_graphics_pipeline(
     device: &Device,
     info: &vk::GraphicsPipelineCreateInfo<'_>,
@@ -5468,13 +5470,8 @@ unsafe fn create_single_graphics_pipeline(
     let Some((vs_module, vs_entry, vs_spec)) = vs_stage else {
         return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
     };
-    // A vertex-only pipeline is valid when rasterization is discarded.
-    let fs_missing = fs_stage.is_none();
-    let (fs_module, fs_entry, fs_spec) = match fs_stage {
-        Some(stage) => stage,
-        None if discard => (vs_module, vs_entry.clone(), Vec::new()),
-        None => return Err(vk::Result::ERROR_INITIALIZATION_FAILED),
-    };
+    // Without a fragment shader a draw writes only depth and stencil.
+    let fs_entry = fs_stage.as_ref().map_or("main", |(_, entry, _)| entry.as_str()).to_string();
     if settings::get().debug {
         eprintln!("a5vk: graphics pipeline stage vs='{vs_entry}' fs='{fs_entry}'");
     }
@@ -5671,8 +5668,14 @@ unsafe fn create_single_graphics_pipeline(
     let Some(vs_spirv) = state.shader_modules.get(&vs_module).cloned() else {
         return Err(vk::Result::ERROR_UNKNOWN);
     };
-    let Some(fs_spirv) = state.shader_modules.get(&fs_module).cloned() else {
-        return Err(vk::Result::ERROR_UNKNOWN);
+    let (fs_spirv, fs_spec) = match fs_stage {
+        Some((module, _, spec)) => {
+            let Some(spirv) = state.shader_modules.get(&module).cloned() else {
+                return Err(vk::Result::ERROR_UNKNOWN);
+            };
+            (spirv, spec)
+        }
+        None => (EMPTY_FRAGMENT_SHADER.to_vec().into(), Vec::new()),
     };
     let vs = match compile_spirv_specialized(
         &vs_spirv, Stage::Vertex, &vs_maps, &vs_entry, &vs_spec,
@@ -5685,19 +5688,15 @@ unsafe fn create_single_graphics_pipeline(
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
     };
-    let fs = if fs_missing {
-        vs.clone()
-    } else {
-        match compile_spirv_specialized(
-            &fs_spirv, Stage::Fragment, &fs_maps, &fs_entry, &fs_spec,
-        ) {
-            Ok(shader) => shader,
-            Err(error) => {
-                if settings::get().debug {
-                    eprintln!("a5vk: graphics FS compile '{fs_entry}' failed: {error}");
-                }
-                return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
+    let fs = match compile_spirv_specialized(
+        &fs_spirv, Stage::Fragment, &fs_maps, &fs_entry, &fs_spec,
+    ) {
+        Ok(shader) => shader,
+        Err(error) => {
+            if settings::get().debug {
+                eprintln!("a5vk: graphics FS compile '{fs_entry}' failed: {error}");
             }
+            return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
     };
     // Never submit native graphics IBO loads on A508. A stale shim or a
