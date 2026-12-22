@@ -4,6 +4,7 @@
 //! writes a small structured stderr report and, when requested, raw PM4
 //! command streams.  The phone test harness owns telemetry.
 
+use crate::settings;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ static ACQUIRE_MAX: AtomicU64 = AtomicU64::new(0);
 /// True when `A5VK_PROFILE` is set: submit/wait timings are accumulated and a
 /// running average is printed every 200 submissions.
 pub fn submit_profile_enabled() -> bool {
-    std::env::var_os("A5VK_PROFILE").is_some()
+    settings::get().profile
 }
 
 /// Record one swapchain acquire. `nanos` is the wall-clock duration of
@@ -65,8 +66,7 @@ pub fn record_submit(submit_nanos: u64, wait_nanos: u64) {
 /// A report is printed to stderr every `A5VK_OP_PROFILE_FRAMES` presents
 /// (default 30). Spans nest, so entry-point totals include the op spans.
 pub fn op_profile_enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("A5VK_OP_PROFILE").is_some())
+    settings::get().op_profile
 }
 
 struct OpProfile {
@@ -139,10 +139,7 @@ pub fn op_profile_frame() {
     if !op_profile_enabled() {
         return;
     }
-    static WINDOW: OnceLock<u64> = OnceLock::new();
-    let window = *WINDOW.get_or_init(|| {
-        std::env::var("A5VK_OP_PROFILE_FRAMES").ok().and_then(|v| v.parse().ok()).filter(|v| *v > 0).unwrap_or(30)
-    });
+    let window = settings::get().op_profile_frames;
     with_op_profile(|profile| {
         profile.frames += 1;
         if profile.frames < window {
@@ -211,9 +208,7 @@ pub fn find_devcoredumps_in(root: &Path) -> Vec<Devcoredump> {
 }
 
 pub fn devcoredump_root() -> PathBuf {
-    std::env::var_os("A5VK_DEVCOREDUMP_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/sys/class/devcoredump"))
+    settings::get().devcoredump_root.clone()
 }
 
 pub fn format_device_lost(stage: &str, detail: &str, dumps: &[Devcoredump]) -> String {
@@ -283,8 +278,8 @@ pub fn write_command_stream_to(
 ///
 /// No allocation happens when the environment variable is absent.
 pub fn dump_command_stream(stage: &str, dwords: &[u32]) -> Option<PathBuf> {
-    let dir = std::env::var_os("A5VK_DUMP_DIR")?;
-    write_command_stream_to(Path::new(&dir), stage, dwords).ok()
+    let dir = settings::get().dump_dir.as_deref()?;
+    write_command_stream_to(dir, stage, dwords).ok()
 }
 
 /// Optional application-side present timing. The timestamp is after the
@@ -315,8 +310,8 @@ static FRAME_LOG: OnceLock<Option<Mutex<Option<FrameLog>>>> = OnceLock::new();
 
 fn frame_log() -> Option<&'static Mutex<Option<FrameLog>>> {
     FRAME_LOG.get_or_init(|| {
-        let log = std::env::var_os("XP8_ICED_FRAME_LOG").and_then(|path| {
-            match FrameLog::open(Path::new(&path)) {
+        let log = settings::get().frame_log.as_deref().and_then(|path| {
+            match FrameLog::open(path) {
                 Ok(log) => Some(log),
                 Err(err) => { eprintln!("a5vk: frame log open failed: {err}"); None }
             }

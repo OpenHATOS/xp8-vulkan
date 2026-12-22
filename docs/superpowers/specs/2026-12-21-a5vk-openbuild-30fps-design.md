@@ -33,7 +33,7 @@ The driver and the XP8 build of the client are designed together. The Adreno
    The operator judges on the panel whether the look is acceptable.
 3. **Stability unchanged from attempt 32.** A 5-minute in-world soak with no
    device loss, zero new kernel log lines, and no compositor restart.
-4. **No regression** in the a5vk CTS baseline (`graphics/a5vk/cts-baseline.txt`)
+4. **No regression** against the a5vk CTS expectation files (`graphics/a5vk/cts`)
    or the standalone bench tools (`xp8-vktri`, `xp8-vktest`, `xp8-vktransfer`,
    `vkcube`; `xp8-vkwsi` from the `xp8800` repository).
 
@@ -347,9 +347,10 @@ solved; the other steps do not wait on it.
 
 - `A5VK_OP_PROFILE=1` prints the span report used above every 30 presents
   (`drivers/a5vk/src/diagnostics.rs`).
-- `icd.rs` reads `A5VK_*` switches with `env::var` in 84 places.
+- `settings.rs` reads every `A5VK_*` switch once (item 3).
 - `msm.rs` defines no fault-counter parameter (`MSM_PARAM_FAULTS`).
-- `graphics/a5vk/cts-run.py` holds the 52-case check that item 1 replaces.
+- `graphics/a5vk/cts-suite.py` runs the conformance list and compares it with
+  the expectation files.
 - `SS4_INDIRECT` constant loads are already encoded in `graphics.rs`.
 - `gem_cpu_prep` exists, but most CPU write paths pass `MSM_PREP_NOSYNC`.
 - The `a5vk-queue` thread in `queue.rs` runs only while work is deferred.

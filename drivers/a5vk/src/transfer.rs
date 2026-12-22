@@ -1593,6 +1593,63 @@ pub fn resolve_image(
     Ok(())
 }
 
+/// The bytes of one pixel for a raw VkClearColorValue. Integer formats keep
+/// their words and sRGB formats get the linear to sRGB conversion.
+pub fn clear_words_bytes(format: vk::Format, value: [u32; 4]) -> Option<[u8; 16]> {
+    let mut float_color = value.map(f32::from_bits);
+    let mut pixel = [0u8; 16];
+    match canonical_color_format(format) {
+        vk::Format::R8_UINT | vk::Format::R8G8_UINT | vk::Format::R8G8B8A8_UINT => {
+            for (dst, word) in pixel.iter_mut().zip(value) {
+                *dst = word.min(255) as u8;
+            }
+        }
+        vk::Format::R8_SINT | vk::Format::R8G8_SINT | vk::Format::R8G8B8A8_SINT => {
+            for (dst, word) in pixel.iter_mut().zip(value) {
+                *dst = ((word as i32).clamp(-128, 127) as i8) as u8;
+            }
+        }
+        vk::Format::A2B10G10R10_UINT_PACK32 => {
+            let packed = (value[0].min(1023))
+                | (value[1].min(1023) << 10)
+                | (value[2].min(1023) << 20)
+                | (value[3].min(3) << 30);
+            pixel[0..4].copy_from_slice(&packed.to_le_bytes());
+        }
+        vk::Format::R16_UINT | vk::Format::R16G16_UINT | vk::Format::R16G16B16A16_UINT => {
+            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(2)) {
+                bytes.copy_from_slice(&((*word).min(u16::MAX as u32) as u16).to_le_bytes());
+            }
+        }
+        vk::Format::R16_SINT | vk::Format::R16G16_SINT | vk::Format::R16G16B16A16_SINT => {
+            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(2)) {
+                bytes.copy_from_slice(&(((*word as i32).clamp(i16::MIN as i32, i16::MAX as i32)) as i16).to_le_bytes());
+            }
+        }
+        vk::Format::R32_UINT
+        | vk::Format::R32_SINT
+        | vk::Format::R32G32_UINT
+        | vk::Format::R32G32_SINT
+        | vk::Format::R32G32B32A32_SINT
+        | vk::Format::R32G32B32A32_UINT => {
+            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(4)) {
+                bytes.copy_from_slice(&word.to_le_bytes());
+            }
+        }
+        vk::Format::R8_UNORM => pixel[0] = (float_color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        vk::Format::R8G8B8A8_SRGB | vk::Format::B8G8R8A8_SRGB => {
+            for channel in &mut float_color[..3] {
+                let linear = channel.clamp(0.0, 1.0);
+                *channel = if linear <= 0.0031308 { 12.92 * linear }
+                    else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
+            }
+            pixel = clear_color_bytes(format, float_color)?;
+        }
+        _ => pixel = clear_color_bytes(format, float_color)?,
+    }
+    Some(pixel)
+}
+
 pub fn clear_color_image(
     image: &mut [u8],
     geometry: &ImageGeometry,
@@ -1632,21 +1689,7 @@ pub fn clear_color_image_words(
         }
         return Ok(());
     }
-    let mut pixel = [0u8; 16];
-    match geometry.format {
-        vk::Format::R8G8B8A8_UINT => {
-            for (dst, value) in pixel.iter_mut().zip(color) {
-                *dst = value.min(255) as u8;
-            }
-        }
-        vk::Format::R32_UINT | vk::Format::R32_SINT => pixel[..4].copy_from_slice(&color[0].to_le_bytes()),
-        vk::Format::R32G32B32A32_UINT | vk::Format::R32G32B32A32_SINT => {
-            for (word, bytes) in color.iter().zip(pixel.chunks_exact_mut(4)) {
-                bytes.copy_from_slice(&word.to_le_bytes());
-            }
-        }
-        _ => return clear_color_image(image, geometry, color.map(f32::from_bits), ranges),
-    }
+    let pixel = clear_words_bytes(geometry.format, color).ok_or(TransferError::UnsupportedFormat)?;
     clear_color_image_pixel(image, geometry, pixel, ranges)
 }
 
@@ -1795,57 +1838,7 @@ pub fn clear_attachment_rect(
         }
         return Ok(());
     }
-    let mut float_color = value.map(f32::from_bits);
-    let mut pixel = [0; 16];
-    match canonical_color_format(geometry.format) {
-        vk::Format::R8_UINT | vk::Format::R8G8_UINT | vk::Format::R8G8B8A8_UINT => {
-            for (dst, word) in pixel.iter_mut().zip(value) {
-                *dst = word.min(255) as u8;
-            }
-        }
-        vk::Format::R8_SINT | vk::Format::R8G8_SINT | vk::Format::R8G8B8A8_SINT => {
-            for (dst, word) in pixel.iter_mut().zip(value) {
-                *dst = ((word as i32).clamp(-128, 127) as i8) as u8;
-            }
-        }
-        vk::Format::A2B10G10R10_UINT_PACK32 => {
-            let packed = (value[0].min(1023))
-                | (value[1].min(1023) << 10)
-                | (value[2].min(1023) << 20)
-                | (value[3].min(3) << 30);
-            pixel[0..4].copy_from_slice(&packed.to_le_bytes());
-        }
-        vk::Format::R16_UINT | vk::Format::R16G16_UINT | vk::Format::R16G16B16A16_UINT => {
-            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(2)) {
-                bytes.copy_from_slice(&((*word).min(u16::MAX as u32) as u16).to_le_bytes());
-            }
-        }
-        vk::Format::R16_SINT | vk::Format::R16G16_SINT | vk::Format::R16G16B16A16_SINT => {
-            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(2)) {
-                bytes.copy_from_slice(&(((*word as i32).clamp(i16::MIN as i32, i16::MAX as i32)) as i16).to_le_bytes());
-            }
-        }
-        vk::Format::R32_UINT
-        | vk::Format::R32_SINT
-        | vk::Format::R32G32_UINT
-        | vk::Format::R32G32_SINT
-        | vk::Format::R32G32B32A32_SINT
-        | vk::Format::R32G32B32A32_UINT => {
-            for (word, bytes) in value.iter().zip(pixel.chunks_exact_mut(4)) {
-                bytes.copy_from_slice(&word.to_le_bytes());
-            }
-        }
-        vk::Format::R8_UNORM => pixel[0] = (float_color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-        vk::Format::R8G8B8A8_SRGB | vk::Format::B8G8R8A8_SRGB => {
-            for channel in &mut float_color[..3] {
-                let linear = channel.clamp(0.0, 1.0);
-                *channel = if linear <= 0.0031308 { 12.92 * linear }
-                    else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
-            }
-            pixel = clear_color_bytes(geometry.format, float_color).ok_or(TransferError::UnsupportedFormat)?;
-        }
-        _ => pixel = clear_color_bytes(geometry.format, float_color).ok_or(TransferError::UnsupportedFormat)?,
-    }
+    let pixel = clear_words_bytes(geometry.format, value).ok_or(TransferError::UnsupportedFormat)?;
     let bpp = u64::from(geometry.bpp);
     let sample_bpp = bpp * u64::from(geometry.samples);
     for layer in rect.base_array_layer..layer_end {
@@ -2585,6 +2578,52 @@ mod tests {
         let color = [1.0, 0.5, 0.0, 1.0];
         assert_eq!(clear_color_bytes(vk::Format::A8B8G8R8_UNORM_PACK32, color),
             clear_color_bytes(vk::Format::R8G8B8A8_UNORM, color));
+    }
+
+    fn image_clear_pixel(format: vk::Format, words: [u32; 4]) -> Result<Vec<u8>, TransferError> {
+        let geometry = ImageGeometry::new(format, 2, 2, 1, 1).unwrap();
+        let mut image = vec![0u8; geometry.size as usize];
+        clear_color_image_words(&mut image, &geometry, words, &[SubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        }])?;
+        Ok(image[..geometry.bpp as usize].to_vec())
+    }
+
+    #[test]
+    fn image_clear_encodes_every_integer_format() {
+        let minus_two = -2i32 as u32;
+        for (format, words, expected) in [
+            (vk::Format::R8_UINT, [7, 0, 0, 0], vec![7]),
+            (vk::Format::R8_SINT, [minus_two, 0, 0, 0], vec![0xfe]),
+            (vk::Format::R8G8_UINT, [1, 255, 0, 0], vec![1, 255]),
+            (vk::Format::R8G8_SINT, [minus_two, 3, 0, 0], vec![0xfe, 3]),
+            (vk::Format::R8G8B8A8_UINT, [1, 2, 3, 4], vec![1, 2, 3, 4]),
+            (vk::Format::R8G8B8A8_SINT, [minus_two, 2, 3, 4], vec![0xfe, 2, 3, 4]),
+            (vk::Format::R16_UINT, [0x1234, 0, 0, 0], vec![0x34, 0x12]),
+            (vk::Format::R16_SINT, [minus_two, 0, 0, 0], vec![0xfe, 0xff]),
+            (vk::Format::R16G16_UINT, [0x1234, 5, 0, 0], vec![0x34, 0x12, 5, 0]),
+            (vk::Format::R16G16_SINT, [minus_two, 5, 0, 0], vec![0xfe, 0xff, 5, 0]),
+            (vk::Format::R16G16B16A16_UINT, [1, 2, 3, 4], vec![1, 0, 2, 0, 3, 0, 4, 0]),
+            (vk::Format::R16G16B16A16_SINT, [minus_two, 2, 3, 4], vec![0xfe, 0xff, 2, 0, 3, 0, 4, 0]),
+            (vk::Format::R32G32_UINT, [u32::MAX, 2, 0, 0], vec![255, 255, 255, 255, 2, 0, 0, 0]),
+            (vk::Format::R32G32_SINT, [minus_two, 2, 0, 0], vec![0xfe, 255, 255, 255, 2, 0, 0, 0]),
+            (vk::Format::A2B10G10R10_UINT_PACK32, [1023, 0, 1, 3], 0xc010_03ffu32.to_le_bytes().to_vec()),
+        ] {
+            assert_eq!(image_clear_pixel(format, words), Ok(expected), "{}", format.as_raw());
+        }
+    }
+
+    #[test]
+    fn image_clear_converts_to_srgb_like_an_attachment_clear() {
+        let words = [0.5f32, 0.0, 1.0, 0.5].map(f32::to_bits);
+        // Linear 0.5 is 188 in sRGB. Alpha stays linear.
+        assert_eq!(image_clear_pixel(vk::Format::R8G8B8A8_SRGB, words), Ok(vec![188, 0, 255, 128]));
+        assert_eq!(image_clear_pixel(vk::Format::B8G8R8A8_SRGB, words), Ok(vec![255, 0, 188, 128]));
+        assert_eq!(image_clear_pixel(vk::Format::R8G8B8A8_UNORM, words), Ok(vec![128, 0, 255, 128]));
     }
 
     #[test]

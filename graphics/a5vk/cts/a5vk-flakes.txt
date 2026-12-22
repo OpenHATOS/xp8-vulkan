@@ -1,0 +1,2 @@
+# Cases with results that change from run to run: one regular expression per
+# line, with the reason in a comment above it. None are known.

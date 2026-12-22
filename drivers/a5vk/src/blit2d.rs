@@ -2,6 +2,7 @@
 //! and tiled depth untile/retile (`TILE5_LINEAR` <-> `TILE5_3`), matching
 //! Mesa 26.3.1 `src/gallium/drivers/freedreno/a5xx/fd5_blitter.c`.
 
+use crate::settings;
 use crate::a5xx::*;
 use crate::pm4::{Pm4Builder, Pm4Error};
 
@@ -168,10 +169,7 @@ pub fn emit_blit2d(
     emit_reg(&mut b, REG_A5XX_VFD_POWER_CNTL, 0)?;
     b.emit_wait_for_idle()?;
 
-    let ccu_cntl = std::env::var("A5VK_BLIT2D_CCU_CNTL")
-        .ok()
-        .and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok())
-        .unwrap_or(0x1000_0000);
+    let ccu_cntl = settings::get().blit2d_ccu_cntl;
     emit_reg(&mut b, REG_A5XX_RB_CCU_CNTL, ccu_cntl)?;
 
     // Exact Mesa fd5_blitter.c::emit_setup register state.
