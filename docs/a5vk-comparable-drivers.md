@@ -119,17 +119,16 @@ Ranked by estimated gain for the effort.
 
 ### C1. Fill the Vulkan 1.1 gaps
 
-a5vk reports 1.1 but its dispatch table lacks core functions, so an application gets a null pointer. Missing: `vkTrimCommandPool`, `vkCreateSamplerYcbcrConversion`, the three `vkGetPhysicalDeviceExternal*Properties` functions, `vkGetDeviceGroupPeerMemoryFeatures`, `vkCmdSetDeviceMask`, `vkGetImageSparseMemoryRequirements2`, `vkGetDeviceGroupPresentCapabilitiesKHR`. Effort: small.
+**Corrected on 2026-12-21.** The first version of this section listed missing core functions. It read only the table in `icd.rs`; the functions are in a second table in `core_queries.rs`. A comparison with the Vulkan registry found no missing 1.0 or 1.1 command. It did find four missing commands that `VK_KHR_swapchain` needs on a 1.1 driver (`vkAcquireNextImage2KHR`, `vkGetDeviceGroupPresentCapabilitiesKHR`, `vkGetDeviceGroupSurfacePresentModesKHR`, `vkGetPhysicalDevicePresentRectanglesKHR`). These were added in issue #18.
 
-### C2. Generate the dispatch table
+### C2. Check the dispatch table against the registry
 
 - **Upstream:** Mesa generates entry points and dispatch tables from the Vulkan registry (`vk_entrypoints_gen.py`, `vk_dispatch_table_gen.py`). Disabled extensions are hidden and aliases come for free.
-- **a5vk today:** one hand-written match of about 180 names.
-- **Port:** generate the table from `vk.xml` in `build.rs`. Effort: medium. Risk: low.
+- **a5vk:** `gen-entrypoints.py` writes the advertised extensions, the command lists and the aliases from `vk.xml` to `src/entrypoints.rs`. A host test fails if a listed command has no entry point. Commands of extensions that an application did not enable are not hidden.
 
 ### C3. Advertise what already works
 
-These are core 1.1 behaviour that a5vk implements, but the extension names and aliases are absent: `KHR_maintenance1`, `KHR_maintenance3`, `KHR_bind_memory2`, `KHR_get_memory_requirements2`, `KHR_descriptor_update_template`, `KHR_dedicated_allocation`, `KHR_storage_buffer_storage_class`, `KHR_relaxed_block_layout`. Also cheap: `KHR_driver_properties` and `KHR_copy_commands2`. Effort: small. Which names wgpu looks for was not confirmed.
+Done in issue #18, except the two names marked as cheap. These are core 1.1 behaviour that a5vk implements, but the extension names and aliases were absent: `KHR_maintenance1`, `KHR_maintenance3`, `KHR_bind_memory2`, `KHR_get_memory_requirements2`, `KHR_descriptor_update_template`, `KHR_dedicated_allocation`, `KHR_storage_buffer_storage_class`, `KHR_relaxed_block_layout`. Also cheap: `KHR_driver_properties` and `KHR_copy_commands2`. Effort: small. Which names wgpu looks for was not confirmed.
 
 ### C4. One internal "begin rendering" primitive
 
