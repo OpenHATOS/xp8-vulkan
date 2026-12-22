@@ -1,0 +1,5 @@
+#version 450
+// storage-image-array.comp, with a binding for the one image that it uses.
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D image_2;
+void main() { imageStore(image_2, ivec2(gl_GlobalInvocationID.xy), uvec4(7)); }
