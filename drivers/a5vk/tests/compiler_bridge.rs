@@ -961,3 +961,38 @@ fn input_attachments_are_fetched_at_the_fragment_position() {
     // The coordinate is the fragment position, x and y.
     assert_eq!(shader.fragcoord_compmask & 3, 3);
 }
+
+#[test]
+fn a_descriptor_array_uses_consecutive_slots() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = |binding, kind, flat_slot, sampler_slot| RawBindingMap { set: 0, binding, flat_slot, kind, sampler_slot };
+    let (ubo, image, storage, sampler, combined) = (0, 2, 3, 4, 5);
+    let arrays = [map(0, combined, 1, 2), map(1, image, 7, 0), map(2, sampler, 0, 0), map(3, ubo, 0, 0)];
+    let single = [
+        map(0, combined, 6, 7), map(1, combined, 2, 3), map(2, image, 7, 0), map(3, image, 8, 0),
+        map(4, sampler, 0, 0), map(5, sampler, 1, 1), map(6, ubo, 1, 0),
+    ];
+    let array = compile_spirv(include_bytes!("fixtures/descriptor-arrays.frag.spv"), Stage::Fragment, &arrays).unwrap();
+    let expected = compile_spirv(include_bytes!("fixtures/descriptor-arrays-expected.frag.spv"), Stage::Fragment, &single).unwrap();
+    assert_eq!(array.code, expected.code);
+    assert_eq!((array.num_textures, array.num_samplers), (9, 8));
+    assert_eq!((expected.num_textures, expected.num_samplers), (9, 8));
+    // The second uniform buffer.
+    assert_eq!(array.ubo_ranges.iter().map(|range| range.block).collect::<Vec<_>>(), [1]);
+
+    let compile = |spirv: &[u8], slot| compile_spirv(spirv, Stage::Compute, &[map(0, storage, slot, 0)]).unwrap();
+    assert_eq!(compile(include_bytes!("fixtures/storage-image-array.comp.spv"), 1).code,
+        compile(include_bytes!("fixtures/storage-image-array-expected.comp.spv"), 3).code);
+}
+
+#[test]
+fn a_dynamic_texture_index_is_an_error() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = [RawBindingMap { set: 0, binding: 0, flat_slot: 0, kind: 5, sampler_slot: 0 }];
+    // The driver does not report shaderSampledImageArrayDynamicIndexing.
+    assert!(compile_spirv(include_bytes!("fixtures/descriptor-arrays-dynamic.frag.spv"), Stage::Fragment, &map).is_err());
+}

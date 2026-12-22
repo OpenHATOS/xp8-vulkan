@@ -236,11 +236,12 @@ struct BufferView {
 #[derive(Clone)]
 struct ComputePipeline {
     shader: Arc<PipelineShader>,
-    bindings: Vec<ComputeDescriptorBinding>,
+    bindings: Vec<DescriptorBinding>,
 }
 
-#[derive(Clone)]
-struct ComputeDescriptorBinding {
+/// The slot of one descriptor. An array has one of these for each element.
+#[derive(Clone, Copy, Debug)]
+struct DescriptorBinding {
     map: RawBindingMap,
     array_element: u32,
 }
@@ -340,8 +341,8 @@ fn stencil_face_from_vk(face: vk::StencilOpState) -> StencilFaceState {
 struct GraphicsPipeline {
     vs: Arc<PipelineShader>,
     fs: Arc<PipelineShader>,
-    vs_bindings: Vec<RawBindingMap>,
-    fs_bindings: Vec<RawBindingMap>,
+    vs_bindings: Vec<DescriptorBinding>,
+    fs_bindings: Vec<DescriptorBinding>,
     vertex_bindings: Vec<VertexBinding>,
     vertex_attributes: Vec<VertexAttribute>,
     topology: u32,
@@ -5148,12 +5149,40 @@ fn standard_border_color_index(border_color: vk::BorderColor) -> Option<u32> {
     }
 }
 
+/// Take the slots of a binding from the table of a stage.
+fn take_slots(next: &mut u32, count: u32, limit: u32) -> Result<u32, vk::Result> {
+    let first = *next;
+    *next = first.checked_add(count).filter(|end| *end <= limit)
+        .ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
+    Ok(first)
+}
+
+/// The entry of a binding for the compiler, and one entry for each descriptor.
+fn add_binding(
+    map: RawBindingMap,
+    count: u32,
+    bindings: &mut Vec<RawBindingMap>,
+    descriptors: &mut Vec<DescriptorBinding>,
+) {
+    bindings.push(map);
+    descriptors.extend((0..count).map(|array_element| DescriptorBinding {
+        map: RawBindingMap {
+            flat_slot: map.flat_slot + array_element,
+            sampler_slot: map.sampler_slot + array_element,
+            ..map
+        },
+        array_element,
+    }));
+}
+
+/// Slot numbers for the compiler, and one entry for each descriptor.
 fn graphics_binding_maps(
     layout: &PipelineLayout,
     stage: vk::ShaderStageFlags,
     stage_local: bool,
-) -> Result<Vec<RawBindingMap>, vk::Result> {
+) -> Result<(Vec<RawBindingMap>, Vec<DescriptorBinding>), vk::Result> {
     let mut bindings = Vec::new();
+    let mut descriptors = Vec::new();
     let mut ubo_next = 0u32;
     let mut ssbo_next = 0u32;
     let mut texture_next = 0u32;
@@ -5163,58 +5192,34 @@ fn graphics_binding_maps(
             if stage_local && !lb.stages.intersects(stage) {
                 continue;
             }
-            if lb.count != 1 {
-                return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-            }
             let Some(kind) = graphics_binding_kind(lb.ty) else {
                 return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
             };
             let (flat_slot, sampler_slot) = match kind {
-                BindingKind::Ubo => {
-                    if ubo_next >= STAGE_UBOS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
-                    let s = ubo_next;
-                    ubo_next += 1;
-                    (s, 0)
-                }
-                BindingKind::Ssbo => {
-                    if ssbo_next >= STAGE_SSBOS {
-                        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-                    }
-                    // The matched shim lowers read-only graphics SSBO loads
-                    // through reserved GPU pointer slots (17..24). Ordinary
-                    // UBOs and push constants retain slots 0..16.
-                    let s = 17 + ssbo_next;
-                    ssbo_next += 1;
-                    (s, 0)
-                }
-                BindingKind::SampledImage | BindingKind::StorageImage => {
-                    if texture_next >= STAGE_TEXTURES { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
-                    let s = texture_next;
-                    texture_next += 1;
-                    (s, 0)
-                }
+                BindingKind::Ubo => (take_slots(&mut ubo_next, lb.count, STAGE_UBOS)?, 0),
+                // The matched shim lowers read-only graphics SSBO loads
+                // through reserved GPU pointer slots (17..24). Ordinary
+                // UBOs and push constants retain slots 0..16.
+                BindingKind::Ssbo => (17 + take_slots(&mut ssbo_next, lb.count, STAGE_SSBOS)?, 0),
+                BindingKind::SampledImage | BindingKind::StorageImage =>
+                    (take_slots(&mut texture_next, lb.count, STAGE_TEXTURES)?, 0),
                 BindingKind::Sampler => {
-                    if sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
-                    let s = sampler_next;
-                    sampler_next += 1;
-                    (s, s)
+                    let slot = take_slots(&mut sampler_next, lb.count, STAGE_SAMPLERS)?;
+                    (slot, slot)
                 }
-                BindingKind::CombinedImageSampler => {
-                    if texture_next >= STAGE_TEXTURES || sampler_next >= STAGE_SAMPLERS { return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT); }
-                    let t = texture_next;
-                    let s = sampler_next;
-                    texture_next += 1;
-                    sampler_next += 1;
-                    (t, s)
-                }
+                BindingKind::CombinedImageSampler => (
+                    take_slots(&mut texture_next, lb.count, STAGE_TEXTURES)?,
+                    take_slots(&mut sampler_next, lb.count, STAGE_SAMPLERS)?,
+                ),
             };
-            bindings.push(RawBindingMap {
+            let map = RawBindingMap {
                 set: set_idx as u32,
                 binding: lb.binding,
                 flat_slot,
                 kind: if kind == BindingKind::Ssbo { BindingKind::Ubo as u32 } else { kind as u32 },
                 sampler_slot,
-            });
+            };
+            add_binding(map, lb.count, &mut bindings, &mut descriptors);
         }
     }
     let push_stages = if stage_local { stage } else { vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT };
@@ -5223,9 +5228,9 @@ fn graphics_binding_maps(
         if ubo_next > 16 {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
-        bindings.push(push_binding(ubo_next));
+        add_binding(push_binding(ubo_next), 1, &mut bindings, &mut descriptors);
     }
-    Ok(bindings)
+    Ok((bindings, descriptors))
 }
 
 unsafe extern "system" fn vkCreateGraphicsPipelines(
@@ -5593,11 +5598,11 @@ unsafe fn create_single_graphics_pipeline(
         return Err(vk::Result::ERROR_UNKNOWN);
     };
     let stage_local = stage_descriptor_maps_enabled();
-    let vs_bindings = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, stage_local)?;
-    let fs_bindings = graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, stage_local)?;
+    let (vs_maps, vs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, stage_local)?;
+    let (fs_maps, fs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, stage_local)?;
     if settings::get().debug {
-        eprintln!("a5vk: graphics VS mappings {vs_bindings:?}");
-        eprintln!("a5vk: graphics FS mappings {fs_bindings:?}");
+        eprintln!("a5vk: graphics VS mappings {vs_maps:?}");
+        eprintln!("a5vk: graphics FS mappings {fs_maps:?}");
     }
     let Some(vs_spirv) = state.shader_modules.get(&vs_module).cloned() else {
         return Err(vk::Result::ERROR_UNKNOWN);
@@ -5606,7 +5611,7 @@ unsafe fn create_single_graphics_pipeline(
         return Err(vk::Result::ERROR_UNKNOWN);
     };
     let vs = match compile_spirv_specialized(
-        &vs_spirv, Stage::Vertex, &vs_bindings, &vs_entry, &vs_spec,
+        &vs_spirv, Stage::Vertex, &vs_maps, &vs_entry, &vs_spec,
     ) {
         Ok(shader) => shader,
         Err(error) => {
@@ -5620,7 +5625,7 @@ unsafe fn create_single_graphics_pipeline(
         vs.clone()
     } else {
         match compile_spirv_specialized(
-            &fs_spirv, Stage::Fragment, &fs_bindings, &fs_entry, &fs_spec,
+            &fs_spirv, Stage::Fragment, &fs_maps, &fs_entry, &fs_spec,
         ) {
             Ok(shader) => shader,
             Err(error) => {
@@ -6654,7 +6659,7 @@ unsafe extern "system" fn vkCreateComputePipelines(
 fn compute_binding_maps(
     layout: &PipelineLayout,
     stage_local: bool,
-) -> Result<(Vec<RawBindingMap>, Vec<ComputeDescriptorBinding>), vk::Result> {
+) -> Result<(Vec<RawBindingMap>, Vec<DescriptorBinding>), vk::Result> {
     let mut bindings = Vec::new();
     let mut descriptor_bindings = Vec::new();
     let mut ubo_next = 0u32;
@@ -6670,55 +6675,32 @@ fn compute_binding_maps(
             let Some(kind) = compute_binding_kind(lb.ty) else {
                 return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
             };
-            let (next, limit) = match kind {
-                BindingKind::Ubo => (&mut ubo_next, STAGE_UBOS),
-                BindingKind::Ssbo => (&mut ssbo_next, STAGE_SSBOS),
-                BindingKind::StorageImage if lb.count == 1 => (&mut image_next, STAGE_STORAGE_IMAGES),
-                BindingKind::SampledImage | BindingKind::CombinedImageSampler
-                    if lb.count == 1 => (&mut texture_next, STAGE_TEXTURES),
-                BindingKind::Sampler if lb.count == 1 => (&mut sampler_next, STAGE_SAMPLERS),
-                _ => return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT),
-            };
-            let slot = *next;
-            let Some(end) = slot.checked_add(lb.count) else {
-                return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-            };
-            if end > limit {
-                return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-            }
-            *next = end;
-            let sampler_slot = match kind {
-                BindingKind::CombinedImageSampler => {
-                    if sampler_next >= STAGE_SAMPLERS {
-                        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-                    }
-                    let sampler = sampler_next;
-                    sampler_next += 1;
-                    sampler
+            let (flat_slot, sampler_slot) = match kind {
+                BindingKind::Ubo => (take_slots(&mut ubo_next, lb.count, STAGE_UBOS)?, 0),
+                BindingKind::Ssbo => (take_slots(&mut ssbo_next, lb.count, STAGE_SSBOS)?, 0),
+                BindingKind::StorageImage => (take_slots(&mut image_next, lb.count, STAGE_STORAGE_IMAGES)?, 0),
+                BindingKind::SampledImage => (take_slots(&mut texture_next, lb.count, STAGE_TEXTURES)?, 0),
+                BindingKind::Sampler => {
+                    let slot = take_slots(&mut sampler_next, lb.count, STAGE_SAMPLERS)?;
+                    (slot, slot)
                 }
-                BindingKind::Sampler => slot,
-                _ => 0,
+                BindingKind::CombinedImageSampler => (
+                    take_slots(&mut texture_next, lb.count, STAGE_TEXTURES)?,
+                    take_slots(&mut sampler_next, lb.count, STAGE_SAMPLERS)?,
+                ),
             };
             let map = RawBindingMap {
                 set: set_idx as u32,
                 binding: lb.binding,
-                flat_slot: slot,
+                flat_slot,
                 kind: kind as u32,
                 sampler_slot,
             };
-            bindings.push(map);
-            for array_element in 0..lb.count {
-                descriptor_bindings.push(ComputeDescriptorBinding {
-                    map: RawBindingMap { flat_slot: slot + array_element, ..map },
-                    array_element,
-                });
-            }
+            add_binding(map, lb.count, &mut bindings, &mut descriptor_bindings);
         }
     }
     if layout.push_ranges.iter().any(|range| range.stage_flags.contains(vk::ShaderStageFlags::COMPUTE)) {
-        let map = push_binding(ubo_next);
-        bindings.push(map);
-        descriptor_bindings.push(ComputeDescriptorBinding { map, array_element: 0 });
+        add_binding(push_binding(ubo_next), 1, &mut bindings, &mut descriptor_bindings);
     }
     Ok((bindings, descriptor_bindings))
 }
@@ -7943,7 +7925,7 @@ fn storage_image_format(format: vk::Format) -> Option<StorageImageFormat> {
 fn resolve_storage_image(
     state: &DeviceState,
     bound_sets: &[(u32, BoundDescriptorSet)],
-    binding: &ComputeDescriptorBinding,
+    binding: &DescriptorBinding,
     shader: &compiler::CompiledShader,
 ) -> Result<(StorageImageBinding, u32), vk::Result> {
     let map = &binding.map;
@@ -8029,8 +8011,8 @@ fn execute_dispatch(
     let mut ubo_resolved = Vec::new();
     let mut storage_images = Vec::new();
     let sampled_bindings: Vec<_> = pipeline.bindings.iter()
-        .map(|binding| binding.map)
-        .filter(|map| map.kind != BindingKind::StorageImage as u32)
+        .copied()
+        .filter(|binding| binding.map.kind != BindingKind::StorageImage as u32)
         .collect();
     let texture_state = resolve_stage_textures(state, &sampled_bindings, bound_sets, shader)?;
     for binding in &pipeline.bindings {
@@ -8631,7 +8613,7 @@ fn prepare_push_ubo<'a>(
 
 fn resolve_stage_ubos(
     state: &DeviceState,
-    bindings: &[RawBindingMap],
+    bindings: &[DescriptorBinding],
     bound_sets: &[(u32, BoundDescriptorSet)],
     shader: &compiler::CompiledShader,
     code_iova: u64,
@@ -8642,11 +8624,11 @@ fn resolve_stage_ubos(
             || (shader.num_ubos > 0 && slot < shader.num_ubos)
     };
     let mut resolved = Vec::new();
-    for map in bindings {
+    for DescriptorBinding { map, array_element } in bindings {
         if is_push_binding(map) || map.kind != BindingKind::Ubo as u32 || !needed(map.flat_slot) {
             continue;
         }
-        match resolve_buffer_descriptor(state, bound_sets, map, 0) {
+        match resolve_buffer_descriptor(state, bound_sets, map, *array_element) {
             Ok(descriptor) => resolved.push((map.flat_slot, descriptor)),
             // Reserved graphics storage pointers must be backed before the
             // shader executes a global read. Fail closed on missing sets or
@@ -8735,7 +8717,7 @@ fn resolve_image_binding(
 
 fn resolve_stage_textures(
     state: &DeviceState,
-    bindings: &[RawBindingMap],
+    bindings: &[DescriptorBinding],
     bound_sets: &[(u32, BoundDescriptorSet)],
     shader: &compiler::CompiledShader,
 ) -> Result<StageTextureState, vk::Result> {
@@ -8747,8 +8729,8 @@ fn resolve_stage_textures(
     if result.textures.is_empty() && result.samplers.is_empty() {
         return Ok(result);
     }
-    let bound_image = |map: &RawBindingMap| resolve_image_binding(state, bound_sets, map, 0);
-    for map in bindings {
+    for DescriptorBinding { map, array_element } in bindings {
+        let bound_image = |map: &RawBindingMap| resolve_image_binding(state, bound_sets, map, *array_element);
         if map.kind == BindingKind::SampledImage as u32
             || map.kind == BindingKind::CombinedImageSampler as u32
         {
@@ -8757,7 +8739,7 @@ fn resolve_stage_textures(
                 continue;
             }
             if map.kind == BindingKind::SampledImage as u32 {
-                if let Some(view) = resolve_texel_view(state, bound_sets, map, 0, vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER)? {
+                if let Some(view) = resolve_texel_view(state, bound_sets, map, *array_element, vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER)? {
                     result.textures[slot] = pack_texel_buffer_descriptor(&view)?;
                     result.memory_ids.push(view.buffer.memory_id);
                     continue;
@@ -9182,8 +9164,8 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     if state.hazards.cache_dirty() {
         flush_hazards_for_cpu(state, false)?;
     }
-    let vs_push_slot = pipeline.vs_bindings.iter().find(|map| is_push_binding(map)).map(|map| map.flat_slot);
-    let fs_push_slot = pipeline.fs_bindings.iter().find(|map| is_push_binding(map)).map(|map| map.flat_slot);
+    let vs_push_slot = pipeline.vs_bindings.iter().find(|b| is_push_binding(&b.map)).map(|b| b.map.flat_slot);
+    let fs_push_slot = pipeline.fs_bindings.iter().find(|b| is_push_binding(&b.map)).map(|b| b.map.flat_slot);
     let vs_push = prepare_push_ubo(state, vs, vs_push_slot, push_constants.as_deref(), Stage::Vertex)?;
     let fs_push = prepare_push_ubo(state, fs, fs_push_slot, push_constants.as_deref(), Stage::Fragment)?;
     let uniforms_span = trace::span("draw:uniforms");
@@ -10689,7 +10671,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey) -> Resu
             vs,
             fs: PipelineShader::new(fs),
             vs_bindings: Vec::new(),
-            fs_bindings: vec![push_binding(0)],
+            fs_bindings: vec![DescriptorBinding { map: push_binding(0), array_element: 0 }],
             vertex_bindings: Vec::new(),
             vertex_attributes: Vec::new(),
             topology,
@@ -12718,7 +12700,7 @@ mod tests {
             ]))],
             push_ranges: Vec::new(),
         };
-        let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap();
+        let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap().0;
         assert_eq!(maps.iter().map(|m| (m.binding, m.flat_slot, m.kind)).collect::<Vec<_>>(),
             [(0, 17, 0), (1, 18, 0), (2, 0, 0)]);
         if settings::get().compiler_lib.is_some() {
@@ -12749,8 +12731,8 @@ mod tests {
             set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: vec![vk::PushConstantRange { stage_flags: fragment, offset: 0, size: 16 }],
         };
-        let vs = graphics_binding_maps(&layout, vertex, true).unwrap();
-        let fs = graphics_binding_maps(&layout, fragment, true).unwrap();
+        let vs = graphics_binding_maps(&layout, vertex, true).unwrap().0;
+        let fs = graphics_binding_maps(&layout, fragment, true).unwrap().0;
         assert_eq!(vs[0].binding, 0);
         assert_eq!(vs[15].flat_slot, 15);
         assert_eq!(fs[0].binding, 16);
@@ -12786,6 +12768,32 @@ mod tests {
     }
 
     #[test]
+    fn each_array_element_has_its_slot() {
+        let all = vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE;
+        let binding = |binding, ty, count| LayoutBinding { binding, ty, count, stages: all };
+        let layout = PipelineLayout {
+            set_layouts: vec![Arc::new(DescriptorLayout::from(vec![
+                binding(0, vk::DescriptorType::SAMPLER, 2),
+                binding(1, vk::DescriptorType::COMBINED_IMAGE_SAMPLER, 3),
+                binding(2, vk::DescriptorType::SAMPLED_IMAGE, 2),
+                binding(3, vk::DescriptorType::UNIFORM_BUFFER, 2),
+            ]))],
+            push_ranges: vec![vk::PushConstantRange { stage_flags: all, offset: 0, size: 16 }],
+        };
+        for (maps, descriptors) in [
+            graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, true).unwrap(),
+            compute_binding_maps(&layout, true).unwrap(),
+        ] {
+            assert_eq!(maps.iter().map(|m| (m.flat_slot, m.sampler_slot)).collect::<Vec<_>>(),
+                [(0, 0), (0, 2), (3, 0), (0, 0), (2, 0)]);
+            let slots: Vec<_> = descriptors.iter().filter(|d| d.map.binding == 1 && d.map.set == 0)
+                .map(|d| (d.array_element, d.map.flat_slot, d.map.sampler_slot)).collect();
+            assert_eq!(slots, [(0, 0, 2), (1, 1, 3), (2, 2, 4)]);
+            assert_eq!(descriptors.len(), 2 + 3 + 2 + 2 + 1);
+        }
+    }
+
+    #[test]
     fn a_set_can_reach_each_descriptor_limit_and_not_pass_it() {
         let l = physical_limits();
         for (ty, per_stage, per_set) in [
@@ -12798,7 +12806,7 @@ mod tests {
             let full = layout_with_each_stage(ty, per_stage);
             let over = layout_with_each_stage(ty, per_stage + 1);
             for stage in [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT] {
-                assert_eq!(graphics_binding_maps(&full, stage, true).unwrap().len() as u32, per_stage);
+                assert_eq!(graphics_binding_maps(&full, stage, true).unwrap().0.len() as u32, per_stage);
                 assert!(graphics_binding_maps(&over, stage, true).is_err());
             }
             assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
@@ -12838,8 +12846,8 @@ mod tests {
             set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: Vec::new(),
         };
-        let vs = graphics_binding_maps(&layout, vertex, true).unwrap();
-        let fs = graphics_binding_maps(&layout, fragment, true).unwrap();
+        let vs = graphics_binding_maps(&layout, vertex, true).unwrap().0;
+        let fs = graphics_binding_maps(&layout, fragment, true).unwrap().0;
         assert_eq!(vs[15].flat_slot, 15);
         assert_eq!(fs[0].flat_slot, 0);
         assert_eq!(fs[15].sampler_slot, 15);

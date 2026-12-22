@@ -74,6 +74,23 @@ static bool find_slot(const struct lower_ctx *ctx, unsigned set,
     return false;
 }
 
+/* Find the variable of a descriptor deref and the position in its array.
+ * Vulkan permits one array level. The driver does not report dynamic
+ * indexing, so an index that is not constant is an error. */
+static nir_variable *descriptor_variable(nir_deref_instr *deref, uint32_t *element)
+{
+    *element = 0;
+    if (deref && deref->deref_type == nir_deref_type_array) {
+        nir_deref_instr *array = nir_deref_instr_parent(deref);
+        if (!array || !nir_src_is_const(deref->arr.index) ||
+            nir_src_as_uint(deref->arr.index) >= glsl_get_length(array->type))
+            return NULL;
+        *element = nir_src_as_uint(deref->arr.index);
+        deref = array;
+    }
+    return deref && deref->deref_type == nir_deref_type_var ? deref->var : NULL;
+}
+
 /* A5xx has no bindless texture descriptor registers.  Resolve Vulkan's
  * separate texture/sampler derefs to fixed per-stage hardware table slots,
  * which ir3 then encodes as S2EN immediates. */
@@ -83,14 +100,17 @@ struct tex_lower_ctx {
     uint32_t num_samplers;
 };
 
-static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_variable *var,
+static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_deref_instr *deref,
                            bool sampler, bool *is_combined,
-                           uint32_t *slot, uint32_t *combined_sampler)
+                           uint32_t *slot, uint32_t *paired)
 {
-    uint32_t flat = 0, kind = 0, samp = 0;
+    uint32_t flat = 0, kind = 0, samp = 0, element = 0;
+    nir_variable *var = descriptor_variable(deref, &element);
     if (!var || !find_slot(ctx->bindings, var->data.descriptor_set,
                            var->data.binding, &flat, &kind, &samp))
         return false;
+    flat += element;
+    samp += element;
     if (is_combined)
         *is_combined = (kind == A5VK_BINDING_COMBINED_IMAGE_SAMPLER);
     if (sampler) {
@@ -100,6 +120,7 @@ static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_variable *var,
         }
         if (kind == A5VK_BINDING_COMBINED_IMAGE_SAMPLER) {
             *slot = samp;
+            *paired = flat;
             return true;
         }
     } else {
@@ -107,8 +128,7 @@ static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_variable *var,
             kind == A5VK_BINDING_STORAGE_IMAGE ||
             kind == A5VK_BINDING_COMBINED_IMAGE_SAMPLER) {
             *slot = flat;
-            if (combined_sampler)
-                *combined_sampler = samp;
+            *paired = samp;
             return true;
         }
     }
@@ -152,9 +172,8 @@ static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
     int idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
     if (idx >= 0) {
         nir_deref_instr *deref = nir_src_as_deref(tex->src[idx].src);
-        nir_variable *var = deref ? nir_deref_instr_get_variable(deref) : NULL;
         uint32_t slot = 0;
-        if (lower_tex_slot(ctx, var, false, &texture_combined, &slot,
+        if (lower_tex_slot(ctx, deref, false, &texture_combined, &slot,
                            &combined_sampler)) {
             tex->texture_index = slot;
             ctx->num_textures = MAX2(ctx->num_textures, slot + 1);
@@ -166,20 +185,15 @@ static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
     idx = nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref);
     if (idx >= 0) {
         nir_deref_instr *deref = nir_src_as_deref(tex->src[idx].src);
-        nir_variable *var = deref ? nir_deref_instr_get_variable(deref) : NULL;
         bool sampler_combined = false;
         uint32_t slot = 0, tex_slot = 0;
-        if (lower_tex_slot(ctx, var, true, &sampler_combined, &slot,
+        if (lower_tex_slot(ctx, deref, true, &sampler_combined, &slot,
                            &tex_slot)) {
             tex->sampler_index = slot;
             ctx->num_samplers = MAX2(ctx->num_samplers, slot + 1);
             if (sampler_combined && !have_texture) {
-                uint32_t flat = 0, kind = 0, samp = 0;
-                if (find_slot(ctx->bindings, var->data.descriptor_set,
-                              var->data.binding, &flat, &kind, &samp)) {
-                    tex->texture_index = flat;
-                    ctx->num_textures = MAX2(ctx->num_textures, flat + 1);
-                }
+                tex->texture_index = tex_slot;
+                ctx->num_textures = MAX2(ctx->num_textures, tex_slot + 1);
             }
             nir_tex_instr_remove_src(tex, idx);
             have_sampler = true;
@@ -494,10 +508,10 @@ static bool lower_storage_images(nir_builder *b, nir_instr *instr, void *data)
         return false;
     }
 
-    nir_deref_instr *deref = nir_src_as_deref(intr->src[0]);
-    if (!deref || deref->deref_type != nir_deref_type_var)
+    uint32_t element = 0;
+    nir_variable *var = descriptor_variable(nir_src_as_deref(intr->src[0]), &element);
+    if (!var)
         return false;
-    nir_variable *var = deref->var;
     enum pipe_format format = nir_intrinsic_format(intr);
     if (format == PIPE_FORMAT_NONE)
         format = var->data.image.format;
@@ -506,6 +520,7 @@ static bool lower_storage_images(nir_builder *b, nir_instr *instr, void *data)
     if (!find_slot(ctx, var->data.descriptor_set, var->data.binding,
                    &slot, &kind, NULL))
         return false;
+    slot += element;
     if (dim == GLSL_SAMPLER_DIM_BUF && kind == A5VK_BINDING_SSBO)
         return lower_storage_texel_buffer(b, intr, slot, format);
     if ((dim != GLSL_SAMPLER_DIM_1D && dim != GLSL_SAMPLER_DIM_2D &&
@@ -643,6 +658,12 @@ static bool has_unlowered_resources(nir_shader *nir)
     nir_foreach_function_impl(impl, nir) {
         nir_foreach_block(block, impl) {
             nir_foreach_instr(instr, block) {
+                if (instr->type == nir_instr_type_tex) {
+                    const nir_tex_instr *tex = nir_instr_as_tex(instr);
+                    if (nir_tex_instr_src_index(tex, nir_tex_src_texture_deref) >= 0 ||
+                        nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref) >= 0)
+                        return true;
+                }
                 if (instr->type != nir_instr_type_intrinsic)
                     continue;
                 const nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
