@@ -26,7 +26,8 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # The packaging scripts need GNU coreutils 9.5 or later (mv --exchange).
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -131,7 +132,7 @@ jobs:
   release:
     if: github.ref_type == 'tag'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
