@@ -18,6 +18,7 @@ pub struct Settings {
     pub batch_stats: bool,
     pub op_profile: bool,
     pub op_profile_frames: u64,
+    pub trace: Option<PathBuf>,
     pub dump_dir: Option<PathBuf>,
     pub devcoredump_root: PathBuf,
     pub frame_log: Option<PathBuf>,
@@ -83,6 +84,7 @@ impl Settings {
                 .and_then(|value| value.parse().ok())
                 .filter(|frames| *frames > 0)
                 .unwrap_or(30),
+            trace: path("A5VK_TRACE").filter(|path| !path.as_os_str().is_empty()),
             dump_dir: path("A5VK_DUMP_DIR"),
             devcoredump_root: path("A5VK_DEVCOREDUMP_ROOT")
                 .unwrap_or_else(|| "/sys/class/devcoredump".into()),
@@ -141,6 +143,7 @@ mod tests {
             batch_stats: false,
             op_profile: false,
             op_profile_frames: 30,
+            trace: None,
             dump_dir: None,
             devcoredump_root: "/sys/class/devcoredump".into(),
             frame_log: None,

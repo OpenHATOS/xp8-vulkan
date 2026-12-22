@@ -31,6 +31,7 @@ pub mod query_pool;
 mod queue;
 pub mod settings;
 pub mod sync;
+pub mod trace;
 pub mod transfer;
 pub mod wayland;
 pub mod wsi;
