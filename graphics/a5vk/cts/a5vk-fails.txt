@@ -8,15 +8,12 @@
 #
 # info.*, alpha_to_coverage*, raster_samples: issue #30.
 # descriptor_copy.compute.sampler_*: border colors in compute, issue #65.
-# descriptor_copy.graphics.storage_texel_buffer_*: issue #66.
 
 dEQP-VK.info.device_features,Fail
 dEQP-VK.info.device_properties,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array1,Fail
-dEQP-VK.binding_model.descriptor_copy.graphics.storage_texel_buffer_1,Fail
-dEQP-VK.binding_model.descriptor_copy.graphics.storage_texel_buffer_5,Fail
 dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage.samples_2.alpha_invisible_check_depth,Fail
 dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage.samples_4.alpha_invisible_check_depth,Fail
 dEQP-VK.pipeline.monolithic.multisample.alpha_to_coverage_no_color_attachment.samples_2.alpha_opaque,Fail
