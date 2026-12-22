@@ -177,6 +177,7 @@ fn blob_into_compiled_shader(blob: CompiledShaderBlob) -> CompiledShader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn request_validation_rejects_malformed_spec_constants() {
