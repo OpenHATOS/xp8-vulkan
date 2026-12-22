@@ -5,6 +5,7 @@
 //! the AArch64 musl cross-build does not depend on a libdrm development
 //! package.
 
+use crate::settings;
 use std::ffi::CString;
 use std::io;
 use std::os::fd::RawFd;
@@ -279,9 +280,7 @@ pub struct MsmDevice {
 impl MsmDevice {
     /// Open the default MSM render node and verify that it is an Adreno 508.
     pub fn open_default() -> io::Result<Arc<Self>> {
-        let path = std::env::var_os("A5VK_DRM_RENDER_NODE")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("/dev/dri/renderD128"));
+        let path = settings::get().render_node.clone();
         Self::open_path(&path)
     }
 

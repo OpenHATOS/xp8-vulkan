@@ -3,6 +3,46 @@
 This is the operator workflow for the private `a5vk-rs` Vulkan ICD. It is host-side
 reference material for Milestone 4/5; the ICD never depends on the OTel client.
 
+## Environment switches
+
+The driver reads every switch once per process, at the first use
+(`drivers/a5vk/src/settings.rs`). A later change to the environment has no
+effect. "Set" means that any value, also `0`, turns the switch on. A host test
+compares this list with the code.
+
+| Switch | Default | Effect |
+|---|---|---|
+| `A5VK_DEBUG` | not set | Set: trace errors, shaders, pipelines, draws and fences to stderr |
+| `A5VK_PROFILE` | not set | Set: print submit, wait and acquire averages |
+| `A5VK_BATCH_STATS` | not set | Set: print batch statistics |
+| `A5VK_OP_PROFILE` | not set | Set: print the time per named span |
+| `A5VK_OP_PROFILE_FRAMES` | 30 | Presents between two span reports |
+| `A5VK_DUMP_DIR` | not set | Directory for a copy of each submitted command stream |
+| `A5VK_DEVCOREDUMP_ROOT` | `/sys/class/devcoredump` | Where a device-lost report looks for core dumps |
+| `XP8_ICED_FRAME_LOG` | not set | File for present times (CSV) |
+| `A5VK_DRM_RENDER_NODE` | `/dev/dri/renderD128` | GPU render node |
+| `A5VK_COMPILER_LIB` | the installed shim | Path of the shader compiler shim |
+| `A5VK_COMPILER_WORKER` | not set | Path of the compiler worker; not set or empty: compile in the process |
+| `A5VK_COMPILER_TIMEOUT_MS` | 10000 | Time limit for the worker, 100 to 300000 |
+| `A5VK_BC` | on | `0`: do not advertise BC texture formats |
+| `A5VK_D24S8` | on | `0`: do not advertise `D24_UNORM_S8_UINT` |
+| `A5VK_CUBE_ARRAY` | on | `0`: do not advertise cube arrays |
+| `A5VK_SAMPLED_MSAA` | on | `0`: do not advertise sampled multisample images |
+| `A5VK_OCCLUSION_PRECISE` | off | `1`: advertise precise occlusion queries |
+| `A5VK_STAGE_DESCRIPTOR_MAPS` | off | `1`: number descriptors for each shader stage |
+| `A5VK_CACHE_SHADER_CODE` | on | `0`: upload shader code for each use |
+| `A5VK_CACHE_DRAW_BOS` | on for draws, off for barriers | `0`: off for both; `1`: on for both |
+| `A5VK_CACHE_DRAW_MAPPINGS` | on | `0`: map draw buffers for each use |
+| `A5VK_REUSE_UBO_MAPPINGS` | off | `1`: read uniform data through the application's mapping |
+| `A5VK_FLUSH_EVERY_SUBMIT` | on | `0`: no full cache flush after each graphics submit |
+| `A5VK_DEFER_REDUNDANT_BARRIERS` | off | `1`: skip a barrier when no cache is dirty |
+| `A5VK_CPU_CLEAR` | not set | Set: clear attachments on the CPU |
+| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU |
+| `A5VK_NO_DMABUF` | not set | Set: present through shared memory |
+| `A5VK_LRZ_RESET` | on | `0`: do not reset the LRZ state for each draw |
+| `A5VK_CCU_CNTL` | `56080` | Hexadecimal `RB_CCU_CNTL` for draws |
+| `A5VK_BLIT2D_CCU_CNTL` | `10000000` | Hexadecimal `RB_CCU_CNTL` for 2D blits |
+
 ## Device-lost reporting
 
 When `a5vk` submits work, it waits synchronously for the `drm/msm` fence. If the

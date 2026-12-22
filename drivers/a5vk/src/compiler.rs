@@ -3,6 +3,7 @@
 //! The shim is loaded at runtime from the private ICD directory so the Rust
 //! ICD remains loadable (and testable) when the compiler is not present.
 
+use crate::settings;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::ptr;
@@ -258,10 +259,8 @@ impl Drop for Compiler {
 static COMPILER: Mutex<Option<LoadedCompiler>> = Mutex::new(None);
 
 fn compiler_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("A5VK_COMPILER_LIB") {
-        return PathBuf::from(path);
-    }
-    PathBuf::from("/usr/local/lib/xp8-vulkan/liba5vk_compiler.so")
+    settings::get().compiler_lib.clone()
+        .unwrap_or_else(|| PathBuf::from("/usr/local/lib/xp8-vulkan/liba5vk_compiler.so"))
 }
 
 unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &[u8]) -> Result<T, String> {
@@ -361,16 +360,16 @@ pub fn compile_spirv_specialized(
     if spec_constants.len() % 4 != 0 || spec_constants.len() > u32::MAX as usize {
         return Err("invalid specialization constant word count".to_string());
     }
-    if let Some(worker_path) = worker::worker_binary_path() {
+    if let Some(worker_path) = settings::get().compiler_worker.as_deref() {
         return worker::compile_via_worker(
-            &worker_path,
+            worker_path,
             &compiler_path(),
             spirv,
             stage,
             bindings,
             entry_point,
             spec_constants,
-            worker::worker_timeout(),
+            settings::get().compiler_timeout,
         );
     }
     load_compiler()?;

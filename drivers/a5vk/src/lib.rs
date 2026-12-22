@@ -26,6 +26,7 @@ pub mod pipeline_cache;
 pub mod pm4;
 pub mod query_pool;
 mod queue;
+pub mod settings;
 pub mod sync;
 pub mod transfer;
 pub mod wayland;
