@@ -25,6 +25,7 @@ use crate::compute::{
 };
 use crate::diagnostics;
 use crate::graphics::{
+    batch_completion_seqno, COMPLETION_SEQNO,
     emit_graphics_completion, emit_graphics_with_query, emit_graphics_with_query_and_border,
     standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat,
     DepthFormat, DepthState, DepthTarget, DrawParameters, GraphicsJob, StencilFaceState,
@@ -597,6 +598,16 @@ fn op_span_name(op: &CommandOp) -> &'static str {
         | CommandOp::EndQuery { .. }
         | CommandOp::CopyQueryPoolResults { .. } => "op:Query",
         CommandOp::Draw { .. } => "op:Draw",
+    }
+}
+
+/// Whether draws that wait in the batch can stay there while `op` runs. A
+/// pending barrier only changes state that the next draw reads on the CPU.
+fn stays_in_draw_batch(op: &CommandOp, pending_barriers: bool) -> bool {
+    match op {
+        CommandOp::Draw { .. } => true,
+        CommandOp::Barrier { .. } => pending_barriers,
+        _ => false,
     }
 }
 
@@ -7664,6 +7675,15 @@ fn submit_and_wait(
 /// per-draw streams (a few hundred dwords each) without reallocation.
 const BATCH_COMMAND_SIZE: u64 = 1 << 20;
 
+/// Draws in one submit when barriers do not end a batch. The kernel resets
+/// the GPU when one submit runs for more than about 500 ms: an a5xx has no
+/// progress check. Freedreno has the same limit for merged submits.
+const MAX_PENDING_BATCH_DRAWS: usize = 128;
+
+fn batch_is_full(offset: u64, stream_bytes: u64, capacity: u64, draws: usize, pending_barriers: bool) -> bool {
+    offset + stream_bytes > capacity || (pending_barriers && draws >= MAX_PENDING_BATCH_DRAWS)
+}
+
 /// Append one draw's PM4 stream to the batched command BO and return the byte
 /// offset and the BO index for its `DrmMsmGemSubmitCmd`. Flushes and restarts
 /// when the stream would overflow the reused BO.
@@ -7685,7 +7705,10 @@ fn append_draw_to_batch(
         state.draw_batch.commands = Some(bo);
     }
     let commands = state.draw_batch.commands.as_ref().unwrap().clone();
-    if state.draw_batch.offset + stream_bytes > commands.gem.size() {
+    if batch_is_full(
+        state.draw_batch.offset, stream_bytes, commands.gem.size(),
+        state.draw_batch.cmds.len(), settings::get().pending_barriers,
+    ) {
         flush_draw_batch(state)?;
         return append_draw_to_batch(state, msm, stream, reuse_draw_bos);
     }
@@ -9268,7 +9291,12 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     let mut b = Pm4Builder::new();
     b.append_stream(&prelude);
     b.append_stream(&stream);
-    emit_graphics_completion(&mut b, flush_iova, flush_every_submit, depth_target.is_some())
+    let first_seqno = if settings::get().pending_barriers {
+        batch_completion_seqno(state.draw_batch.cmds.len())
+    } else {
+        COMPLETION_SEQNO
+    };
+    emit_graphics_completion(&mut b, flush_iova, first_seqno, flush_every_submit, depth_target.is_some())
         .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
     let stream = b.into_dwords();
     diagnostics::dump_command_stream("graphics", &stream);
@@ -9793,7 +9821,7 @@ fn execute_depth_buffer_image_copy(
                     .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
                 let mut b = Pm4Builder::new();
                 b.append_stream(&stream);
-                emit_graphics_completion(&mut b, completion_iova, true, true)
+                emit_graphics_completion(&mut b, completion_iova, COMPLETION_SEQNO, true, true)
                     .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
                 let dwords = b.into_dwords();
                 diagnostics::dump_command_stream("depth_upload", &dwords);
@@ -10430,7 +10458,7 @@ fn execute_depth_image_to_image(
                 .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
             let mut b = Pm4Builder::new();
             b.append_stream(&stream);
-            emit_graphics_completion(&mut b, completion_iova, true, true)
+            emit_graphics_completion(&mut b, completion_iova, COMPLETION_SEQNO, true, true)
                 .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
             let dwords = b.into_dwords();
             diagnostics::dump_command_stream("depth_blit", &dwords);
@@ -11042,6 +11070,10 @@ fn execute_barrier(
     if cache.is_empty() {
         return Ok(());
     }
+    if settings::get().pending_barriers {
+        state.hazards.defer_barrier(cache);
+        return Ok(());
+    }
     // Every DRM job is synchronous. With no unflushed GPU writes, a cache
     // invalidation can wait until the next graphics/compute stream, both
     // of which invalidate UCHE before any shader reads. Keep dirty-state
@@ -11238,7 +11270,7 @@ fn execute_submissions(
         for ops in commands {
             state.active_occlusion_query = None;
             for op in ops {
-                if !matches!(&op, CommandOp::Draw { .. }) {
+                if !stays_in_draw_batch(&op, settings::get().pending_barriers) {
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
                     }
@@ -12659,6 +12691,27 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pending_barrier_stays_in_the_draw_batch() {
+        let barrier = CommandOp::Barrier { images: Vec::new(), cache: CacheAction::default() };
+        assert!(stays_in_draw_batch(&barrier, true));
+        assert!(!stays_in_draw_batch(&barrier, false));
+        // Work on the CPU always ends the batch.
+        let fill = CommandOp::FillBuffer { buffer: 1, offset: 0, size: 4, value: 0 };
+        assert!(!stays_in_draw_batch(&fill, true));
+    }
+
+    #[test]
+    fn a_batch_without_barrier_submits_has_a_draw_limit() {
+        assert!(!batch_is_full(0, 100, 1000, MAX_PENDING_BATCH_DRAWS - 1, true));
+        assert!(batch_is_full(0, 100, 1000, MAX_PENDING_BATCH_DRAWS, true));
+        assert!(!batch_is_full(0, 100, 1000, MAX_PENDING_BATCH_DRAWS, false));
+        for pending in [false, true] {
+            assert!(!batch_is_full(900, 100, 1000, 1, pending));
+            assert!(batch_is_full(901, 100, 1000, 1, pending));
+        }
+    }
+
     #[test]
     fn dynamic_graphics_storage_layout_matches_real_shader_lowering() {
         let layout = PipelineLayout {
