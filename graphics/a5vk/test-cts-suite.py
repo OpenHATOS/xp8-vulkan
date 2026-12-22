@@ -2,6 +2,7 @@
 
 import argparse
 import importlib.util
+import fnmatch
 import io
 import json
 import os
@@ -243,7 +244,9 @@ class RunTests(unittest.TestCase):
                 return reply(next(boots).encode() + b"\n")
             self.commands.append(command)
             if "ls -d" in command:
-                return reply(old_stage)
+                pattern = command.split("ls -d ", 1)[1].split()[0]
+                names = old_stage.decode().split()
+                return reply("".join(f"{n}\n" for n in names if fnmatch.fnmatchcase(n, pattern)).encode())
             if "sha256sum" in command:
                 return reply(b"1" * 64 + b"  deqp-vk\n")
             if "guard-status 2>" in command:
@@ -290,8 +293,8 @@ class RunTests(unittest.TestCase):
         self.assertFalse(any("rm -rf" in command for command in self.commands))
 
     def test_earlier_run_on_the_phone_refuses_to_start(self):
-        with self.assertRaisesRegex(RuntimeError, "a5vk-cts-old"):
-            self.run_with(old_stage=b"/tmp/a5vk-cts-old\n")
+        with self.assertRaisesRegex(RuntimeError, "a5vk-cts-0123456789ab"):
+            self.run_with(old_stage=b"/tmp/a5vk-cts-0123456789ab\n")
 
     def test_recorded_hashes_are_of_the_staged_bytes(self):
         inputs = suite.read_inputs(self.args)
