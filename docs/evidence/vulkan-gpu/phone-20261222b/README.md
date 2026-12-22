@@ -11,7 +11,7 @@ tests. There was no GPU fault, and the shell process did not restart.
 |---|---|---|---|---|
 | Smoke list | 38 | 2 | 9 | `smoke.*` |
 | The groups of issue #25 | 466 | 180 | 39 | `issue25.*` |
-| Render passes with several subpasses | 21 | 9 | 15 | `subpasses.*` |
+| Render passes with several subpasses | 23 | 9 | 13 | `subpasses.*` |
 
 - Smoke list: the same result for each case as in the first run of the day.
   The two failures are issue #30.

@@ -1,0 +1,25 @@
+{
+  "caselist_cases": 1300,
+  "cases_sha256": "85c7a4ea646639f7ebc280291e8afb552f67859744c14161a0bd364b6c00bf73",
+  "fraction": "1/1",
+  "cts_revision": "bd3cef040530c66b56a7ad0dbb4d853e44588d5b",
+  "deqp_vk_sha256": "8122a4ba93c84da1281a70dc386a94b69ede21cd7f058706059dec9329dc18c6",
+  "deqp_runner_sha256": "4e8a13a4eecadd4c32c0f957e5762a49e26751d95a9173435acb9f1de77482d7",
+  "runtime_sha256": {
+    "libvulkan_a5vk.so": "dc0e32ec2d9917185bd6940f4bf1d54224403cab9f7e364ad5d8ca984b4c9c01",
+    "liba5vk_compiler.so": "a564436cd384137622c8cd60e6e4448b9d886c0e26f17f27fc234c118f68dfa8",
+    "a5vk-compiler-worker": "25a096993ef8afe10927bc1a506895acec8797fdcdefd8545972529fbb5c7ad7"
+  },
+  "expectations_sha256": {
+    "a5vk-fails.txt": "4e5c88b8ef97a55b1189329eb5a1e1f274903bf423882634195bd4f2a29b7720",
+    "a5vk-flakes.txt": "ef804c5fc4c03fcf789cc0a3722ced4ccbea1954d9283c5575f4e8783b2155e8",
+    "a5vk-skips.txt": "f1c03038d60d9a4a8017740780243b666b7323ab6355630077422817d036b512"
+  },
+  "kernel": "7.2.15-xp8-xp8-ipa2",
+  "guard_status": "completed 0",
+  "counts": {
+    "Pass": 232,
+    "Skip": 1068
+  },
+  "result": "match"
+}
