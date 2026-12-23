@@ -1,11 +1,12 @@
-//! Deferred execution for submissions which may wait on a future host signal.
-//! An idle queue uses the existing synchronous fast path. When work must be
-//! deferred, a single drain thread preserves submission order and exits once
-//! the pending queue is empty.
+//! The queue thread. Submissions and presents run on it in order, so the
+//! application does not wait for them. The thread starts with the first job
+//! and stays until the device is destroyed. With `A5VK_ASYNC_SUBMIT=0`, only
+//! submissions that wait for a later host signal use it.
 
 use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 type Work = Box<dyn FnOnce() + Send + 'static>;
 
@@ -13,6 +14,7 @@ type Work = Box<dyn FnOnce() + Send + 'static>;
 struct Pending {
     jobs: VecDeque<Work>,
     active: bool,
+    stop: bool,
     generation: u64,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -21,6 +23,8 @@ struct Pending {
 struct Shared {
     pending: Mutex<Pending>,
     idle: Condvar,
+    /// A new job, or the request to stop.
+    work: Condvar,
 }
 
 #[derive(Clone, Default)]
@@ -40,19 +44,14 @@ impl QueueExecutor {
     pub(crate) fn enqueue(&self, work: Work) -> io::Result<()> {
         let mut pending = self.shared.pending.lock().unwrap();
         pending.jobs.try_reserve(1).map_err(io::Error::other)?;
-        if !pending.active {
-            // The old drain has already released this mutex permanently.
-            // Join it before replacing its handle, so no worker can survive
-            // device destruction or eventual ICD unload.
-            if let Some(thread) = pending.thread.take() {
-                let _ = thread.join();
-            }
+        if pending.thread.is_none() {
             let shared = self.shared.clone();
             pending.thread = Some(std::thread::Builder::new().name("a5vk-queue".into())
                 .spawn(move || drain(&shared))?);
-            pending.active = true;
         }
+        pending.active = true;
         pending.jobs.push_back(work);
+        self.shared.work.notify_one();
         Ok(())
     }
 
@@ -61,9 +60,22 @@ impl QueueExecutor {
         while pending.active {
             pending = self.shared.idle.wait(pending).unwrap();
         }
-        if let Some(thread) = pending.thread.take() {
+    }
+
+    /// Complete all jobs and end the thread, so that it cannot survive the
+    /// device or an unload of the driver.
+    pub(crate) fn shutdown(&self) {
+        self.wait_idle();
+        let thread = {
+            let mut pending = self.shared.pending.lock().unwrap();
+            pending.stop = true;
+            self.shared.work.notify_all();
+            pending.thread.take()
+        };
+        if let Some(thread) = thread {
             let _ = thread.join();
         }
+        self.shared.pending.lock().unwrap().stop = false;
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -85,20 +97,33 @@ impl QueueExecutor {
         }
         (pending.generation != observed).then_some(pending.generation)
     }
+
+    /// The same, for `timeout` or less.
+    pub(crate) fn wait_for_progress_timeout(&self, observed: u64, timeout: Duration) {
+        let pending = self.shared.pending.lock().unwrap();
+        let _ = self.shared.idle.wait_timeout_while(pending, timeout, |pending| {
+            pending.active && pending.generation == observed
+        });
+    }
 }
 
 fn drain(shared: &Shared) {
     loop {
         let job = {
             let mut pending = shared.pending.lock().unwrap();
-            match pending.jobs.pop_front() {
-                Some(job) => job,
-                None => {
+            loop {
+                if let Some(job) = pending.jobs.pop_front() {
+                    break job;
+                }
+                if pending.active {
                     pending.active = false;
                     pending.generation = pending.generation.wrapping_add(1);
                     shared.idle.notify_all();
+                }
+                if pending.stop {
                     return;
                 }
+                pending = shared.work.wait(pending).unwrap();
             }
         };
         // A queued submission catches execution panics and marks its device
@@ -140,7 +165,46 @@ mod tests {
         assert_eq!(sync.wait_fences(&[3], true, 1_000_000_000), vk::Result::SUCCESS);
         executor.wait_idle();
         assert!(!executor.busy());
+        executor.shutdown();
         assert!(executor.shared.pending.lock().unwrap().thread.is_none());
+    }
+
+    #[test]
+    fn one_thread_runs_all_jobs_until_shutdown() {
+        let executor = QueueExecutor::default();
+        let ids = Arc::new(Mutex::new(Vec::new()));
+        let run = |executor: &QueueExecutor| {
+            let ids = ids.clone();
+            executor.enqueue(Box::new(move || ids.lock().unwrap().push(std::thread::current().id()))).unwrap();
+            executor.wait_idle();
+        };
+        run(&executor);
+        run(&executor);
+        executor.shutdown();
+        // The queue also works again after a shutdown.
+        run(&executor);
+        executor.shutdown();
+        let ids = ids.lock().unwrap();
+        assert_eq!(ids.len(), 3);
+        assert_eq!(ids[0], ids[1]);
+    }
+
+    #[test]
+    fn a_progress_wait_has_a_time_limit() {
+        let executor = QueueExecutor::default();
+        let sync = Arc::new(SyncState::default());
+        sync.insert_event(1).unwrap();
+        let worker = sync.clone();
+        let observed = executor.generation();
+        executor.enqueue(Box::new(move || {
+            assert_eq!(worker.wait_events(&[1], u64::MAX), vk::Result::SUCCESS);
+        })).unwrap();
+        executor.wait_for_progress_timeout(observed, Duration::from_millis(1));
+        assert!(executor.busy());
+        sync.set_event(1).unwrap();
+        executor.wait_for_progress_timeout(observed, Duration::from_secs(10));
+        assert_ne!(executor.generation(), observed);
+        executor.shutdown();
     }
 
     #[test]

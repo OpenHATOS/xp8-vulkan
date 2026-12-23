@@ -49,6 +49,8 @@ pub struct Settings {
     pub defer_redundant_barriers: bool,
     /// Barriers submit nothing; see `HazardTracker::defer_barrier`.
     pub pending_barriers: bool,
+    /// Submissions and presents run on the queue thread.
+    pub async_submit: bool,
     pub cpu_clear: bool,
     pub shader_depth_copy: bool,
     pub no_dmabuf: bool,
@@ -115,6 +117,7 @@ impl Settings {
             flush_every_submit: unless_zero("A5VK_FLUSH_EVERY_SUBMIT"),
             defer_redundant_barriers: only_one("A5VK_DEFER_REDUNDANT_BARRIERS"),
             pending_barriers: unless_zero("A5VK_PENDING_BARRIERS"),
+            async_submit: unless_zero("A5VK_ASYNC_SUBMIT"),
             cpu_clear: present("A5VK_CPU_CLEAR"),
             shader_depth_copy: !unless_zero("A5VK_CPU_DEPTH_COPY"),
             no_dmabuf: present("A5VK_NO_DMABUF"),
@@ -175,6 +178,7 @@ mod tests {
             flush_every_submit: true,
             defer_redundant_barriers: false,
             pending_barriers: true,
+            async_submit: true,
             cpu_clear: false,
             shader_depth_copy: false,
             no_dmabuf: false,
