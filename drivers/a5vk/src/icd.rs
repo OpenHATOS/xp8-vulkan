@@ -24,6 +24,7 @@ use crate::compute::{
     SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload,
 };
 use crate::diagnostics;
+use crate::gpu_time;
 use crate::graphics::{
     batch_completion_seqno, COMPLETION_SEQNO,
     emit_graphics_completion, emit_graphics_with_query, emit_graphics_with_query_and_border,
@@ -139,6 +140,9 @@ struct DeviceState {
     draw_commands: Option<Arc<DrawScratch>>,
     draw_completion: Option<Arc<DrawScratch>>,
     draw_batch: DrawBatch,
+    gpu_times: Option<Arc<DrawScratch>>,
+    current_pass: Option<gpu_time::Pass>,
+    passes_traced: u64,
     hazards: HazardTracker,
     lost_reason: Option<String>,
     /// The kernel's fault count for this device after the last wait.
@@ -578,6 +582,9 @@ enum CommandOp {
         instance_count: u32,
         first_instance: u32,
     },
+    /// Only with tracing on: a render pass of this size starts, or the last
+    /// one ended. It does nothing on the GPU.
+    TracePass { extent: Option<(u32, u32)> },
 }
 
 fn op_span_name(op: &CommandOp) -> &'static str {
@@ -600,6 +607,7 @@ fn op_span_name(op: &CommandOp) -> &'static str {
         | CommandOp::EndQuery { .. }
         | CommandOp::CopyQueryPoolResults { .. } => "op:Query",
         CommandOp::Draw { .. } => "op:Draw",
+        CommandOp::TracePass { .. } => "op:TracePass",
     }
 }
 
@@ -607,7 +615,7 @@ fn op_span_name(op: &CommandOp) -> &'static str {
 /// pending barrier only changes state that the next draw reads on the CPU.
 fn stays_in_draw_batch(op: &CommandOp, pending_barriers: bool) -> bool {
     match op {
-        CommandOp::Draw { .. } => true,
+        CommandOp::Draw { .. } | CommandOp::TracePass { .. } => true,
         CommandOp::Barrier { .. } => pending_barriers,
         _ => false,
     }
@@ -636,6 +644,7 @@ fn op_name(op: &CommandOp) -> &'static str {
         CommandOp::EndQuery { .. } => "EndQuery",
         CommandOp::CopyQueryPoolResults { .. } => "CopyQueryPoolResults",
         CommandOp::Draw { .. } => "Draw",
+        CommandOp::TracePass { .. } => "TracePass",
     }
 }
 
@@ -764,6 +773,13 @@ impl CommandBuffer {
 }
 
 impl DeviceState {
+    /// The draws that follow belong to a new render pass, or to none.
+    fn trace_pass(&mut self, extent: Option<(u32, u32)>) {
+        self.passes_traced += u64::from(extent.is_some());
+        let serial = self.passes_traced;
+        self.current_pass = extent.map(|(width, height)| gpu_time::Pass { serial, width, height });
+    }
+
     fn next_handle(&mut self) -> u64 {
         let handle = self.next_id.max(1);
         self.next_id = handle.checked_add(1).unwrap_or(1);
@@ -3040,7 +3056,18 @@ struct DrawBatch {
     offset: u64,
     bos: Vec<DrmMsmGemSubmitBo>,
     cmds: Vec<DrmMsmGemSubmitCmd>,
+    /// Only with tracing on: where each render pass starts in `cmds`.
+    marks: Vec<gpu_time::Mark>,
     post: Vec<PostDraw>,
+}
+
+impl DrawBatch {
+    /// The next command belongs to `pass`.
+    fn mark(&mut self, pass: Option<gpu_time::Pass>) {
+        if self.marks.last().is_none_or(|mark| mark.pass != pass) {
+            self.marks.push(gpu_time::Mark { first: self.cmds.len(), pass });
+        }
+    }
 }
 
 /// Each draw waits for its DRM fence while holding DeviceState's mutex.
@@ -3285,6 +3312,9 @@ unsafe extern "system" fn vkCreateDevice(
         draw_commands: None,
         draw_completion: None,
         draw_batch: DrawBatch::default(),
+        gpu_times: None,
+        current_pass: None,
+        passes_traced: 0,
         hazards: HazardTracker::new(),
         lost_reason: None,
         gpu_faults: 0,
@@ -4763,6 +4793,9 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
         .map(|subpass| subpass_targets(subpass, &fb.attachments, &state.image_views, &state.images))
         .collect();
     trace::count("passes", 1);
+    if trace::enabled() {
+        cb.ops.push(CommandOp::TracePass { extent: cb.render_extent });
+    }
     trace::count("pass_pixels", u64::from(info.render_area.extent.width) * u64::from(info.render_area.extent.height));
     if diagnostics::op_profile_enabled() {
         let format_of = |view_id: Option<&u64>| view_id.and_then(|id| state.image_views.get(id))
@@ -4817,6 +4850,9 @@ unsafe extern "system" fn vkCmdEndRenderPass(command_buffer: vk::CommandBuffer) 
             cb.finish_subpass();
             cb.pending_subpasses.clear();
             cb.render_extent = None;
+            if trace::enabled() {
+                cb.ops.push(CommandOp::TracePass { extent: None });
+            }
         }
     }
 }
@@ -7819,12 +7855,44 @@ fn submit_and_wait(
     bos: &[DrmMsmGemSubmitBo],
     cmds: &[DrmMsmGemSubmitCmd],
 ) -> Result<u32, vk::Result> {
-    let (submit_name, wait_name) = match stage {
-        "graphics" => ("msm_submit:graphics", "msm_wait:graphics"),
-        "barrier" => ("msm_submit:barrier", "msm_wait:barrier"),
-        "compute" => ("msm_submit:compute", "msm_wait:compute"),
-        _ => ("msm_submit:other", "msm_wait:other"),
+    submit_marked_and_wait(state, stage, msm, bos, cmds, &[])
+}
+
+/// The buffer with the timestamp commands and their values.
+fn gpu_time_buffer(state: &mut DeviceState, msm: &Arc<MsmDevice>) -> Option<Arc<DrawScratch>> {
+    if state.gpu_times.is_none() {
+        let buffer = draw_scratch_bo(msm, &state.iova, &mut None, gpu_time::BUFFER_BYTES, false).ok()?;
+        write_gem_mapped(&buffer.gem, &gpu_time::commands(buffer.iova).ok()?, None).ok()?;
+        state.gpu_times = Some(buffer);
+    }
+    state.gpu_times.clone()
+}
+
+/// Submit and wait. With tracing on, also measure the GPU time of each part
+/// that `marks` gives.
+fn submit_marked_and_wait(
+    state: &mut DeviceState,
+    stage: &str,
+    msm: &Arc<MsmDevice>,
+    bos: &[DrmMsmGemSubmitBo],
+    cmds: &[DrmMsmGemSubmitCmd],
+    marks: &[gpu_time::Mark],
+) -> Result<u32, vk::Result> {
+    let (submit_name, wait_name, gpu_name) = match stage {
+        "graphics" => ("msm_submit:graphics", "msm_wait:graphics", "gpu:graphics"),
+        "barrier" => ("msm_submit:barrier", "msm_wait:barrier", "gpu:barrier"),
+        "compute" => ("msm_submit:compute", "msm_wait:compute", "gpu:compute"),
+        _ => ("msm_submit:other", "msm_wait:other", "gpu:other"),
     };
+    // Without the buffer there are no times, but the work still runs.
+    let times = if trace::enabled() { gpu_time_buffer(state, msm) } else { None };
+    let timed = times.as_ref().map(|buffer| {
+        let mut bos = bos.to_vec();
+        let index = submit_bo_map(&mut bos, buffer.gem.handle(), MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE);
+        let (cmds, parts) = gpu_time::insert(cmds, marks, index as u32);
+        (bos, cmds, parts)
+    });
+    let (bos, cmds) = timed.as_ref().map_or((bos, cmds), |(bos, cmds, _)| (bos, cmds));
     let profile = diagnostics::submit_profile_enabled();
     let submit_start = profile.then(std::time::Instant::now);
     let submit_span = trace::span(submit_name);
@@ -7845,6 +7913,15 @@ fn submit_and_wait(
     }
     if let Some(start) = wait_start {
         diagnostics::record_submit(submit_nanos, start.elapsed().as_nanos() as u64);
+    }
+    if let (Some(buffer), Some((_, _, parts))) = (&times, &timed) {
+        if let Ok(bytes) = read_gem_range_mapped(
+            &buffer.gem, 0, gpu_time::used_bytes(parts.len()), buffer.mapping.as_ref(),
+        ) {
+            for (part, nanos) in parts.iter().zip(gpu_time::durations(&bytes, parts.len())) {
+                trace::gpu(gpu_name, part.pass, nanos);
+            }
+        }
     }
     Ok(fence)
 }
@@ -7909,6 +7986,7 @@ fn append_draw_to_batch(
 fn clear_draw_batch(state: &mut DeviceState) {
     state.draw_batch.bos.clear();
     state.draw_batch.cmds.clear();
+    state.draw_batch.marks.clear();
     state.draw_batch.post.clear();
     state.draw_batch.offset = 0;
 }
@@ -7929,8 +8007,9 @@ fn flush_draw_batch(state: &mut DeviceState) -> Result<(), vk::Result> {
     let bos = std::mem::take(&mut batch.bos);
     let cmds = std::mem::take(&mut batch.cmds);
     let post = std::mem::take(&mut batch.post);
+    let marks = std::mem::take(&mut batch.marks);
     batch.offset = 0;
-    submit_and_wait(state, "graphics", &msm, &bos, &cmds)?;
+    submit_marked_and_wait(state, "graphics", &msm, &bos, &cmds, &marks)?;
     for p in post {
         if p.occlusion_active {
             let bytes = read_gem_range_mapped(&p.completion.gem, 16, 24, p.completion.mapping.as_ref())
@@ -9678,6 +9757,9 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
         let batch = &mut state.draw_batch;
         for (handle, flags) in extra_bos {
             submit_bo_map(&mut batch.bos, handle, flags);
+        }
+        if trace::enabled() {
+            batch.mark(state.current_pass);
         }
         batch.cmds.push(DrmMsmGemSubmitCmd {
             kind: MSM_SUBMIT_CMD_BUF,
@@ -11676,6 +11758,7 @@ fn execute_submissions(
                 }
                 let _op_span = trace::span(op_span_name(&op));
                 match op {
+                    CommandOp::TracePass { extent } => state.trace_pass(extent),
                     CommandOp::SetEvent(id) => {
                         if let Err(result) = flush_pending_gpu_hazards(&mut state, "event") { return result; }
                         if let Err(result) = sync.set_event(id) { return result; }

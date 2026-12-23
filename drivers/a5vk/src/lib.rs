@@ -22,6 +22,7 @@ pub mod diagnostics;
 mod entrypoints;
 mod events;
 pub mod features;
+mod gpu_time;
 pub mod graphics;
 pub mod icd;
 pub mod memory;

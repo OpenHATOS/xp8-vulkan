@@ -72,6 +72,7 @@ Span names have the form `group:name`:
 | `op` | Running a recorded command at submit |
 | `draw` | One part of `op:Draw`: uniform reads, texture descriptors, building the commands, appending them to the batch |
 | `msm_submit`, `msm_wait` | The submit call, and the wait for the GPU |
+| `gpu` | The GPU, for each submit. The command stream measures this time. It is not CPU time, so do not add it to the self times |
 | `flush` | Submitting batched draws or caches before other work |
 | `clear` | Clearing attachments |
 
@@ -88,7 +89,7 @@ real value.
 A record is one line of JSON:
 
 ```json
-{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":4}}
+{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"gpu:graphics":[4,6500,6500,4000,{"0":1,"1":2,"3":1}],"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":2},"gpu_passes":[[2048,2048,1500],[720,1280,5000]]}
 ```
 
 - `v` is the version of the format. `frame` counts the presents of the process.
@@ -98,6 +99,9 @@ A record is one line of JSON:
 - A span has its count, total, self time and maximum in nanoseconds, and a
   histogram. Histogram bucket 0 is below 1 us. Bucket `i` is from 2^(i-1) us to
   below 2^i us. Bucket 23 has no upper limit. Empty buckets are absent.
+- `gpu_passes` has the width, the height and the GPU time in nanoseconds of each
+  render pass, in the order in which they ran. The time includes the clears of
+  the pass if they are draws. A record has at most 256 passes.
 - A span that is open at the end of a frame is in the next record. This is
   always so for `vk:QueuePresent`.
 
@@ -123,8 +127,8 @@ file.
 | `a5vk.span.self_time` | sum, us | `process.pid`, `span.name` |
 | `a5vk.counter` | sum | `process.pid`, `counter.name` |
 
-These are CPU times. `msm_wait` is the time that the CPU waits, not the time
-that the GPU works.
+Spans in the `gpu` group are times that the GPU works. All others are CPU times:
+`msm_wait` is the time that the CPU waits.
 
 ## Device-lost reporting
 
