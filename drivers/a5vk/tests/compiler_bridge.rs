@@ -381,6 +381,16 @@ fn operations_that_the_hardware_does_not_have_are_lowered() {
 }
 
 #[test]
+fn an_invariant_output_keeps_its_operations() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let shader = compile_spirv(include_bytes!("fixtures/invariant.vert.spv"), Stage::Vertex, &[]).unwrap();
+    // Category 3 has mad, which only the unchanged expression needs.
+    assert!(shader.code.chunks_exact(2).any(|words| words[1] >> 29 == 3));
+}
+
+#[test]
 fn a_compute_shader_reports_the_storage_buffers_that_it_uses() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;
