@@ -3750,7 +3750,8 @@ unsafe extern "system" fn vkGetBufferMemoryRequirements(
     let state = device.state.lock().unwrap();
     if let Some(buffer) = state.buffers.get(&buffer.as_raw()) {
         *p_memory_requirements = vk::MemoryRequirements {
-            size: buffer.size.max(4096),
+            // The GPU can load uniform data up to the end of the last unit.
+            size: buffer.size.max(4096).next_multiple_of(UBO_LOAD_BYTES),
             alignment: 4096,
             memory_type_bits: 0b11,
         };
@@ -9491,12 +9492,26 @@ fn padded_ubo_words(bytes: &[u8], size_bytes: u32) -> Vec<u32> {
     data
 }
 
+/// The unit of a load of uniform data by the GPU.
+const UBO_LOAD_BYTES: u64 = 64;
+
+impl ResolvedBuffer {
+    /// The bytes from the start of the descriptor that the GPU can read: up to
+    /// the end of the last load unit. Buffers have an alignment of 4096, so
+    /// the bytes after a short buffer are its own padding. After a short
+    /// descriptor, they are other data of its buffer. A robust read outside
+    /// the descriptor can return both.
+    fn readable_size(&self) -> u64 {
+        (self.gpu_addr + self.size).next_multiple_of(UBO_LOAD_BYTES) - self.gpu_addr
+    }
+}
+
 /// The range as a load by the GPU, or `None` if the CPU must copy it: the GPU
 /// cannot add the zeros after a buffer that is too short.
 fn gpu_ubo_data(descriptor: &ResolvedBuffer, range: &compiler::UboRange) -> Option<UboData> {
     let address = descriptor.gpu_addr.checked_add(u64::from(range.start_bytes))?;
-    let inside = u64::from(range.start_bytes) + u64::from(range.size_bytes) <= descriptor.size;
-    (inside && address % 16 == 0 && range.size_bytes % 64 == 0)
+    let inside = u64::from(range.start_bytes) + u64::from(range.size_bytes) <= descriptor.readable_size();
+    (inside && address % 16 == 0 && u64::from(range.size_bytes) % UBO_LOAD_BYTES == 0)
         .then_some(UboData::Memory { address, vec4s: range.size_bytes / 16 })
 }
 
@@ -9519,6 +9534,19 @@ fn buffer_ubo_upload(
             return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data });
         }
     }
+    let words = read_ubo_words(state, descriptor, range, available)?;
+    Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data: UboData::Words(words) })
+}
+
+/// Read the first `available` bytes of a range on the CPU, with zeros after
+/// them. This waits for the GPU.
+fn read_ubo_words(
+    state: &mut DeviceState,
+    descriptor: &ResolvedBuffer,
+    range: &compiler::UboRange,
+    available: u64,
+) -> Result<Vec<u32>, vk::Result> {
+    trace::count("cpu_uniform_reads", 1);
     finish_buffer_copies(state)?;
     let copy_len = u64::from(range.size_bytes).min(available);
     let memory = state.memories.get(&descriptor.memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -9530,10 +9558,7 @@ fn buffer_ubo_upload(
         copy_len,
         mapping,
     ).map_err(|_| vk::Result::ERROR_UNKNOWN)?;
-    Ok(UboUpload {
-        dst_offset_vec4: range.offset_bytes / 16,
-        data: UboData::Words(padded_ubo_words(&bytes, range.size_bytes)),
-    })
+    Ok(padded_ubo_words(&bytes, range.size_bytes))
 }
 
 struct PushUbo {
@@ -9733,15 +9758,13 @@ fn copy_short_ubos(
     let mut copies = Vec::new();
     for (slot, buffer) in resolved {
         let extent = shader.ubo_extents.get(*slot as usize).copied().unwrap_or(0);
-        if *slot >= shader.num_ubos || buffer.size >= u64::from(extent) {
+        if *slot >= shader.num_ubos || buffer.readable_size() >= u64::from(extent) {
             continue;
         }
         // The buffer is too short, so this is a copy with zeros after it.
-        let UboData::Words(words) = buffer_ubo_upload(state, buffer, &compiler::UboRange {
+        let words = read_ubo_words(state, buffer, &compiler::UboRange {
             block: *slot, offset_bytes: 0, start_bytes: 0, size_bytes: extent,
-        })?.data else {
-            return Err(vk::Result::ERROR_UNKNOWN);
-        };
+        }, buffer.size)?;
         let (gem, addr) = alloc_bo(&state.msm, &state.iova, u64::from(extent), MSM_BO_WC)
             .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
         write_gem(&gem, &words).map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
@@ -14833,8 +14856,10 @@ mod tests {
         let buffer = |size| ResolvedBuffer { memory_id: 1, memory_offset: 0, gpu_addr: 0x1_0000_0040, size };
         let range = compiler::UboRange { block: 0, offset_bytes: 0, start_bytes: 64, size_bytes: 128 };
         assert_eq!(gpu_ubo_data(&buffer(192), &range), Some(UboData::Memory { address: 0x1_0000_0080, vec4s: 8 }));
-        // The GPU would read past the end, where the shader must see zeros.
-        assert_eq!(gpu_ubo_data(&buffer(191), &range), None);
+        // The rest of the last unit is padding or other data of the buffer.
+        assert!(gpu_ubo_data(&buffer(129), &range).is_some());
+        // The GPU would read a unit that can belong to other memory.
+        assert_eq!(gpu_ubo_data(&buffer(128), &range), None);
         assert_eq!(gpu_ubo_data(&buffer(192), &compiler::UboRange { size_bytes: 32, ..range }), None);
     }
 
