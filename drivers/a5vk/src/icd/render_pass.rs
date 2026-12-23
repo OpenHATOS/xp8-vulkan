@@ -340,7 +340,7 @@ pub(super) fn build(description: &Description) -> Result<RenderPass, vk::Result>
             _ => return Err(UNSUPPORTED),
         });
     }
-    // The views that use each attachment, or `None` if no subpass does.
+    // The views that used each attachment so far, or `None` if no subpass did.
     let mut used = vec![None; description.attachments.len()];
     let mut subpasses = Vec::with_capacity(description.subpasses.len());
     for subpass in &description.subpasses {
@@ -349,11 +349,17 @@ pub(super) fn build(description: &Description) -> Result<RenderPass, vk::Result>
             .chain(subpass.colors.iter().copied())
             .chain(subpass.resolves.iter().copied())
             .chain([subpass.depth]);
+        let mut first_uses = Vec::new();
         for index in references.filter(|&index| index != UNUSED) {
             // A resolve index is checked above; this does not rely on that.
             let entry = used.get_mut(index as usize).ok_or(INVALID)?;
+            let views = subpass.view_mask & !entry.unwrap_or(0);
+            if entry.is_none() || views != 0 {
+                first_uses.push((index, views));
+            }
             *entry = Some(entry.unwrap_or(0) | subpass.view_mask);
         }
+        first_uses.sort_unstable();
         subpasses.push(Subpass {
             resolves: subpass.colors.iter().zip(&subpass.resolves)
                 .map(|(&color, &resolve)| (color, resolve))
@@ -362,6 +368,7 @@ pub(super) fn build(description: &Description) -> Result<RenderPass, vk::Result>
             depth_attachment: (subpass.depth != UNUSED).then_some(subpass.depth),
             color_attachments: subpass.colors.clone(),
             view_mask: subpass.view_mask,
+            first_uses,
         });
     }
     description.check_views()?;
@@ -377,7 +384,6 @@ pub(super) fn build(description: &Description) -> Result<RenderPass, vk::Result>
         stencil_load_ops: load(|attachment| attachment.stencil_load_op),
         attachment_samples,
         subpasses,
-        attachment_views: used.iter().map(|used| used.unwrap_or(0)).collect(),
     })
 }
 
@@ -859,6 +865,116 @@ mod tests {
             assert_eq!(states[1].iter().filter(|op| op.starts_with("resolve")).collect::<Vec<_>>(), [
                 "resolve 0>1 [(8, 4, 16, 8, 0, 1)]",
                 "resolve 0>1 [(8, 4, 16, 8, 1, 1)]",
+            ]);
+        }
+    }
+
+    /// The load operation is at the start of the first subpass that uses the
+    /// attachment: as color, resolve, depth or input attachment.
+    #[test]
+    fn a_clear_is_recorded_at_the_first_subpass_of_its_attachment() {
+        let device = TestDevice::new();
+        let color = vk::ImageAspectFlags::COLOR;
+        let spec = Spec {
+            attachments: vec![(COLOR, X1), (COLOR, X4), (COLOR, X1), (DEPTH, X4), (COLOR, X1), (COLOR, X1)],
+            subpasses: vec![
+                subpass(&[0]),
+                SpecSubpass { resolves: vec![2], depth: 3, ..subpass(&[1]) },
+                // Attachment 4 is only an input. Attachment 5 has no use.
+                SpecSubpass { inputs: vec![(0, color), (4, color)], ..subpass(&[0]) },
+            ],
+            dependencies: vec![],
+            correlated: vec![],
+        };
+        let pass = create_2(device.0, &spec).unwrap();
+        let framebuffer = device.framebuffer(pass, &spec);
+        for khr in [false, true] {
+            // The application can free the values after the begin.
+            let mut values = clear_values::<6>();
+            let states = {
+                let pointer = values.as_mut_ptr();
+                let mut begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+                    .render_area(rect(8, 4, 16, 8));
+                (begin.clear_value_count, begin.p_clear_values) = (6, pointer);
+                let mut states = Vec::new();
+                let (_pool, handle) = device.command_buffer();
+                record_with(handle, &begin, 3, khr, || {
+                    // SAFETY: the values are alive, and no command runs now.
+                    unsafe { pointer.write_bytes(0xff, 6) };
+                    let cb = command_buffer_from_handle(handle).unwrap();
+                    states.push(cb.ops.iter().filter_map(|op| match op {
+                        CommandOp::ClearAttachmentRects { value, .. } => Some(value[0]),
+                        _ => None,
+                    }).collect::<Vec<_>>());
+                });
+                states
+            };
+            // One attachment is used first in subpass 0, three in subpass 1,
+            // and one in subpass 2.
+            assert_eq!(states, [vec![1], vec![1, 2, 3, 4], vec![1, 2, 3, 4, 5], vec![1, 2, 3, 4, 5]]);
+        }
+    }
+
+    #[test]
+    fn a_view_is_cleared_at_the_first_subpass_that_has_it() {
+        let device = TestDevice::new();
+        let spec = Spec {
+            attachments: vec![(COLOR, X1), (COLOR, X1)],
+            subpasses: vec![
+                SpecSubpass { view_mask: 0b01, ..subpass(&[0]) },
+                SpecSubpass { view_mask: 0b11, ..subpass(&[0]) },
+                SpecSubpass { view_mask: 0b10, ..subpass(&[1]) },
+            ],
+            dependencies: vec![],
+            correlated: vec![],
+        };
+        let pass = create_2(device.0, &spec).unwrap();
+        let framebuffer = device.framebuffer(pass, &spec);
+        let values = clear_values::<2>();
+        let begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+            .render_area(rect(0, 0, 64, 32)).clear_values(&values);
+        for khr in [false, true] {
+            assert_eq!(operations(&device, &begin, 3, khr), [
+                vec!["clear 0 COLOR 1 [(0, 0, 64, 32, 0, 1)]".to_owned()],
+                vec!["clear 0 COLOR 1 [(0, 0, 64, 32, 1, 1)]".to_owned()],
+                vec!["clear 1 COLOR 2 [(0, 0, 64, 32, 1, 1)]".to_owned()],
+                vec![],
+            ]);
+        }
+    }
+
+    /// The depth and stencil load operations each clear their own aspect.
+    #[test]
+    fn depth_and_stencil_are_cleared_at_their_first_subpass() {
+        let device = TestDevice::new();
+        let (clear, load) = (vk::AttachmentLoadOp::CLEAR, vk::AttachmentLoadOp::LOAD);
+        let attachment = |format, load_op, stencil_load_op| vk::AttachmentDescription::default()
+            .format(format).samples(X1).load_op(load_op).stencil_load_op(stencil_load_op);
+        let format = vk::Format::D24_UNORM_S8_UINT;
+        let attachments = [attachment(format, clear, load), attachment(format, load, clear)];
+        let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
+        let (first, second) = (reference(0), reference(1));
+        let subpasses = [
+            vk::SubpassDescription::default().depth_stencil_attachment(&first),
+            vk::SubpassDescription::default().depth_stencil_attachment(&second),
+        ];
+        let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
+        let mut pass = vk::RenderPass::null();
+        let create = command::<vk::PFN_vkCreateRenderPass>(c"vkCreateRenderPass");
+        assert_eq!(unsafe { create(device.0, &info, ptr::null(), &mut pass) }, vk::Result::SUCCESS);
+        let spec = Spec {
+            attachments: vec![(format, X1); 2], subpasses: vec![], dependencies: vec![], correlated: vec![],
+        };
+        let framebuffer = device.framebuffer(pass, &spec);
+        let value = vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 0.0, stencil: 7 } };
+        let values = [value; 2];
+        let begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+            .render_area(rect(0, 0, 64, 32)).clear_values(&values);
+        for khr in [false, true] {
+            assert_eq!(operations(&device, &begin, 2, khr), [
+                vec!["clear 0 DEPTH 0 [(0, 0, 64, 32, 0, 1)]".to_owned()],
+                vec!["clear 1 STENCIL 0 [(0, 0, 64, 32, 0, 1)]".to_owned()],
+                vec![],
             ]);
         }
     }
