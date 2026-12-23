@@ -1208,3 +1208,49 @@ fn an_image_load_reserves_four_registers() {
     // The GPU writes four components. The first value is still in use.
     assert!(!(second..second + 4).contains(&first), "{loads:?}");
 }
+
+/// Give the output variable of a SPIR-V module the float constant `value` as
+/// its initial value. The variable goes after all constants.
+fn with_output_initializer(spirv: &[u8], value: f32) -> Vec<u8> {
+    const OP_CONSTANT: u32 = 43;
+    const OP_FUNCTION: u32 = 54;
+    const OP_VARIABLE: u32 = 59;
+    const STORAGE_OUTPUT: u32 = 3;
+    let words: Vec<u32> = spirv.chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect();
+    let mut out = words[..5].to_vec();
+    let (mut constant, mut variable) = (None, None);
+    let mut rest = &words[5..];
+    while let Some(&first) = rest.first() {
+        let (instruction, next) = rest.split_at((first >> 16) as usize);
+        rest = next;
+        match first & 0xffff {
+            OP_CONSTANT if instruction[3] == value.to_bits() => constant = Some(instruction[2]),
+            OP_VARIABLE if instruction[3] == STORAGE_OUTPUT => {
+                variable = Some(instruction.to_vec());
+                continue;
+            }
+            OP_FUNCTION => {
+                if let Some(variable) = variable.take() {
+                    out.push(5 << 16 | OP_VARIABLE);
+                    out.extend_from_slice(&variable[1..]);
+                    out.push(constant.unwrap());
+                }
+            }
+            _ => {}
+        }
+        out.extend_from_slice(instruction);
+    }
+    out.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+#[test]
+fn an_output_has_its_initial_value() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let compile = |spirv: &[u8]| compile_spirv(spirv, Stage::Fragment, &[]).unwrap().code;
+    assert_eq!(
+        compile(&with_output_initializer(include_bytes!("fixtures/output-initializer.frag.spv"), 0.25)),
+        compile(include_bytes!("fixtures/output-initializer-expected.frag.spv")),
+    );
+}
