@@ -140,7 +140,7 @@ Done in issue #18, except the two names marked as cheap. These are core 1.1 beha
 
 ### C5. Later items
 
-- **Sync objects for fences and semaphores**, then `KHR_timeline_semaphore` and `KHR_synchronization2` (`vk_sync_timeline.c`, `vk_synchronization.c`). Shares its base with P4. Effort: large.
+- **Sync objects for fences and semaphores**, then `KHR_synchronization2` (`vk_sync_timeline.c`, `vk_synchronization.c`). Shares its base with P4. Effort: large. `KHR_timeline_semaphore` is there, with counters in the driver (#125).
 - **A real pipeline cache** keyed by shader, state and compiler build, kept on disk (`v3dv_pipeline_cache.c`). It cuts start-up and hitching, not the steady frame. a5vk's cache is an empty header. Effort: medium.
 - **A dirty-bit table for dynamic state** (`vk_graphics_state.c`), needed before extended dynamic state. Effort: medium.
 

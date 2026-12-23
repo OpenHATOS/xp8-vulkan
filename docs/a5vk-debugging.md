@@ -304,6 +304,12 @@ Host-side implementation before the phone CTS pass:
 - `VK_KHR_create_renderpass2` is advertised. Both create commands give the same
   internal render pass. Depth and stencil resolve, fragment shading rate and
   multisampled render to single sampled are errors. Not yet run on the phone.
+- `VK_KHR_timeline_semaphore` is advertised. The counters are in the driver:
+  there is no kernel sync object. A submission that waits for a value that is
+  not there yet goes to the queue thread, and the later submissions stay behind
+  it. A signal comes after the GPU has completed the batch. A lost device ends
+  all queue and host waits. `vkSignalSemaphoreKHR` cannot report the loss.
+  Not yet run on the phone.
 - `VK_KHR_push_descriptor`, `VK_KHR_draw_indirect_count` and
   `VK_KHR_maintenance2` are advertised (`vkCmdPushDescriptorSetKHR` stores
   inline descriptor sets on the command buffer; indirect-count reads the count
