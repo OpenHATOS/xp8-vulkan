@@ -39,7 +39,7 @@ use crate::graphics::{
 };
 use crate::memory::{IovaAllocator, IovaLease, MappedRange};
 use crate::sync::SyncState;
-use crate::queue::QueueExecutor;
+use crate::queue::{Lane, QueueExecutor};
 use crate::pipeline_cache::PipelineCaches;
 use crate::descriptor_set::{
     BufferBinding, Descriptor, DescriptorLayout, DescriptorSet, Encoded, EncodedBuffer, EncodedTexelView,
@@ -145,8 +145,14 @@ struct DeviceState {
     control: Option<Control>,
     border_color: Option<(Gem, u64)>,
     draw_commands: Option<Arc<DrawScratch>>,
-    draw_completion: Option<Arc<DrawScratch>>,
     draw_batch: DrawBatch,
+    /// Batches that the GPU has completed, with buffers for the next ones.
+    idle_batches: Vec<DrawBatch>,
+    /// Batches that the completion thread waits for.
+    running_batches: usize,
+    /// The last submit without a wait. The CPU must not use memory that the
+    /// GPU can use before this fence.
+    unwaited_fence: Option<u32>,
     /// The current draw may set `draw_yielded` and return, to let the caller
     /// flush the batch without the device lock. The caller then repeats it.
     draw_can_yield: bool,
@@ -2934,18 +2940,41 @@ enum AcquireWait<R> {
     Release(Arc<Mutex<WaylandTarget>>, R),
 }
 
-/// Do the presents of one `vkQueuePresentKHR` on the queue thread. The
-/// application sees an error at its next acquire or present.
+/// Do the presents of one `vkQueuePresentKHR` on the queue thread, or on the
+/// completion thread if the GPU can still draw the images.
 fn finish_presents(
-    state_lock: &Mutex<DeviceState>,
-    sync: &SyncState,
+    state_lock: &Arc<Mutex<DeviceState>>,
+    sync: &Arc<SyncState>,
     wait_ids: &[u64],
-    presents: &[(u64, u32)],
+    presents: Vec<(u64, u32)>,
     start: Option<std::time::Instant>,
 ) {
     if sync.consume_binary(wait_ids, u64::MAX) != vk::Result::SUCCESS {
         return;
     }
+    let mut state = state_lock.lock().unwrap();
+    if flush_pending_gpu_hazards(&mut state, "barrier").is_err() {
+        return; // The device is lost.
+    }
+    if !settings::get().overlaps_submits() {
+        drop(state);
+        return present_images(state_lock, &presents, start);
+    }
+    let lock = state_lock.clone();
+    let queued = enqueue_completion(&state.executor, sync, state_lock, move || {
+        present_images(&lock, &presents, start);
+    });
+    if queued.is_err() {
+        let _ = state.mark_device_lost("queue present", "the completion thread did not start");
+    }
+}
+
+/// The application sees an error at its next acquire or present.
+fn present_images(
+    state_lock: &Mutex<DeviceState>,
+    presents: &[(u64, u32)],
+    start: Option<std::time::Instant>,
+) {
     let mut state = state_lock.lock().unwrap();
     for &(swapchain, index) in presents {
         if state.is_device_lost() {
@@ -2969,12 +2998,23 @@ fn finish_presents(
 fn enqueue_device_work(
     device: &Device,
     what: &'static str,
-    work: impl FnOnce(&Mutex<DeviceState>, &SyncState) + Send + 'static,
+    work: impl FnOnce(&Arc<Mutex<DeviceState>>, &Arc<SyncState>) + Send + 'static,
 ) -> std::io::Result<()> {
-    let state = device.state.clone();
-    let sync = device.sync.clone();
-    device.executor.enqueue(Box::new(move || {
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&state, &sync)));
+    let (state, sync) = (device.state.clone(), device.sync.clone());
+    let work = catch_device_loss(what, &device.sync, &device.state, move || work(&state, &sync));
+    device.executor.enqueue(Lane::Submit, work)
+}
+
+/// A job that marks the device lost if `work` panics.
+fn catch_device_loss(
+    what: &'static str,
+    sync: &Arc<SyncState>,
+    state: &Arc<Mutex<DeviceState>>,
+    work: impl FnOnce() + Send + 'static,
+) -> Box<dyn FnOnce() + Send> {
+    let (state, sync) = (state.clone(), sync.clone());
+    Box::new(move || {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
         if outcome.is_err() {
             sync.mark_lost();
             let mut guard = state.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -2984,15 +3024,15 @@ fn enqueue_device_work(
             // be able to acquire the mutex after a debug-build unwind.
             state.clear_poison();
         }
-    }))
+    })
 }
 
+/// The caller has completed the pending cache work and the draws.
 fn present_swapchain_image(
     state: &mut DeviceState,
     swapchain_id: u64,
     index: u32,
 ) -> Result<(), vk::Result> {
-    flush_pending_gpu_hazards(state, "barrier")?;
     let (image_id, surface_id, is_dmabuf) = {
         let sc = state.swapchains.get(&swapchain_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
         let image_id = *sc.images.get(index as usize).ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -3120,7 +3160,7 @@ unsafe extern "system" fn vkQueuePresentKHR(
         let queued: Vec<u64> = presents.iter().map(|&(id, _)| id).collect();
         // A present with an error also consumes its semaphores.
         let job = enqueue_device_work(device, "queue present", move |state, sync| {
-            finish_presents(state, sync, &wait_ids, &presents, present_start);
+            finish_presents(state, sync, &wait_ids, presents, present_start);
         });
         if job.is_err() {
             let mut state = device.state.lock().unwrap();
@@ -3146,7 +3186,8 @@ unsafe extern "system" fn vkQueuePresentKHR(
     for i in 0..info.swapchain_count as usize {
         let handle = *info.p_swapchains.add(i);
         let index = *info.p_image_indices.add(i);
-        let result = match present_swapchain_image(&mut state, handle.as_raw(), index) {
+        let result = match flush_pending_gpu_hazards(&mut state, "barrier")
+            .and_then(|()| present_swapchain_image(&mut state, handle.as_raw(), index)) {
             Ok(()) => vk::Result::SUCCESS,
             Err(error) => error,
         };
@@ -3221,6 +3262,8 @@ struct PostDraw {
 #[derive(Default)]
 struct DrawBatch {
     commands: Option<Arc<DrawScratch>>,
+    /// The CPU clears this buffer for each draw, so batches cannot share it.
+    completion: Option<Arc<DrawScratch>>,
     offset: u64,
     bos: Vec<DrmMsmGemSubmitBo>,
     cmds: Vec<DrmMsmGemSubmitCmd>,
@@ -3506,8 +3549,10 @@ unsafe extern "system" fn vkCreateDevice(
         control: Some(control),
         border_color: Some((border_gem, border_iova)),
         draw_commands: None,
-        draw_completion: None,
         draw_batch: DrawBatch::default(),
+        idle_batches: Vec::new(),
+        running_batches: 0,
+        unwaited_fence: None,
         draw_can_yield: false,
         draw_yielded: false,
         gpu_times: None,
@@ -8157,7 +8202,8 @@ fn gpu_time_buffer(state: &mut DeviceState, msm: &Arc<MsmDevice>) -> Option<Arc<
         write_gem_mapped(&buffer.gem, &gpu_time::commands(buffer.iova).ok()?, None).ok()?;
         state.gpu_times = Some(buffer);
     }
-    state.gpu_times.clone()
+    // `finish_submit` gives it back.
+    state.gpu_times.take()
 }
 
 /// A submit that the GPU has not completed yet.
@@ -8180,7 +8226,7 @@ impl InFlight {
             _ => "msm_wait:other",
         });
         let start = diagnostics::submit_profile_enabled().then(std::time::Instant::now);
-        msm.wait_fence(self.fence, 5000)?;
+        msm.wait_fence(self.fence, FENCE_TIMEOUT_MS)?;
         if let Some(start) = start {
             diagnostics::record_submit(self.submit_nanos, start.elapsed().as_nanos() as u64);
         }
@@ -8250,11 +8296,16 @@ fn finish_submit(
     if let Err(err) = waited {
         return Err(state.mark_device_lost(stage, &format!("fence {fence} wait failed: {err}")));
     }
+    // The GPU does the submits in order. Fence numbers can wrap.
+    if state.unwaited_fence.is_some_and(|last| fence.wrapping_sub(last) as i32 >= 0) {
+        state.unwaited_fence = None;
+    }
     let faults = state.msm.queue_faults();
     if let Some(faults) = new_gpu_faults(&mut state.gpu_faults, faults) {
         return Err(state.mark_device_lost(stage, &format!("fence {fence} completed after {faults} GPU fault(s)")));
     }
     if let Some((buffer, parts)) = times {
+        state.gpu_times = Some(buffer.clone());
         let gpu_name = match stage.as_str() {
             "graphics" => "gpu:graphics",
             "barrier" => "gpu:barrier",
@@ -8280,6 +8331,10 @@ const BATCH_COMMAND_SIZE: u64 = 1 << 20;
 /// the GPU when one submit runs for more than about 500 ms: an a5xx has no
 /// progress check. Freedreno has the same limit for merged submits.
 const MAX_PENDING_BATCH_DRAWS: usize = 128;
+/// Submits that the GPU has not completed. Each has its own command buffer of
+/// `BATCH_COMMAND_SIZE`, which the driver keeps for later batches.
+const MAX_RUNNING_BATCHES: usize = 16;
+const FENCE_TIMEOUT_MS: u64 = 5000;
 /// The kernel resets the GPU if a submit takes too long.
 const MAX_BATCH_COPY_BYTES: u64 = 16 << 20;
 
@@ -8348,10 +8403,83 @@ fn clear_draw_batch(state: &mut DeviceState) {
 /// Submit the accumulated draw batch with one fence wait, then run the
 /// deferred occlusion readbacks in draw order. Hazard bookkeeping stays in
 /// `execute_draw` (it models GPU stream order, not submit time).
+///
+/// This also waits for all earlier submits, because the GPU does them in order.
 fn flush_draw_batch(state: &mut DeviceState) -> Result<(), vk::Result> {
-    let Some(flush) = submit_draw_batch(state)? else { return Ok(()) };
+    let Some(flush) = submit_draw_batch(state)? else {
+        let Some(fence) = state.unwaited_fence.take() else { return Ok(()) };
+        let waited = state.msm.wait_fence(fence, FENCE_TIMEOUT_MS);
+        return finish_unwaited(state, fence, waited);
+    };
     let waited = flush.submit.wait(&state.msm);
     finish_draw_batch(state, flush, waited)
+}
+
+fn finish_unwaited(state: &mut DeviceState, fence: u32, waited: std::io::Result<()>) -> Result<(), vk::Result> {
+    waited.map_err(|err| state.mark_device_lost("graphics", &format!("fence {fence} wait failed: {err}")))
+}
+
+/// Submit the batch, but let the completion thread wait for it. The caller can
+/// prepare the next batch at once.
+fn submit_without_wait(
+    state_lock: &Arc<Mutex<DeviceState>>,
+    state: &mut DeviceState,
+) -> Result<(), vk::Result> {
+    let Some(flush) = submit_draw_batch(state)? else { return Ok(()) };
+    let fence = flush.submit.fence;
+    let next = state.idle_batches.pop().unwrap_or_default();
+    state.draw_batch = next;
+    state.running_batches += 1;
+    state.unwaited_fence = Some(fence);
+    let (msm, lock) = (state.msm.clone(), state_lock.clone());
+    enqueue_completion(&state.executor, &state.sync, state_lock, move || {
+        let waited = flush.submit.wait(&msm);
+        let mut state = lock.lock().unwrap();
+        let next = std::mem::take(&mut state.draw_batch);
+        // An error marks the device lost.
+        let result = finish_draw_batch(&mut state, flush, waited);
+        let done = std::mem::replace(&mut state.draw_batch, next);
+        state.running_batches -= 1;
+        if result.is_ok() && state.idle_batches.len() < MAX_RUNNING_BATCHES {
+            state.idle_batches.push(done);
+        }
+    })
+}
+
+/// Submit the batch at a point where the CPU does not need its results. If too
+/// many submits run, first wait until the GPU completes one.
+fn end_draw_batch<'a>(
+    lock: &'a Arc<Mutex<DeviceState>>,
+    mut state: MutexGuard<'a, DeviceState>,
+) -> Result<MutexGuard<'a, DeviceState>, vk::Result> {
+    if !settings::get().overlaps_submits() {
+        return flush_draw_batch_unlocked(lock, state);
+    }
+    while state.running_batches >= MAX_RUNNING_BATCHES {
+        if state.is_device_lost() {
+            return Err(vk::Result::ERROR_DEVICE_LOST);
+        }
+        // A completion changes the count under the lock, then the generation.
+        let executor = state.executor.clone();
+        let generation = executor.generation();
+        drop(state);
+        executor.wait_for_progress(generation);
+        state = lock.lock().unwrap();
+    }
+    submit_without_wait(lock, &mut state)?;
+    Ok(state)
+}
+
+/// Run `work` on the completion thread, after all earlier completions. A panic
+/// there loses the device.
+fn enqueue_completion(
+    executor: &QueueExecutor,
+    sync: &Arc<SyncState>,
+    state_lock: &Arc<Mutex<DeviceState>>,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<(), vk::Result> {
+    executor.enqueue(Lane::Complete, catch_device_loss("queue completion", sync, state_lock, work))
+        .map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)
 }
 
 /// The same, but the application can use the device during the wait. Vulkan
@@ -8365,7 +8493,15 @@ fn flush_draw_batch_unlocked<'a>(
         flush_draw_batch(&mut state)?;
         return Ok(state);
     }
-    let Some(flush) = submit_draw_batch(&mut state)? else { return Ok(state) };
+    let Some(flush) = submit_draw_batch(&mut state)? else {
+        let Some(fence) = state.unwaited_fence.take() else { return Ok(state) };
+        let msm = state.msm.clone();
+        drop(state);
+        let waited = msm.wait_fence(fence, FENCE_TIMEOUT_MS);
+        let mut state = lock.lock().unwrap();
+        finish_unwaited(&mut state, fence, waited)?;
+        return Ok(state);
+    };
     let msm = state.msm.clone();
     drop(state);
     let waited = flush.submit.wait(&msm);
@@ -8433,9 +8569,10 @@ fn finish_draw_batch(
     Ok(())
 }
 
-/// Complete the copies in the batch before the CPU reads a buffer.
+/// Complete the copies in the batch, and all earlier submits, before the CPU
+/// reads a buffer.
 fn finish_buffer_copies(state: &mut DeviceState) -> Result<(), vk::Result> {
-    if state.draw_batch.copied_bytes == 0 {
+    if state.draw_batch.copied_bytes == 0 && state.unwaited_fence.is_none() {
         return Ok(());
     }
     flush_draw_batch(state)
@@ -10192,7 +10329,10 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     };
     if settings::get().pending_barriers {
         let target = (color_writes.first().map(|&(address, _)| address), depth_mem_id);
-        if state.draw_batch.ends_before(target) {
+        // `append_draw_to_batch` also finds a full batch, but only after the
+        // work for this draw, so it must wait for the GPU.
+        let full = state.draw_batch.cmds.len() >= MAX_PENDING_BATCH_DRAWS;
+        if full || state.draw_batch.ends_before(target) {
             if state.draw_can_yield {
                 state.draw_yielded = true;
                 return Ok(());
@@ -10206,7 +10346,7 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
         .before_draw(&color_writes, &read_mem_ids);
     let reuse_draw_bos = settings::get().cache_draw_bos;
     let completion = draw_scratch_bo(
-        &msm, &state.iova, &mut state.draw_completion, 4096, reuse_draw_bos,
+        &msm, &state.iova, &mut state.draw_batch.completion, 4096, reuse_draw_bos,
     )?;
     let (flush_gem, flush_iova) = (&completion.gem, completion.iova);
     let flush_every_submit = settings::get().flush_every_submit;
@@ -12264,8 +12404,8 @@ unsafe extern "system" fn vkQueueSubmit(
 /// written buffers, so mark loss and wake every waiter instead of leaving
 /// a partially submitted batch with an indefinitely unsignalled fence.
 fn finish_submissions(
-    state_lock: &Mutex<DeviceState>,
-    sync: &SyncState,
+    state_lock: &Arc<Mutex<DeviceState>>,
+    sync: &Arc<SyncState>,
     submissions: Vec<QueuedSubmission>,
     fence: u64,
 ) -> vk::Result {
@@ -12282,8 +12422,8 @@ fn finish_submissions(
 }
 
 fn execute_submissions(
-    state_lock: &Mutex<DeviceState>,
-    sync: &SyncState,
+    state_lock: &Arc<Mutex<DeviceState>>,
+    sync: &Arc<SyncState>,
     submissions: Vec<QueuedSubmission>,
     fence: u64,
 ) -> vk::Result {
@@ -12405,7 +12545,7 @@ fn execute_submissions(
                         let mut cleared = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects);
                         state.draw_can_yield = false;
                         if std::mem::take(&mut state.draw_yielded) {
-                            state = match flush_draw_batch_unlocked(state_lock, state) {
+                            state = match end_draw_batch(state_lock, state) {
                                 Ok(state) => state,
                                 Err(result) => return result,
                             };
@@ -12506,7 +12646,7 @@ fn execute_submissions(
                         let mut drawn = execute_draw(&mut state, &op);
                         state.draw_can_yield = false;
                         if std::mem::take(&mut state.draw_yielded) {
-                            state = match flush_draw_batch_unlocked(state_lock, state) {
+                            state = match end_draw_batch(state_lock, state) {
                                 Ok(state) => state,
                                 Err(result) => return result,
                             };
@@ -12524,7 +12664,7 @@ fn execute_submissions(
         }
         {
             let _span = trace::span("flush:batch_end");
-            state = match flush_draw_batch_unlocked(state_lock, state) {
+            state = match end_draw_batch(state_lock, state) {
                 Ok(state) => state,
                 Err(result) => return result,
             };
@@ -12534,12 +12674,22 @@ fn execute_submissions(
             if let Err(result) = flush_pending_gpu_hazards(&mut state, "barrier") { return result; }
         }
         drop(state);
+        // Only later work on this queue waits for these semaphores, so the
+        // GPU can still be busy.
         if let Err(result) = sync.signal_binaries(&signal_ids) { return result; }
     }
-    if fence != 0 {
-        if let Err(result) = sync.signal_fence(fence) { return result; }
+    if fence == 0 {
+        return vk::Result::SUCCESS;
     }
-    vk::Result::SUCCESS
+    let signaled = if settings::get().overlaps_submits() {
+        let executor = state_lock.lock().unwrap().executor.clone();
+        let fences = sync.clone();
+        // This fails only if the device is lost.
+        enqueue_completion(&executor, sync, state_lock, move || { let _ = fences.signal_fence(fence); })
+    } else {
+        sync.signal_fence(fence)
+    };
+    signaled.err().unwrap_or(vk::Result::SUCCESS)
 }
 
 unsafe extern "system" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
