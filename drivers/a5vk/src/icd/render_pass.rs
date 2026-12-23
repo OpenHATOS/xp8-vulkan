@@ -548,8 +548,8 @@ mod tests {
         /// A framebuffer of 64x32 images with two layers.
         fn framebuffer(&self, pass: vk::RenderPass, spec: &Spec) -> vk::Framebuffer {
             let views: Vec<vk::ImageView> = spec.attachments.iter().map(|&(format, samples)| {
-                let (usage, aspect) = if format == DEPTH {
-                    (vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, vk::ImageAspectFlags::DEPTH)
+                let (usage, aspect) = if transfer::is_depth_format(format) {
+                    (vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, attachment_aspects(format))
                 } else {
                     (vk::ImageUsageFlags::COLOR_ATTACHMENT, vk::ImageAspectFlags::COLOR)
                 };
@@ -622,6 +622,17 @@ mod tests {
         subpasses: usize,
         khr: bool,
     ) -> Vec<String> {
+        record_with(handle, begin, subpasses, khr, || recorded(handle))
+    }
+
+    /// Record the whole pass, and call `observe` after each command.
+    fn record_with<T>(
+        handle: vk::CommandBuffer,
+        begin: &vk::RenderPassBeginInfo<'_>,
+        subpasses: usize,
+        khr: bool,
+        mut observe: impl FnMut() -> T,
+    ) -> Vec<T> {
         let contents = vk::SubpassContents::INLINE;
         let subpass_begin = vk::SubpassBeginInfo::default().contents(contents);
         let subpass_end = vk::SubpassEndInfo::default();
@@ -632,21 +643,21 @@ mod tests {
             } else {
                 command::<vk::PFN_vkCmdBeginRenderPass>(c"vkCmdBeginRenderPass")(handle, begin, contents);
             }
-            states.push(recorded(handle));
+            states.push(observe());
             for _ in 1..subpasses {
                 if khr {
                     command::<vk::PFN_vkCmdNextSubpass2>(c"vkCmdNextSubpass2KHR")(handle, &subpass_begin, &subpass_end);
                 } else {
                     command::<vk::PFN_vkCmdNextSubpass>(c"vkCmdNextSubpass")(handle, contents);
                 }
-                states.push(recorded(handle));
+                states.push(observe());
             }
             if khr {
                 command::<vk::PFN_vkCmdEndRenderPass2>(c"vkCmdEndRenderPass2KHR")(handle, &subpass_end);
             } else {
                 command::<vk::PFN_vkCmdEndRenderPass>(c"vkCmdEndRenderPass")(handle);
             }
-            states.push(recorded(handle));
+            states.push(observe());
         }
         states
     }
@@ -719,6 +730,137 @@ mod tests {
         let (_pool, handle) = device.command_buffer();
         let states = record(handle, &begin, 2, true);
         assert!(states[0].contains("extent Some((16, 8))"), "{}", states[0]);
+    }
+
+    /// The operations that each command of a pass records, with attachments as
+    /// their indices. The pass uses one command buffer of its own.
+    fn operations(
+        device: &TestDevice,
+        begin: &vk::RenderPassBeginInfo<'_>,
+        subpasses: usize,
+        khr: bool,
+    ) -> Vec<Vec<String>> {
+        let (images, views): (Vec<u64>, Vec<u64>) = {
+            let state = device_from_handle(device.0).unwrap();
+            let state = state.state.lock_state();
+            let views = state.framebuffers[&begin.framebuffer.as_raw()].attachments.clone();
+            (views.iter().map(|view| state.image_views[view].image).collect(), views)
+        };
+        let index = |ids: &[u64], id: u64| ids.iter().position(|&other| other == id).unwrap();
+        let (_pool, handle) = device.command_buffer();
+        let mut seen = 0;
+        record_with(handle, begin, subpasses, khr, || {
+            let cb = command_buffer_from_handle(handle).unwrap();
+            let new: Vec<String> = cb.ops[seen..].iter().map(|op| match op {
+                CommandOp::ClearAttachmentRects { view, aspect, value, rects, .. } => format!(
+                    "clear {} {aspect:?} {} {:?}",
+                    index(&views, view.unwrap()), value[0],
+                    rects.iter().map(|r| (r.rect.offset.x, r.rect.offset.y, r.rect.extent.width,
+                        r.rect.extent.height, r.base_array_layer, r.layer_count)).collect::<Vec<_>>()),
+                CommandOp::ResolveImage { src, dst, regions, .. } => format!(
+                    "resolve {}>{} {:?}", index(&images, *src), index(&images, *dst),
+                    regions.iter().map(|r| {
+                        assert_eq!((r.src_offset, r.src_base_array_layer), (r.dst_offset, r.dst_base_array_layer));
+                        (r.src_offset.x, r.src_offset.y, r.extent.width, r.extent.height,
+                            r.src_base_array_layer, r.src_layer_count)
+                    }).collect::<Vec<_>>()),
+                _ => "other".to_owned(),
+            }).collect();
+            seen = cb.ops.len();
+            new
+        })
+    }
+
+    /// Clear value `N + 1` for attachment `N`.
+    fn clear_values<const N: usize>() -> [vk::ClearValue; N] {
+        std::array::from_fn(|i| vk::ClearValue {
+            color: vk::ClearColorValue { uint32: [i as u32 + 1; 4] },
+        })
+    }
+
+    fn rect(x: i32, y: i32, width: u32, height: u32) -> vk::Rect2D {
+        vk::Rect2D { offset: vk::Offset2D { x, y }, extent: vk::Extent2D { width, height } }
+    }
+
+    /// The common pass: one subpass. It records its clears in attachment order
+    /// at begin, and its resolve at the end.
+    #[test]
+    fn a_pass_with_one_subpass_records_clears_then_resolves() {
+        let device = TestDevice::new();
+        let spec = Spec {
+            attachments: vec![(COLOR, X4), (COLOR, X1), (DEPTH, X4)],
+            subpasses: vec![SpecSubpass { resolves: vec![1], depth: 2, ..subpass(&[0]) }],
+            dependencies: vec![],
+            correlated: vec![],
+        };
+        let pass = create_2(device.0, &spec).unwrap();
+        let framebuffer = device.framebuffer(pass, &spec);
+        let values = clear_values::<3>();
+        let begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+            .render_area(rect(0, 0, 64, 32)).clear_values(&values);
+        for khr in [false, true] {
+            assert_eq!(operations(&device, &begin, 1, khr), [
+                vec![
+                    "clear 0 COLOR 1 [(0, 0, 64, 32, 0, 1)]".to_owned(),
+                    "clear 1 COLOR 2 [(0, 0, 64, 32, 0, 1)]".to_owned(),
+                    "clear 2 DEPTH 3 [(0, 0, 64, 32, 0, 1)]".to_owned(),
+                ],
+                vec!["resolve 0>1 [(0, 0, 64, 32, 0, 2)]".to_owned()],
+            ]);
+        }
+    }
+
+    #[test]
+    fn a_resolve_covers_only_the_render_area() {
+        let device = TestDevice::new();
+        let spec = Spec {
+            attachments: vec![(COLOR, X4), (COLOR, X1)],
+            subpasses: vec![SpecSubpass { resolves: vec![1], ..subpass(&[0]) }],
+            dependencies: vec![],
+            correlated: vec![],
+        };
+        let pass = create_2(device.0, &spec).unwrap();
+        let framebuffer = device.framebuffer(pass, &spec);
+        for (area, region) in [
+            (rect(8, 4, 16, 8), Some((8, 4, 16, 8))),
+            // Too large, or partly outside: the part inside the images.
+            (rect(60, 30, 100, 100), Some((60, 30, 4, 2))),
+            (rect(-8, -4, 24, 12), Some((0, 0, 16, 8))),
+            (rect(-8, -4, u32::MAX, u32::MAX), Some((0, 0, 64, 32))),
+            (rect(1, 2, u32::MAX, u32::MAX), Some((1, 2, 63, 30))),
+            // No part inside.
+            (rect(64, 0, 8, 8), None),
+            (rect(0, i32::MAX, 8, u32::MAX), None),
+            (rect(i32::MIN, 0, 8, 8), None),
+        ] {
+            let begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+                .render_area(area);
+            let expected: Vec<String> = region.into_iter()
+                .map(|(x, y, width, height)| format!("resolve 0>1 [({x}, {y}, {width}, {height}, 0, 2)]"))
+                .collect();
+            for khr in [false, true] {
+                assert_eq!(operations(&device, &begin, 1, khr)[1], expected, "{area:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_view_resolves_the_device_group_render_area() {
+        let device = TestDevice::new();
+        let spec = multiview_spec();
+        let pass = create_2(device.0, &spec).unwrap();
+        let framebuffer = device.framebuffer(pass, &spec);
+        let areas = [rect(8, 4, 16, 8)];
+        let mut group = vk::DeviceGroupRenderPassBeginInfo::default().device_mask(1).device_render_areas(&areas);
+        let begin = vk::RenderPassBeginInfo::default().render_pass(pass).framebuffer(framebuffer)
+            .render_area(rect(0, 0, 64, 32)).push_next(&mut group);
+        for khr in [false, true] {
+            let states = operations(&device, &begin, 2, khr);
+            assert_eq!(states[1].iter().filter(|op| op.starts_with("resolve")).collect::<Vec<_>>(), [
+                "resolve 0>1 [(8, 4, 16, 8, 0, 1)]",
+                "resolve 0>1 [(8, 4, 16, 8, 1, 1)]",
+            ]);
+        }
     }
 
     /// Each change makes the description one that the driver must not accept.

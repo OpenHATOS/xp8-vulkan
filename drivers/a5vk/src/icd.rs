@@ -4845,6 +4845,7 @@ fn subpass_targets(
     framebuffer: &[u64],
     views: &HashMap<u64, ImageView>,
     images: &HashMap<u64, Image>,
+    area: vk::Rect2D,
 ) -> SubpassTargets {
     let view_of = |index: u32| framebuffer.get(index as usize).copied();
     let image_of = |view: u64| views.get(&view).map(|view| view.image);
@@ -4863,7 +4864,8 @@ fn subpass_targets(
         }).filter_map(|((color, resolve), view)| {
             let src = views.get(&view_of(color)?)?;
             let dst = views.get(&view_of(resolve)?)?;
-            let mut region = resolve_region(src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent);
+            let mut region = resolve_region(
+                src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent, area)?;
             if subpass.view_mask != 0 {
                 region.src_base_array_layer += view;
                 region.dst_base_array_layer += view;
@@ -4875,27 +4877,37 @@ fn subpass_targets(
 }
 
 /// The resolve of one attachment into another, for the level and the layers of
-/// their views.
-fn resolve_region(src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, dst_extent: vk::Extent3D) -> ImageImageCopy {
+/// their views. It covers the part of the render area that both levels have, or
+/// is `None` if they have no such part.
+fn resolve_region(
+    src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, dst_extent: vk::Extent3D, area: vk::Rect2D,
+) -> Option<ImageImageCopy> {
     let size = |extent: u32, view: &ImageView| (extent >> view.base_mip_level).max(1);
+    // One axis. The sum of any offset and length of an area fits in `i64`.
+    let clip = |offset: i32, length: u32, src_size: u32, dst_size: u32| {
+        let start = i64::from(offset).max(0);
+        let end = (i64::from(offset) + i64::from(length)).min(i64::from(src_size.min(dst_size)));
+        (end > start).then(|| (start as i32, (end - start) as u32))
+    };
+    let (x, width) = clip(area.offset.x, area.extent.width,
+        size(src_extent.width, src), size(dst_extent.width, dst))?;
+    let (y, height) = clip(area.offset.y, area.extent.height,
+        size(src_extent.height, src), size(dst_extent.height, dst))?;
     let layers = src.layer_count.min(dst.layer_count);
-    ImageImageCopy {
+    let offset = vk::Offset3D { x, y, z: 0 };
+    Some(ImageImageCopy {
         src_aspect_mask: vk::ImageAspectFlags::COLOR,
         src_mip_level: src.base_mip_level,
         src_base_array_layer: src.base_array_layer,
         src_layer_count: layers,
-        src_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
+        src_offset: offset,
         dst_aspect_mask: vk::ImageAspectFlags::COLOR,
         dst_mip_level: dst.base_mip_level,
         dst_base_array_layer: dst.base_array_layer,
         dst_layer_count: layers,
-        dst_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
-        extent: vk::Extent3D {
-            width: size(src_extent.width, src).min(size(dst_extent.width, dst)),
-            height: size(src_extent.height, src).min(size(dst_extent.height, dst)),
-            depth: 1,
-        },
-    }
+        dst_offset: offset,
+        extent: vk::Extent3D { width, height, depth: 1 },
+    })
 }
 
 /// The part that both create commands share.
@@ -5071,7 +5083,7 @@ unsafe fn begin_render_pass(
     // Every attachment is cleared here and not in its first subpass. No command
     // can use an attachment before that subpass, so the result is the same.
     cb.pending_subpasses = rp.subpasses.iter()
-        .map(|subpass| subpass_targets(subpass, &fb.attachments, &state.image_views, &state.images))
+        .map(|subpass| subpass_targets(subpass, &fb.attachments, &state.image_views, &state.images, area))
         .collect();
     trace::count("passes", 1);
     if trace::enabled() {
@@ -14688,12 +14700,20 @@ mod tests {
     #[test]
     fn a_resolve_uses_the_level_and_layer_of_its_views() {
         let extent = |width, height| vk::Extent3D { width, height, depth: 1 };
-        let region = resolve_region(
-            &test_attachment_view(1, 0, 2), extent(32, 16), &test_attachment_view(2, 3, 5), extent(256, 128));
+        let whole = vk::Rect2D { offset: Default::default(), extent: vk::Extent2D { width: 256, height: 128 } };
+        let (src, dst) = (test_attachment_view(1, 0, 2), test_attachment_view(2, 3, 5));
+        let region = resolve_region(&src, extent(32, 16), &dst, extent(256, 128), whole).unwrap();
         assert_eq!((region.src_mip_level, region.src_base_array_layer), (0, 2));
         assert_eq!((region.dst_mip_level, region.dst_base_array_layer), (3, 5));
         assert_eq!((region.src_layer_count, region.dst_layer_count), (1, 1));
         assert!(region.extent == extent(32, 16));
+        // The area is in the coordinates of the level: level 3 is 32x16 here.
+        let area = vk::Rect2D {
+            offset: vk::Offset2D { x: 24, y: 8 }, extent: vk::Extent2D { width: 100, height: 100 },
+        };
+        let region = resolve_region(&src, extent(64, 64), &dst, extent(256, 128), area).unwrap();
+        assert!(region.src_offset == vk::Offset3D { x: 24, y: 8, z: 0 } && region.dst_offset == region.src_offset);
+        assert!(region.extent == extent(8, 8));
     }
 
     #[test]
@@ -14755,7 +14775,9 @@ mod tests {
     #[test]
     fn next_subpass_resolves_and_selects_the_next_attachments() {
         let extent = vk::Extent3D { width: 64, height: 32, depth: 1 };
-        let region = resolve_region(&test_attachment_view(11, 0, 0), extent, &test_attachment_view(12, 0, 0), extent);
+        let area = vk::Rect2D { offset: Default::default(), extent: vk::Extent2D { width: 64, height: 32 } };
+        let region = resolve_region(
+            &test_attachment_view(11, 0, 0), extent, &test_attachment_view(12, 0, 0), extent, area).unwrap();
         let mut cb = test_command_buffer(vk::CommandBufferLevel::PRIMARY);
         let handle = vk::CommandBuffer::from_raw(&mut *cb as *mut CommandBuffer as u64);
         // View N is of image N + 10.
