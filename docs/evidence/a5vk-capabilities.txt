@@ -45,7 +45,7 @@ PhysicalDeviceFeatures {
     texture_compression_etc2: 0,
     texture_compression_astc_ldr: 0,
     texture_compression_bc: 1,
-    occlusion_query_precise: 0,
+    occlusion_query_precise: 1,
     pipeline_statistics_query: 0,
     vertex_pipeline_stores_and_atomics: 0,
     fragment_stores_and_atomics: 0,
