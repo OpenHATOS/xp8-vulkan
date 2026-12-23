@@ -466,6 +466,23 @@ pub struct StencilFaceState {
     pub write_mask: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DepthBias {
+    pub enabled: bool,
+    /// In units of the smallest difference that the depth format can have.
+    pub constant: f32,
+    /// The limit of the bias, or 0 for no limit.
+    pub clamp: f32,
+    pub slope: f32,
+}
+
+impl DepthBias {
+    /// The bias for a draw: `self` has the values of the command buffer.
+    pub fn for_pipeline(self, pipeline: Self, dynamic: bool) -> Self {
+        if dynamic { Self { enabled: pipeline.enabled, ..self } } else { pipeline }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StencilState {
     pub enabled: bool,
@@ -547,6 +564,7 @@ pub struct GraphicsJob<'a> {
     pub depth_target: Option<DepthTarget>,
     pub depth_state: DepthState,
     pub stencil_state: StencilState,
+    pub depth_bias: DepthBias,
     pub draw: DrawParameters,
 }
 
@@ -1630,12 +1648,18 @@ pub fn emit_graphics_with_query_and_border(
     let raster_cntl = A5XX_GRAS_SU_CNTL_CULL_FRONT * job.cull_front as u32
         | A5XX_GRAS_SU_CNTL_CULL_BACK * job.cull_back as u32
         | A5XX_GRAS_SU_CNTL_FRONT_CW * job.front_cw as u32
+        | A5XX_GRAS_SU_CNTL_POLY_OFFSET * job.depth_bias.enabled as u32
         | line_half_width;
     emit_reg(&mut b, REG_A5XX_GRAS_SU_CNTL, raster_cntl)?;
     // Allow point primitives [1.0, 4092.0] with default 1.0 size (12.4 fixed-point,
     // matching Mesa fd5_emit.c) instead of clamping POINT_LIST draws to 0x0.
     b.emit_pkt4(REG_A5XX_GRAS_SU_POINT_MINMAX, &[0xffc0_0010, 0x0000_0010])?;
-    b.emit_pkt4(REG_A5XX_GRAS_SU_POLY_OFFSET_SCALE, &[0, 0, 0])?;
+    let bias = if job.depth_bias.enabled { job.depth_bias } else { DepthBias::default() };
+    // Scale, offset and clamp follow each other.
+    b.emit_pkt4(
+        REG_A5XX_GRAS_SU_POLY_OFFSET_SCALE,
+        &[bias.slope.to_bits(), bias.constant.to_bits(), bias.clamp.to_bits()],
+    )?;
     emit_reg(
         &mut b,
         REG_A5XX_PC_RASTER_CNTL,
@@ -2011,6 +2035,7 @@ pub fn emit_draw_triangle(
         depth_target: None,
         depth_state: DepthState::default(),
         stencil_state: StencilState::default(),
+        depth_bias: DepthBias::default(),
         draw: DrawParameters {
             vertex_count: 3,
             instance_count: 1,
@@ -2430,6 +2455,7 @@ mod tests {
             depth_target: None,
             depth_state: DepthState::default(),
             stencil_state: StencilState::default(),
+            depth_bias: DepthBias::default(),
             draw,
         }
     }
@@ -2709,6 +2735,30 @@ mod tests {
         let mut padded = minimal_job(&vs, &fs, draw);
         padded.color_targets = &targets;
         assert_eq!(emit_graphics(&padded).unwrap(), emit_graphics(&minimal_job(&vs, &fs, draw)).unwrap());
+    }
+
+    #[test]
+    fn emits_the_depth_bias() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        let draw = DrawParameters {
+            vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed: None,
+        };
+        let state = |depth_bias: DepthBias| {
+            let mut job = minimal_job(&vs, &fs, draw);
+            job.depth_bias = depth_bias;
+            let words = emit_graphics(&job).unwrap();
+            let after = |register: u32, count: usize| {
+                let header = crate::pm4::pkt4_hdr(register, count).unwrap();
+                let at = words.iter().position(|word| *word == header).unwrap() + 1;
+                words[at..at + count].to_vec()
+            };
+            (after(REG_A5XX_GRAS_SU_CNTL, 1)[0] & A5XX_GRAS_SU_CNTL_POLY_OFFSET != 0,
+                after(REG_A5XX_GRAS_SU_POLY_OFFSET_SCALE, 3).into_iter().map(f32::from_bits).collect::<Vec<_>>())
+        };
+        let bias = DepthBias { enabled: true, constant: -700.0, clamp: 0.25, slope: 1.5 };
+        assert_eq!(state(bias), (true, vec![1.5, -700.0, 0.25]));
+        assert_eq!(state(DepthBias { enabled: false, ..bias }), (false, vec![0.0; 3]));
     }
 
     #[test]

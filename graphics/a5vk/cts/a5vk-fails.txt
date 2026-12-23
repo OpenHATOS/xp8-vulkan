@@ -9,6 +9,8 @@
 # info.*: issue #30.
 # occlusion_query.no_attachments_single_sample: a draw with no attachments, issue #30.
 # descriptor_copy.compute.{mix_0,sampler_*}: border colors in compute, issue #65.
+# output_location.array.b10g11r11-*: the format is not a color attachment here, and
+# Vulkan does not require it. The test does not check, so this is a test error.
 
 dEQP-VK.info.device_properties,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.mix_0,Fail
@@ -16,3 +18,9 @@ dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array1,Fail
 dEQP-VK.query_pool.occlusion_query.no_attachments_single_sample,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-highp,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-highp-output-float,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-highp-output-vec2,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump-output-float,Fail
+dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump-output-vec2,Fail

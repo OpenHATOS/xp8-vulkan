@@ -29,7 +29,7 @@ use crate::graphics::{
     batch_completion_seqno, COMPLETION_SEQNO,
     emit_graphics_completion, emit_graphics_with_query, emit_graphics_with_query_and_border,
     standard_border_color_table, BlendEquation, BlendState, BoundVertexBuffer, ColorFormat, ColorOutput, ColorTarget,
-    Coverage, MAX_COLOR_TARGETS,
+    Coverage, DepthBias, MAX_COLOR_TARGETS,
     DepthFormat, DepthState, DepthTarget, DrawParameters, GraphicsJob, StencilFaceState,
     StencilState, IndexType, IndexedDraw, Scissor, VertexAttribute, VertexBinding, VertexFormat,
     Viewport,
@@ -393,6 +393,9 @@ struct GraphicsPipeline {
     depth_state: DepthState,
     stencil_state: StencilState,
     stencil_dynamic: StencilDynamicFlags,
+    depth_bias: DepthBias,
+    /// `VK_DYNAMIC_STATE_DEPTH_BIAS`: the values come from the command buffer.
+    dynamic_depth_bias: bool,
     samples: u32,
     default_viewport: Option<Viewport>,
     default_scissor: Option<Scissor>,
@@ -578,6 +581,7 @@ enum CommandOp {
         blend_constants: [f32; 4],
         blend_constants_set: bool,
         stencil_state: StencilState,
+        depth_bias: DepthBias,
         draw_kind: DrawKind,
         instance_count: u32,
         first_instance: u32,
@@ -682,6 +686,8 @@ struct CommandBuffer {
     blend_constants: [f32; 4],
     blend_constants_set: bool,
     stencil_values: DynamicStencilValues,
+    /// From `vkCmdSetDepthBias`. The pipeline has the `enabled` state.
+    depth_bias: DepthBias,
     ops: Vec<CommandOp>,
 }
 
@@ -767,6 +773,7 @@ impl CommandBuffer {
         self.blend_constants = [0.0; 4];
         self.blend_constants_set = false;
         self.stencil_values = DynamicStencilValues::default();
+        self.depth_bias = DepthBias::default();
         self.ops.clear();
         self.state = CommandBufferState::Initial;
     }
@@ -5710,6 +5717,7 @@ unsafe fn create_single_graphics_pipeline(
         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
     let (mut cull_front, mut cull_back, mut front_cw) = (false, false, false);
+    let mut depth_bias = DepthBias::default();
     if !info.p_rasterization_state.is_null() {
         let raster = &*info.p_rasterization_state;
         if raster.polygon_mode != vk::PolygonMode::FILL {
@@ -5718,6 +5726,12 @@ unsafe fn create_single_graphics_pipeline(
         cull_front = raster.cull_mode.contains(vk::CullModeFlags::FRONT);
         cull_back = raster.cull_mode.contains(vk::CullModeFlags::BACK);
         front_cw = raster.front_face == vk::FrontFace::CLOCKWISE;
+        depth_bias = DepthBias {
+            enabled: raster.depth_bias_enable != vk::FALSE,
+            constant: raster.depth_bias_constant_factor,
+            clamp: raster.depth_bias_clamp,
+            slope: raster.depth_bias_slope_factor,
+        };
     }
     let mut depth_state = DepthState::default();
     let mut stencil_state = StencilState::default();
@@ -5739,6 +5753,7 @@ unsafe fn create_single_graphics_pipeline(
         };
     }
     let mut stencil_dynamic = StencilDynamicFlags::default();
+    let mut dynamic_depth_bias = false;
     let (mut dynamic_viewport, mut dynamic_scissor, mut dynamic_blend_constants) = (false, false, false);
     if !info.p_dynamic_state.is_null() {
         let dynamic = &*info.p_dynamic_state;
@@ -5750,6 +5765,7 @@ unsafe fn create_single_graphics_pipeline(
                 vk::DynamicState::VIEWPORT => dynamic_viewport = true,
                 vk::DynamicState::SCISSOR => dynamic_scissor = true,
                 vk::DynamicState::BLEND_CONSTANTS => dynamic_blend_constants = true,
+                vk::DynamicState::DEPTH_BIAS => dynamic_depth_bias = true,
                 _ => {}
             }
         }
@@ -5901,6 +5917,8 @@ unsafe fn create_single_graphics_pipeline(
             depth_state,
             stencil_state,
             stencil_dynamic,
+            depth_bias,
+            dynamic_depth_bias,
             samples,
             default_viewport,
             default_scissor,
@@ -5965,6 +5983,7 @@ fn push_graphics_draw(
         (gp.dynamic_viewport, gp.dynamic_scissor, gp.dynamic_blend_constants);
     let default_blend_constants = gp.blend_constants;
     let stencil_state = cb.stencil_values.apply(gp.stencil_state, gp.stencil_dynamic);
+    let depth_bias = cb.depth_bias.for_pipeline(gp.depth_bias, gp.dynamic_depth_bias);
     let extent_id = if image != 0 { Some(image) } else { cb.render_depth };
     let image_extent = extent_id
         .and_then(|id| state.images.get(&id))
@@ -6039,6 +6058,7 @@ fn push_graphics_draw(
         // static pipeline constant must not be replaced by the parent's.
         blend_constants_set: cb_blend || !dyn_blend,
         stencil_state,
+        depth_bias,
         draw_kind,
         instance_count,
         first_instance,
@@ -6502,11 +6522,21 @@ unsafe extern "system" fn vkCmdSetLineWidth(
 }
 
 unsafe extern "system" fn vkCmdSetDepthBias(
-    _command_buffer: vk::CommandBuffer,
-    _depth_bias_constant_factor: f32,
-    _depth_bias_clamp: f32,
-    _depth_bias_slope_factor: f32,
+    command_buffer: vk::CommandBuffer,
+    depth_bias_constant_factor: f32,
+    depth_bias_clamp: f32,
+    depth_bias_slope_factor: f32,
 ) {
+    if let Some(cb) = command_buffer_from_handle(command_buffer) {
+        if cb.state == CommandBufferState::Recording {
+            cb.depth_bias = DepthBias {
+                enabled: true,
+                constant: depth_bias_constant_factor,
+                clamp: depth_bias_clamp,
+                slope: depth_bias_slope_factor,
+            };
+        }
+    }
 }
 
 unsafe extern "system" fn vkCmdSetDepthBounds(
@@ -7304,6 +7334,7 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
             blend_constants: [0.0; 4],
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
+            depth_bias: DepthBias::default(),
             ops: Vec::new(),
             recording_error: None,
         });
@@ -8178,6 +8209,8 @@ fn pack_texel_buffer_descriptor(view: &ResolvedTexelView) -> Result<[u32; 12], v
 
 fn storage_texel_buffer_format(format: vk::Format) -> bool {
     // Keep this table in sync with storage_texel_format in the compiler shim.
+    // B10G11R11_UFLOAT is not here: the GPU changes its smallest values
+    // (denormals) to 0, so a copy of the data is not exact.
     matches!(transfer::canonical_color_format(format),
         vk::Format::R8_UNORM | vk::Format::R8_SNORM | vk::Format::R8_UINT | vk::Format::R8_SINT
         | vk::Format::R8G8_UNORM | vk::Format::R8G8_SNORM | vk::Format::R8G8_UINT | vk::Format::R8G8_SINT
@@ -8188,8 +8221,7 @@ fn storage_texel_buffer_format(format: vk::Format) -> bool {
         | vk::Format::R32_UINT | vk::Format::R32_SINT | vk::Format::R32_SFLOAT
         | vk::Format::R32G32_UINT | vk::Format::R32G32_SINT | vk::Format::R32G32_SFLOAT
         | vk::Format::R32G32B32A32_UINT | vk::Format::R32G32B32A32_SINT | vk::Format::R32G32B32A32_SFLOAT
-        | vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2B10G10R10_UINT_PACK32
-        | vk::Format::B10G11R11_UFLOAT_PACK32)
+        | vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2B10G10R10_UINT_PACK32)
 }
 
 fn storage_image_format(format: vk::Format) -> Option<StorageImageFormat> {
@@ -9313,6 +9345,7 @@ fn attachment_subresource(
             if !matches!(
                 v.view_type,
                 vk::ImageViewType::TYPE_2D | vk::ImageViewType::TYPE_2D_ARRAY
+                    | vk::ImageViewType::CUBE | vk::ImageViewType::CUBE_ARRAY
             ) || v.level_count != 1
                 || v.layer_count == 0
             {
@@ -9401,6 +9434,7 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
         scissor,
         blend_constants,
         stencil_state,
+        depth_bias,
         draw_kind,
         instance_count,
         first_instance,
@@ -9653,6 +9687,7 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
         depth_target,
         depth_state: pipeline.depth_state,
         stencil_state: *stencil_state,
+        depth_bias: *depth_bias,
         draw,
     };
     let hazards = state
@@ -10220,6 +10255,7 @@ fn execute_depth_buffer_image_copy(
                         func: 7, // ALWAYS
                     },
                     stencil_state: StencilState::default(),
+                    depth_bias: DepthBias::default(),
                     draw: DrawParameters {
                         vertex_count: 3,
                         instance_count: 1,
@@ -10854,6 +10890,7 @@ fn execute_depth_image_to_image(
                     func: 7, // ALWAYS
                 },
                 stencil_state: StencilState::default(),
+                depth_bias: DepthBias::default(),
                 draw: DrawParameters {
                     vertex_count: 3,
                     instance_count: 1,
@@ -11135,6 +11172,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             blend_constants: [0.0; 4],
             depth_state,
             stencil_state: StencilState::default(),
+            depth_bias: DepthBias::default(),
             stencil_dynamic: StencilDynamicFlags::default(),
             samples,
             default_viewport: None,
@@ -11142,6 +11180,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             dynamic_viewport: false,
             dynamic_scissor: false,
             dynamic_blend_constants: false,
+            dynamic_depth_bias: false,
             discard: false,
         },
     );
@@ -11260,6 +11299,7 @@ fn try_gpu_clear_attachment_rects(
             blend_constants: [0.0; 4],
             blend_constants_set: false,
             stencil_state,
+            depth_bias: DepthBias::default(),
             draw_kind: DrawKind::NonIndexed { vertex_count: 3, first_vertex: 0 },
             instance_count: 1,
             first_instance: 0,
@@ -13558,6 +13598,7 @@ mod tests {
             blend_constants: [0.0; 4],
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
+            depth_bias: DepthBias::default(),
             ops: Vec::new(),
             recording_error: None,
         })
@@ -14494,6 +14535,7 @@ mod tests {
             blend_constants: [0.0; 4],
             blend_constants_set: false,
             stencil_state: StencilState::default(),
+            depth_bias: DepthBias::default(),
             draw_kind: DrawKind::NonIndexed { vertex_count: 3, first_vertex: 0 },
             instance_count: 1,
             first_instance: 0,
@@ -14645,6 +14687,21 @@ mod tests {
         // Depth-only subpass: no color view even though attachments exist.
         assert_eq!(first_color_view(&[], &views), None);
         assert_eq!(first_color_view(&[u32::MAX], &views), None);
+    }
+
+    #[test]
+    fn the_command_buffer_sets_the_depth_bias() {
+        let mut cb = test_command_buffer(vk::CommandBufferLevel::PRIMARY);
+        let handle = vk::CommandBuffer::from_raw(&mut *cb as *mut CommandBuffer as u64);
+        unsafe { vkCmdSetDepthBias(handle, 2.0, 0.5, 1.5) };
+        let pipeline = DepthBias { enabled: true, constant: 9.0, clamp: 9.0, slope: 9.0 };
+        assert_eq!(cb.depth_bias.for_pipeline(pipeline, false), pipeline);
+        assert_eq!(cb.depth_bias.for_pipeline(pipeline, true),
+            DepthBias { enabled: true, constant: 2.0, clamp: 0.5, slope: 1.5 });
+        // The pipeline decides if there is a bias.
+        assert!(!cb.depth_bias.for_pipeline(DepthBias::default(), true).enabled);
+        cb.reset();
+        assert_eq!(cb.depth_bias, DepthBias::default());
     }
 
     #[test]
@@ -15066,11 +15123,14 @@ mod tests {
         assert_eq!(u64::from(slice_pitch), d16_geom.mip_slice_pitch(1).unwrap());
 
         // Mip 0 on a multi-mip image must still compute mip-0 slice_pitch via ImageGeometry,
-        // not total_size / array_layers, and non-2D views must be rejected.
+        // not total_size / array_layers, and 3D views must be rejected.
         let (_, _, _, _, mip0_slice_pitch) =
             attachment_subresource(&d16_image, 0x1000_0000, None).unwrap();
         assert_eq!(u64::from(mip0_slice_pitch), d16_geom.mip_slice_pitch(0).unwrap());
-        let bad_view = ImageView { view_type: vk::ImageViewType::CUBE, ..d16_view };
+        // The faces of a cube view are its layers.
+        let cube_view = ImageView { view_type: vk::ImageViewType::CUBE, ..d16_view };
+        assert_eq!(attachment_subresource(&d16_image, 0x1000_0000, Some(&cube_view)).unwrap().0, addr);
+        let bad_view = ImageView { view_type: vk::ImageViewType::TYPE_3D, ..d16_view };
         assert_eq!(
             attachment_subresource(&d16_image, 0x1000_0000, Some(&bad_view)),
             Err(vk::Result::ERROR_FEATURE_NOT_PRESENT)
