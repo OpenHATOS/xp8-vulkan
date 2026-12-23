@@ -50,7 +50,7 @@ compares this list with the code.
 | `A5VK_ASYNC_SUBMIT` | on | `0`: `vkQueueSubmit` and `vkQueuePresentKHR` wait until the GPU is done. With the default, they run on the queue thread |
 | `A5VK_OVERLAP_SUBMITS` | on | `0`: the queue thread waits for the GPU after each submit. With the default, it prepares the next submit during that time, and a second thread waits for the GPU. No effect with `A5VK_ASYNC_SUBMIT=0` |
 | `A5VK_CPU_CLEAR` | not set | Set: clear attachments on the CPU |
-| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU |
+| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU; single-sampled images only |
 | `A5VK_NO_DMABUF` | not set | Set: present through shared memory |
 | `A5VK_LRZ_RESET` | on | `0`: do not reset the LRZ state for each draw |
 | `A5VK_CCU_CNTL` | `56080` | Hexadecimal `RB_CCU_CNTL` for draws |
@@ -160,7 +160,8 @@ gaps between the calls.
 
 ## Device-lost reporting
 
-By default, `vkQueueSubmit` and `vkQueuePresentKHR` do not wait for the GPU. A
+By default, `vkQueueSubmit` and `vkQueuePresentKHR` do not wait for the GPU,
+but a present can wait for an earlier present of the same swapchain. A
 queue thread prepares and submits the work, and for draw batches a second thread
 waits for the `drm/msm` fence (`A5VK_ASYNC_SUBMIT` and `A5VK_OVERLAP_SUBMITS`,
 above). A failure can therefore show at a later call. If the submit ioctl or a
