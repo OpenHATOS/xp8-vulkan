@@ -395,6 +395,22 @@ fn a_workgroup_with_a_barrier_fits_in_the_register_file() {
 }
 
 #[test]
+fn a_fine_derivative_has_a_coarse_fallback() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let spirv = include_bytes!("fixtures/fine-derivatives.frag.spv");
+    let shader = compile_spirv(spirv, Stage::Fragment, &[]).unwrap();
+    // Category 5: dsx is 14, dsy is 15, dsxpp.1 is 24, dsypp.1 is 25.
+    let has = |operation: u32| {
+        shader.code.chunks_exact(2).any(|w| w[1] >> 29 == 5 && (w[1] >> 22) & 0x1f == operation)
+    };
+    for operation in [14, 15, 24, 25] {
+        assert!(has(operation), "no operation {operation}");
+    }
+}
+
+#[test]
 fn the_device_index_is_zero() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;

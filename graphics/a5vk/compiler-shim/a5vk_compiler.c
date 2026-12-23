@@ -337,6 +337,41 @@ static bool lower_graphics_ssbo_size(nir_builder *b, nir_intrinsic_instr *intr, 
     return true;
 }
 
+/* On A5xx the bottom right pixel of a quad does not run if the triangle does
+ * not cover it, and its registers have old data. The fine derivative of its
+ * two neighbors reads that data. The same derivative of the pixel position
+ * shows this: it must be exactly one step. If not, use the coarse derivative,
+ * which does not read that pixel. */
+static bool lower_fine_derivative(nir_builder *b, nir_intrinsic_instr *intr,
+                                  void *data)
+{
+    (void)data;
+    const bool horizontal = intr->intrinsic == nir_intrinsic_ddx_fine;
+    if (!horizontal && intr->intrinsic != nir_intrinsic_ddy_fine)
+        return false;
+
+    b->cursor = nir_before_instr(&intr->instr);
+    /* One number for the position. Exact, because x and y are below 4096. */
+    nir_def *pixel = nir_ffloor(b, nir_load_frag_coord(b));
+    nir_def *position =
+        nir_fadd(b, nir_channel(b, pixel, 0),
+                 nir_fmul_imm(b, nir_channel(b, pixel, 1), 4096.0));
+    nir_def *step = horizontal ? nir_ddx_fine(b, position)
+                               : nir_ddy_fine(b, position);
+    nir_def *neighbor_ran =
+        nir_feq_imm(b, step, horizontal ? 1.0 : 4096.0);
+
+    nir_def *value = intr->src[0].ssa;
+    nir_def *fine = horizontal ? nir_ddx_fine(b, value) : nir_ddy_fine(b, value);
+    nir_def *coarse = horizontal ? nir_ddx_coarse(b, value)
+                                 : nir_ddy_coarse(b, value);
+    nir_def_replace(&intr->def,
+                    nir_bcsel(b, nir_replicate(b, neighbor_ran,
+                                               value->num_components),
+                              fine, coarse));
+    return true;
+}
+
 /* The driver draws each view of a multiview subpass on its own, and puts the
  * view into the push-constant UBO. Without multiview the index is 0. */
 static bool lower_view_index(nir_builder *b, nir_intrinsic_instr *intr, void *data)
@@ -1049,6 +1084,10 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
                                    nir_metadata_control_flow, &lower_ctx);
     if (stage != MESA_SHADER_COMPUTE)
         nir_shader_intrinsics_pass(nir, lower_graphics_image_read,
+                                   nir_metadata_control_flow, NULL);
+
+    if (stage == MESA_SHADER_FRAGMENT)
+        nir_shader_intrinsics_pass(nir, lower_fine_derivative,
                                    nir_metadata_control_flow, NULL);
 
     /* SPIR-V translation alone does not populate fragment helper-lane
