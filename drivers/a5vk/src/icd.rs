@@ -1854,6 +1854,17 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
     }
 }
 
+/// The formats of Vulkan 1.0 are 1 to this value.
+const CORE_FORMATS: i32 = vk::Format::ASTC_12X12_SRGB_BLOCK.as_raw();
+
+/// Whether a mutable image of format `image` can have a view of format `view`.
+fn view_compatible(image: vk::Format, view: vk::Format) -> bool {
+    let plain = |format| !transfer::is_depth_format(format) && transfer::bc_block_bytes(format).is_none();
+    image == view
+        || (supported_format(view) && plain(image) && plain(view)
+            && transfer::bytes_per_pixel(image) == transfer::bytes_per_pixel(view))
+}
+
 pub(crate) fn image_format_properties_for(
     format: vk::Format,
     image_type: vk::ImageType,
@@ -1882,12 +1893,23 @@ pub(crate) fn image_format_properties_for(
     {
         return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
     }
-    let fp = format_properties(format);
-    let features = match tiling {
-        vk::ImageTiling::LINEAR => fp.linear_tiling_features,
-        vk::ImageTiling::OPTIMAL => fp.optimal_tiling_features,
-        _ => return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
+    let tiling_features = |format| {
+        let properties = format_properties(format);
+        match tiling {
+            vk::ImageTiling::LINEAR => properties.linear_tiling_features,
+            vk::ImageTiling::OPTIMAL => properties.optimal_tiling_features,
+            _ => vk::FormatFeatureFlags::empty(),
+        }
     };
+    let mut features = tiling_features(format);
+    if !features.is_empty()
+        && flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE | vk::ImageCreateFlags::MUTABLE_FORMAT)
+    {
+        // A usage is valid if one of the possible view formats has it.
+        for other in (1..=CORE_FORMATS).map(vk::Format::from_raw).filter(|&other| view_compatible(format, other)) {
+            features |= tiling_features(other);
+        }
+    }
     if features.is_empty() {
         return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
     }
@@ -9323,7 +9345,8 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
             let image_obj = state.images.get(&view.map_or(*image, |view| view.image))
                 .ok_or(vk::Result::ERROR_UNKNOWN)?;
             let bound = image_obj.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
-            let format = color_format_from_vk(image_obj.format)
+            // A view of a mutable image can have a different format.
+            let format = color_format_from_vk(view.map_or(image_obj.format, |view| view.format))
                 .ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
             let (addr, width, height, pitch, _) = attachment_subresource(image_obj, bound.gpu_addr, view)?;
             size = Some(match size {
@@ -14424,6 +14447,25 @@ mod tests {
         );
         assert!(parse_indirect_draw(&bytes[..15], false).is_none());
         assert!(parse_indirect_draw(&bytes[..19], true).is_none());
+    }
+
+    #[test]
+    fn extended_usage_is_the_usage_of_the_view_formats() {
+        let query = |format, usage, flags| {
+            image_format_properties_for(format, vk::ImageType::TYPE_2D, vk::ImageTiling::OPTIMAL, usage, flags).is_ok()
+        };
+        let extended = vk::ImageCreateFlags::EXTENDED_USAGE | vk::ImageCreateFlags::MUTABLE_FORMAT;
+        let (storage, color) = (vk::ImageUsageFlags::STORAGE, vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let depth = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
+        for (format, usage) in [(vk::Format::R8G8B8A8_SRGB, storage), (vk::Format::R8G8B8A8_SNORM, color)] {
+            assert!(!query(format, usage, vk::ImageCreateFlags::empty()));
+            assert!(!query(format, usage, vk::ImageCreateFlags::EXTENDED_USAGE));
+            assert!(query(format, usage, extended));
+        }
+        // Color and depth formats are not compatible, and one byte is not enough for storage.
+        assert!(!query(vk::Format::R32_SFLOAT, depth, extended));
+        assert!(!query(vk::Format::D32_SFLOAT, color, extended));
+        assert!(!query(vk::Format::R8_UNORM, storage, extended));
     }
 
     #[test]
