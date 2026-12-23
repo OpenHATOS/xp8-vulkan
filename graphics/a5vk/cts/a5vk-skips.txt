@@ -21,3 +21,12 @@ dEQP-VK\.image\.mismatched_formats\..*_with_rgb10a2(ui)?
 # vertexPipelineStoresAndAtomics. The driver reports that feature as false.
 dEQP-VK\.glsl\.crash_test\.divbyzero_vert
 dEQP-VK\.glsl\.logical_copy\.(undefined_memory|initialized_struct)
+
+# The fragment shader uses an atomic in a storage buffer, but the test does not
+# check fragmentStoresAndAtomics. The driver reports that feature as false.
+dEQP-VK\.renderpasses\..*\.low_resolution_z\.fragment_shader\.atomics
+
+# The test asks for the sample count of the image a second time, without the
+# flags of the image. R8G8B8A8_SNORM alone is not a color attachment here, so
+# the render pass gets 1 sample and the image has 4. That is not valid.
+dEQP-VK\.image\.mutable\..*\.r8g8b8a8_snorm_.*_draw_copy_resolve.*
