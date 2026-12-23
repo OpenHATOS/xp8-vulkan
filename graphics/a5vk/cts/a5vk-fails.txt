@@ -1,10 +1,9 @@
 # Expected failures: CASE,STATUS with status Fail, Crash or Timeout.
 # A case that passes must be removed from this file.
 #
-# Recorded on 2026-12-22 with VK-GL-CTS bd3cef04
-# (docs/evidence/vulkan-gpu/phone-20261222c). Only the groups in that evidence
-# have run. The full must-pass list has not run yet, so other failures are not
-# listed.
+# Recorded on 2026-12-23 with VK-GL-CTS bd3cef04
+# (docs/evidence/vulkan-gpu/phone-20261223). The full must-pass list has run,
+# without the WSI cases. Every failure in it is listed here.
 #
 # info.*: issue #30.
 # occlusion_query.no_attachments_single_sample: a draw with no attachments, issue #30.
