@@ -24,20 +24,20 @@ pub(crate) enum Lane {
 struct LaneState {
     jobs: VecDeque<Work>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// Jobs that wait or run.
+    unfinished: usize,
 }
 
 #[derive(Default)]
 struct Pending {
     lanes: [LaneState; 2],
-    /// Jobs of both lanes that wait or run.
-    unfinished: usize,
     stop: bool,
     generation: u64,
 }
 
 impl Pending {
     fn active(&self) -> bool {
-        self.unfinished > 0
+        self.lanes.iter().any(|lane| lane.unfinished > 0)
     }
 }
 
@@ -59,6 +59,11 @@ impl QueueExecutor {
         lock(&self.shared.pending).active()
     }
 
+    /// The second thread has work: the GPU, or a present after it.
+    pub(crate) fn completing(&self) -> bool {
+        lock(&self.shared.pending).lanes[Lane::Complete as usize].unfinished > 0
+    }
+
     /// Publish work only after the drain thread has been started successfully.
     /// The mutex prevents the new thread from observing an empty queue before
     /// its first job is published. A thread/queue allocation failure consumes
@@ -77,7 +82,7 @@ impl QueueExecutor {
                 .spawn(move || drain(&shared, lane))?);
         }
         state.jobs.push_back(work);
-        pending.unfinished += 1;
+        state.unfinished += 1;
         self.shared.work[lane as usize].notify_one();
         Ok(())
     }
@@ -150,7 +155,7 @@ fn drain(shared: &Shared, lane: Lane) {
         // unexpectedly panics while reporting the error.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         pending = lock(&shared.pending);
-        pending.unfinished -= 1;
+        pending.lanes[lane as usize].unfinished -= 1;
         pending.generation = pending.generation.wrapping_add(1);
         shared.idle.notify_all();
     }

@@ -12,7 +12,7 @@ use crate::events::EventSet;
 use ash::vk;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,8 @@ pub struct SyncState {
     changed: Condvar,
     /// Outside the mutex: every command reads it.
     lost_by_panic: AtomicBool,
+    /// Waits of the queue threads, not of the application.
+    queue_waits: AtomicUsize,
 }
 
 impl SyncState {
@@ -61,6 +63,20 @@ impl SyncState {
             return Err(vk::Result::ERROR_DEVICE_LOST);
         }
         Ok(state)
+    }
+
+    /// Do a wait on a queue thread, so that [`queue_waits`](Self::queue_waits)
+    /// shows it.
+    pub(crate) fn wait_on_queue(&self, wait: impl FnOnce(&Self) -> vk::Result) -> vk::Result {
+        self.queue_waits.fetch_add(1, Ordering::AcqRel);
+        let result = wait(self);
+        self.queue_waits.fetch_sub(1, Ordering::AcqRel);
+        result
+    }
+
+    /// A queue thread waits for a semaphore or an event.
+    pub(crate) fn queue_waits(&self) -> bool {
+        self.queue_waits.load(Ordering::Acquire) > 0
     }
 
     pub(crate) fn lost_by_panic(&self) -> bool {

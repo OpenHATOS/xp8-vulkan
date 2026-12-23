@@ -3008,6 +3008,34 @@ fn wait_for_queued_presents<'a>(
     }
 }
 
+/// Wait until `queued` is false: the queue thread has done the last present.
+/// This limits the number of frames that wait, so it is not necessary for the
+/// order. It ends early if only the application can continue the queue: a
+/// submission waits for a signal, and no GPU work is left that could send it.
+/// The thread that presents can be the one that signals.
+fn wait_for_present_turn(
+    device: &Device,
+    queued: impl Fn(&DeviceState) -> bool,
+) -> MutexGuard<'_, DeviceState> {
+    const SLICE: std::time::Duration = std::time::Duration::from_millis(5);
+    loop {
+        let generation = device.executor.generation();
+        let state = device.state.lock_state();
+        if !queued(&state) || !device.executor.busy() {
+            return state;
+        }
+        drop(state);
+        device.executor.wait_for_progress_timeout(generation, SLICE);
+        // Without progress in the slice, this is not a thread that wakes now.
+        if device.executor.generation() == generation
+            && device.sync.queue_waits()
+            && !device.executor.completing()
+        {
+            return device.state.lock_state();
+        }
+    }
+}
+
 /// What an acquire waits for when all images are in use.
 enum AcquireWait<R> {
     /// The queue thread presents an image.
@@ -3025,7 +3053,7 @@ fn finish_presents(
     presents: Vec<(u64, u32)>,
     start: Option<std::time::Instant>,
 ) {
-    if sync.consume_binary(wait_ids, u64::MAX) != vk::Result::SUCCESS {
+    if sync.wait_on_queue(|sync| sync.consume_binary(wait_ids, u64::MAX)) != vk::Result::SUCCESS {
         return;
     }
     let mut state = state_lock.lock_state();
@@ -3201,14 +3229,18 @@ unsafe extern "system-unwind" fn vkQueuePresentKHR(
         return error;
     }
     let present_start = diagnostics::present_start();
-    if settings::get().async_submit {
+    // A submission that waits for the application is on the queue thread also
+    // without this setting. The present must then follow it there.
+    if settings::get().async_submit || device.executor.busy() {
         let mut presents = Vec::with_capacity(info.swapchain_count as usize);
         let mut first_error = vk::Result::SUCCESS;
         {
             // At most one frame waits for the GPU. With more, an acquire can
             // take several slow frames, and applications give up after 1 s.
             let swapchains = std::slice::from_raw_parts(info.p_swapchains, info.swapchain_count as usize);
-            let mut state = wait_for_queued_presents(device, swapchains);
+            let mut state = wait_for_present_turn(device, |state| swapchains.iter().any(|swapchain| {
+                state.swapchains.get(&swapchain.as_raw()).is_some_and(|sc| sc.queued_presents > 0)
+            }));
             if state.is_device_lost() {
                 return vk::Result::ERROR_DEVICE_LOST;
             }
@@ -12567,7 +12599,7 @@ fn execute_submissions(
     for QueuedSubmission { semaphores, commands } in submissions {
         let BatchSemaphores { waits, timeline_waits, signals, timeline_signals } = semaphores;
         // Without a lock: the host can signal what this waits for.
-        let wait = sync.consume_waits(&waits, &timeline_waits, u64::MAX);
+        let wait = sync.wait_on_queue(|sync| sync.consume_waits(&waits, &timeline_waits, u64::MAX));
         if wait != vk::Result::SUCCESS { return wait; }
         let mut state = state_lock.lock_state();
         if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
@@ -12600,7 +12632,7 @@ fn execute_submissions(
                         // requires its pool to remain live while this command
                         // buffer is pending; the worker retains queue order.
                         drop(state);
-                        let result = sync.wait_events(&ids, u64::MAX);
+                        let result = sync.wait_on_queue(|sync| sync.wait_events(&ids, u64::MAX));
                         if result != vk::Result::SUCCESS { return result; }
                         state = state_lock.lock_state();
                         if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }

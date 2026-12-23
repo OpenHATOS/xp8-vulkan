@@ -258,6 +258,49 @@ mod tests {
     }
 
     #[test]
+    fn a_present_does_not_wait_for_a_signal_of_the_application() {
+        let f = Fixture::new();
+        let gate = f.timeline(0);
+        let fence = f.fence();
+        f.submit(&[(gate, 1)], &[], fence);
+        // The last present is behind the submission. This thread signals later.
+        bounded(move || drop(wait_for_present_turn(device_from_handle(f.device).unwrap(), |_| true)));
+        assert_eq!(f.wait_fence(fence, 0), vk::Result::TIMEOUT);
+        assert_eq!(f.signal(gate, 1), vk::Result::SUCCESS);
+        assert_eq!(f.wait_fence(fence, 10_000_000_000), vk::Result::SUCCESS);
+        f.destroy();
+    }
+
+    #[test]
+    fn a_present_waits_while_the_gpu_can_continue_the_queue() {
+        let f = Fixture::new();
+        let device = device_from_handle(f.device).unwrap();
+        // The event is the GPU: its job sends the signal that the queue needs.
+        device.sync.insert_event(u64::MAX).unwrap();
+        let gate = f.timeline(0);
+        let sync = device.sync.clone();
+        device.executor.enqueue(crate::queue::Lane::Complete, Box::new(move || {
+            assert_eq!(sync.wait_events(&[u64::MAX], u64::MAX), vk::Result::SUCCESS);
+            sync.signal_timeline(gate.as_raw(), 1).unwrap();
+        })).unwrap();
+        f.submit(&[(gate, 1)], &[], vk::Fence::null());
+        let (check, checks) = std::sync::mpsc::channel();
+        let present = std::thread::spawn(move || {
+            drop(wait_for_present_turn(device_from_handle(f.device).unwrap(), |_| check.send(()).is_ok()));
+        });
+        // Each new check is a wait that ended without a decision to return.
+        for _ in 0..5 {
+            checks.recv_timeout(std::time::Duration::from_secs(10)).expect("the present still waits");
+        }
+        device.sync.set_event(u64::MAX).unwrap();
+        bounded(move || {
+            present.join().unwrap();
+            drop(checks);
+        });
+        f.destroy();
+    }
+
+    #[test]
     fn a_queue_wait_before_signal_is_released_by_the_host() {
         let f = Fixture::new();
         let (input, output, fence) = (f.timeline(0), f.timeline(5), f.fence());
