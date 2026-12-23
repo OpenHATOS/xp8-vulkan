@@ -9415,16 +9415,21 @@ fn attachment_subresource(
 ) -> Result<(u64, u32, u32, u32, u32), vk::Result> {
     let is_3d_2d_array = image.image_type == vk::ImageType::TYPE_3D
         && image.flags.contains(vk::ImageCreateFlags::TYPE_2D_ARRAY_COMPATIBLE);
-    if image.image_type != vk::ImageType::TYPE_2D && !is_3d_2d_array {
+    // A 1D image is stored as a 2D image with a height of 1.
+    let is_1d = image.image_type == vk::ImageType::TYPE_1D;
+    if image.image_type != vk::ImageType::TYPE_2D && !is_1d && !is_3d_2d_array {
         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
     let (mip, layer) = match view {
         Some(v) => {
-            if !matches!(
-                v.view_type,
+            let known_view = match v.view_type {
+                vk::ImageViewType::TYPE_1D | vk::ImageViewType::TYPE_1D_ARRAY => is_1d,
                 vk::ImageViewType::TYPE_2D | vk::ImageViewType::TYPE_2D_ARRAY
-                    | vk::ImageViewType::CUBE | vk::ImageViewType::CUBE_ARRAY
-            ) || v.level_count != 1
+                | vk::ImageViewType::CUBE | vk::ImageViewType::CUBE_ARRAY => !is_1d,
+                _ => false,
+            };
+            if !known_view
+                || v.level_count != 1
                 || v.layer_count == 0
             {
                 return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
@@ -15339,6 +15344,29 @@ mod tests {
             attachment_subresource(&d16_image, 0x1000_0000, Some(&bad_view)),
             Err(vk::Result::ERROR_FEATURE_NOT_PRESENT)
         );
+
+        let line_geom = ImageGeometry::new_with_samples(vk::Format::R8G8B8A8_UNORM, 64, 1, 2, 4, 1).unwrap();
+        let line_image = Image {
+            image_type: vk::ImageType::TYPE_1D,
+            format: vk::Format::R8G8B8A8_UNORM,
+            extent: vk::Extent3D { width: 64, height: 1, depth: 1 },
+            mip_levels: 2,
+            _bytes_per_pixel: line_geom.bpp,
+            row_pitch: line_geom.row_pitch,
+            size: line_geom.size,
+            layouts: LayoutTracker::new(),
+            ..d16_image
+        };
+        let line_view = ImageView {
+            view_type: vk::ImageViewType::TYPE_1D_ARRAY,
+            format: vk::Format::R8G8B8A8_UNORM,
+            aspect: vk::ImageAspectFlags::COLOR,
+            ..d16_view
+        };
+        let line = attachment_subresource(&line_image, 0x1000_0000, Some(&line_view)).unwrap();
+        assert_eq!((line.0, line.1, line.2), (0x1000_0000 + line_geom.subresource_offset(1, 2).unwrap(), 32, 1));
+        let flat_view = ImageView { view_type: vk::ImageViewType::TYPE_2D, ..line_view };
+        assert!(attachment_subresource(&line_image, 0x1000_0000, Some(&flat_view)).is_err());
 
         // 3D image with TYPE_2D_ARRAY_COMPATIBLE renders into the selected z slice.
         let vol_geom = ImageGeometry::new_3d(vk::Format::R8G8B8A8_UNORM, 16, 8, 4, 2, 1, 1).unwrap();
