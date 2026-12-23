@@ -4,8 +4,9 @@
 //! waiter must be able to time out while another thread is waiting on a GPU
 //! fence. Signal only after the associated work and cache operations complete.
 //! Deferred queue execution uses the same condition variables for host waits.
-//! Kernel sync objects and timeline queue semantics remain separate work; the
-//! timeline state below alone does not establish timeline support.
+//! A timeline semaphore is a counter here: a queue or host wait compares it and
+//! does not consume it, and a queue signal comes after the GPU has completed
+//! the batch. Kernel sync objects remain separate work.
 
 use crate::events::EventSet;
 use ash::vk;
@@ -29,6 +30,16 @@ struct State {
     semaphores: HashMap<u64, Semaphore>,
     events: EventSet,
     lost: bool,
+}
+
+/// The semaphores of one batch of a queue submission. A timeline semaphore has
+/// the value to wait for or to signal.
+#[derive(Debug, Default)]
+pub(crate) struct BatchSemaphores {
+    pub(crate) waits: Vec<u64>,
+    pub(crate) timeline_waits: Vec<(u64, u64)>,
+    pub(crate) signals: Vec<u64>,
+    pub(crate) timeline_signals: Vec<(u64, u64)>,
 }
 
 /// Device-owned synchronization state. Handles are allocated by the ICD.
@@ -239,53 +250,87 @@ impl SyncState {
         Ok(())
     }
 
-    /// Validate handles before queue submission consumes any input signals.
-    /// A future queue operation may change semaphore signal states, so only
-    /// validate their type and uniqueness at this point.
-    pub(crate) fn validate_submission(&self, waits: &[u64], signals: &[u64], fence: u64) -> SyncResult<()> {
+    /// A submission needs a fence that is not signalled, or none.
+    pub(crate) fn validate_fence(&self, fence: u64) -> SyncResult<()> {
         let state = self.lock()?;
-        for ids in [waits, signals] {
-            let mut seen = HashSet::with_capacity(ids.len());
-            for id in ids {
-                if !seen.insert(*id) || !matches!(state.semaphores.get(id), Some(Semaphore::Binary(_))) {
-                    return Err(vk::Result::ERROR_UNKNOWN);
-                }
-            }
-        }
         if fence != 0 && state.fences.get(&fence) != Some(&false) {
             return Err(vk::Result::ERROR_UNKNOWN);
         }
         Ok(())
     }
 
-    /// Check readiness without consuming a semaphore. An unsignalled input
-    /// belongs on the deferred queue so the submitting host can signal it.
-    pub(crate) fn binary_wait_ready(&self, ids: &[u64]) -> SyncResult<bool> {
+    /// Sort the semaphores of a batch by type, before the submission consumes
+    /// or signals one. A future queue operation may change signal states, so
+    /// only types, values and uniqueness are errors here. The values belong to
+    /// the semaphores by position, and only a timeline semaphore uses its one.
+    ///
+    /// The flag is false if a wait must still happen. Such a batch belongs on
+    /// the deferred queue, so that the submitting host can signal it.
+    pub(crate) fn batch(
+        &self,
+        mut waits: Vec<u64>,
+        wait_values: &[u64],
+        mut signals: Vec<u64>,
+        signal_values: &[u64],
+    ) -> SyncResult<(BatchSemaphores, bool)> {
         let state = self.lock()?;
-        ready(ids.iter().map(|id| match state.semaphores.get(id) {
-            Some(Semaphore::Binary(signaled)) => Some(*signaled),
-            _ => None,
-        }), true)
+        let timeline_waits = take_timelines(&state.semaphores, &mut waits, wait_values)?;
+        let timeline_signals = take_timelines(&state.semaphores, &mut signals, signal_values)?;
+        let ready = waits.iter().all(|id| state.semaphores.get(id) == Some(&Semaphore::Binary(true)))
+            && timeline_waits.iter().all(|(id, requested)| {
+                matches!(state.semaphores.get(id), Some(Semaphore::Timeline(value)) if value >= requested)
+            });
+        Ok((BatchSemaphores { waits, timeline_waits, signals, timeline_signals }, ready))
+    }
+
+    /// A present and an acquire take only binary semaphores.
+    pub(crate) fn all_binary(&self, ids: &[u64]) -> SyncResult<()> {
+        let state = self.lock()?;
+        if ids.iter().all(|id| matches!(state.semaphores.get(id), Some(Semaphore::Binary(_)))) {
+            Ok(())
+        } else {
+            Err(vk::Result::ERROR_UNKNOWN)
+        }
     }
 
     /// Wait for all input binary semaphores and consume them together. A
     /// timeout or an invalid handle leaves all signal states unchanged.
     pub fn consume_binary(&self, ids: &[u64], timeout_ns: u64) -> vk::Result {
+        self.consume_waits(ids, &[], timeout_ns)
+    }
+
+    /// The same for all waits of a batch. Timeline values stay.
+    pub(crate) fn consume_waits(&self, binary: &[u64], timeline: &[(u64, u64)], timeout_ns: u64) -> vk::Result {
         self.wait(timeout_ns, |state| {
-            let all_ready = ready(
-                ids.iter().map(|id| match state.semaphores.get(id) {
+            let binary_ready = ready(
+                binary.iter().map(|id| match state.semaphores.get(id) {
                     Some(Semaphore::Binary(signaled)) => Some(*signaled),
                     _ => None,
                 }),
                 true,
             )?;
+            let all_ready = timeline_ready(&state.semaphores, timeline, true)? && binary_ready;
             if all_ready {
-                for id in ids {
+                for id in binary {
                     state.semaphores.insert(*id, Semaphore::Binary(false));
                 }
             }
             Ok(all_ready)
         })
+    }
+
+    /// The timeline signals of a completed batch. A signal that does not
+    /// increase the value is invalid use; the value never decreases.
+    pub(crate) fn signal_timelines(&self, points: &[(u64, u64)]) -> SyncResult<()> {
+        let mut state = self.lock()?;
+        for (id, value) in points {
+            match state.semaphores.get_mut(id) {
+                Some(Semaphore::Timeline(current)) => *current = (*current).max(*value),
+                _ => return Err(vk::Result::ERROR_UNKNOWN),
+            }
+        }
+        self.changed.notify_all();
+        Ok(())
     }
 
     pub fn counter_value(&self, id: u64) -> SyncResult<u64> {
@@ -307,8 +352,7 @@ impl SyncState {
     }
 
     /// Timeline waits are non-consuming and compare each counter to its
-    /// requested value. Queue submission semantics must also be implemented
-    /// before the ICD can advertise timeline semaphore support.
+    /// requested value.
     pub fn wait_timeline(
         &self,
         requests: &[(u64, u64)],
@@ -318,17 +362,7 @@ impl SyncState {
         if requests.is_empty() {
             return vk::Result::ERROR_UNKNOWN;
         }
-        self.wait(timeout_ns, |state| {
-            ready(
-                requests
-                    .iter()
-                    .map(|(id, requested)| match state.semaphores.get(id) {
-                        Some(Semaphore::Timeline(value)) => Some(value >= requested),
-                        _ => None,
-                    }),
-                wait_all,
-            )
-        })
+        self.wait(timeout_ns, |state| timeline_ready(&state.semaphores, requests, wait_all))
     }
 
     fn wait(
@@ -370,6 +404,41 @@ impl SyncState {
     }
 }
 
+/// Move the timeline semaphores of `ids` to the result, each with its value.
+fn take_timelines(
+    semaphores: &HashMap<u64, Semaphore>,
+    ids: &mut Vec<u64>,
+    values: &[u64],
+) -> SyncResult<Vec<(u64, u64)>> {
+    let mut binary = HashSet::with_capacity(ids.len());
+    let mut timelines = Vec::new();
+    for (i, id) in ids.iter().enumerate() {
+        match semaphores.get(id) {
+            Some(Semaphore::Binary(_)) if binary.insert(*id) => {}
+            Some(Semaphore::Timeline(_)) if values.len() == ids.len() => timelines.push((*id, values[i])),
+            _ => return Err(vk::Result::ERROR_UNKNOWN),
+        }
+    }
+    if !timelines.is_empty() {
+        ids.retain(|id| binary.contains(id));
+    }
+    Ok(timelines)
+}
+
+fn timeline_ready(
+    semaphores: &HashMap<u64, Semaphore>,
+    requests: &[(u64, u64)],
+    wait_all: bool,
+) -> SyncResult<bool> {
+    ready(
+        requests.iter().map(|(id, requested)| match semaphores.get(id) {
+            Some(Semaphore::Timeline(value)) => Some(value >= requested),
+            _ => None,
+        }),
+        wait_all,
+    )
+}
+
 fn insert<T>(map: &mut HashMap<u64, T>, id: u64, value: T) -> SyncResult<()> {
     if id == 0 {
         return Err(vk::Result::ERROR_UNKNOWN);
@@ -409,14 +478,39 @@ mod tests {
         sync.insert_binary(2).unwrap();
         sync.insert_fence(3, false).unwrap();
         sync.signal_binary(1).unwrap();
-        assert!(sync.validate_submission(&[1], &[999], 3).is_err());
-        assert!(sync.validate_submission(&[1, 1], &[2], 3).is_err());
-        assert_eq!(sync.binary_wait_ready(&[1]), Ok(true));
-        assert_eq!(sync.binary_wait_ready(&[2]), Ok(false));
+        let batch = |waits: &[u64], signals: &[u64]| {
+            sync.batch(waits.to_vec(), &[], signals.to_vec(), &[]).map(|(_, ready)| ready)
+        };
+        assert!(batch(&[1], &[999]).is_err());
+        assert!(batch(&[1, 1], &[2]).is_err());
+        assert_eq!(batch(&[1], &[2]), Ok(true));
+        assert_eq!(batch(&[2], &[]), Ok(false));
         assert_eq!(sync.fence_status(3), vk::Result::NOT_READY);
-        assert!(sync.validate_submission(&[1], &[2], 3).is_ok());
+        assert!(sync.validate_fence(3).is_ok());
         assert_eq!(sync.consume_binary(&[1], 0), vk::Result::SUCCESS);
-        assert_eq!(sync.binary_wait_ready(&[1]), Ok(false));
+        assert_eq!(batch(&[1], &[]), Ok(false));
+    }
+
+    #[test]
+    fn a_batch_sorts_its_semaphores_by_type() {
+        let sync = SyncState::default();
+        sync.insert_binary(1).unwrap();
+        sync.insert_timeline(2, 5).unwrap();
+        sync.signal_binary(1).unwrap();
+        let (batch, ready) = sync.batch(vec![2, 1, 2], &[5, 9, 3], vec![2], &[8]).unwrap();
+        assert!(ready);
+        assert_eq!((batch.waits, batch.timeline_waits), (vec![1], vec![(2, 5), (2, 3)]));
+        assert_eq!((batch.signals, batch.timeline_signals), (vec![], vec![(2, 8)]));
+        assert!(!sync.batch(vec![2], &[6], vec![], &[]).unwrap().1);
+        assert!(sync.batch(vec![2], &[], vec![], &[]).is_err());
+        assert!(sync.all_binary(&[1]).is_ok());
+        assert!(sync.all_binary(&[1, 2]).is_err());
+        assert!(sync.signal_acquire(2, 0).is_err());
+        // The binary semaphore stays signalled until the timeline value is there.
+        assert_eq!(sync.consume_waits(&[1], &[(2, 6)], 0), vk::Result::TIMEOUT);
+        sync.signal_timelines(&[(2, 7), (2, 6)]).unwrap();
+        assert_eq!(sync.counter_value(2), Ok(7));
+        assert_eq!(sync.consume_waits(&[1], &[(2, 6)], 0), vk::Result::SUCCESS);
     }
 
     #[test]

@@ -38,7 +38,7 @@ use crate::graphics::{
     Viewport,
 };
 use crate::memory::{IovaAllocator, IovaLease, MappedRange};
-use crate::sync::SyncState;
+use crate::sync::{BatchSemaphores, SyncState};
 use crate::queue::{Lane, QueueExecutor};
 use crate::pipeline_cache::PipelineCaches;
 use crate::descriptor_set::{
@@ -104,6 +104,8 @@ struct Device {
     queue: Box<Queue>,
     /// Names from `DEVICE_EXTENSIONS` that the application enabled.
     extensions: Vec<&'static str>,
+    /// The application enabled the `timelineSemaphore` feature.
+    timeline_semaphores: bool,
 }
 
 /// Refuse all later use of the device, and wake every waiter.
@@ -1770,6 +1772,13 @@ pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size:
                     (*props).device_luid_valid = vk::FALSE;
                 }
             }
+            vk::StructureType::PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_PROPERTIES => {
+                let props = base as *mut vk::PhysicalDeviceTimelineSemaphoreProperties<'_>;
+                unsafe {
+                    // The counters are 64-bit values that the CPU compares.
+                    (*props).max_timeline_semaphore_value_difference = u64::MAX;
+                }
+            }
             vk::StructureType::PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES => {
                 let props = base as *mut vk::PhysicalDeviceMultiviewProperties<'_>;
                 unsafe {
@@ -3183,6 +3192,9 @@ unsafe extern "system-unwind" fn vkQueuePresentKHR(
     let Some(wait_ids) = raw_handles(info.wait_semaphore_count, info.p_wait_semaphores) else {
         return vk::Result::ERROR_UNKNOWN;
     };
+    if let Err(error) = device.sync.all_binary(&wait_ids) {
+        return error;
+    }
     let present_start = diagnostics::present_start();
     if settings::get().async_submit {
         let mut presents = Vec::with_capacity(info.swapchain_count as usize);
@@ -3580,7 +3592,8 @@ unsafe extern "system-unwind" fn vkCreateDevice(
         Some((border_gem, border_iova)),
         crate::features::robust_buffer_access_enabled(info),
     );
-    *p_device = new_device(state, enabled_extensions(info));
+    let timelines = crate::features::timeline_semaphore_enabled(info);
+    *p_device = new_device(state, enabled_extensions(info), timelines);
     if settings::get().debug {
         eprintln!("a5vk: vkCreateDevice success");
     }
@@ -3652,7 +3665,7 @@ fn new_device_state(
 }
 
 /// A device handle that owns `state`.
-fn new_device(state: DeviceState, extensions: Vec<&'static str>) -> vk::Device {
+fn new_device(state: DeviceState, extensions: Vec<&'static str>, timeline_semaphores: bool) -> vk::Device {
     let queue = Box::new(Queue {
         loader: ICD_LOADER_MAGIC,
         device: ptr::null_mut(),
@@ -3666,6 +3679,7 @@ fn new_device(state: DeviceState, extensions: Vec<&'static str>) -> vk::Device {
         state: Arc::new(Mutex::new(state)),
         queue,
         extensions,
+        timeline_semaphores,
     });
     device.queue.device = &mut *device as *mut Device;
     vk::Device::from_raw(handle_from_box(device))
@@ -6915,19 +6929,16 @@ unsafe extern "system-unwind" fn vkCreateSemaphore(
     if p_semaphore.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let mut next = info.p_next;
-    while !next.is_null() {
-        let base = &*next.cast::<vk::BaseInStructure<'_>>();
-        if base.s_type == vk::StructureType::SEMAPHORE_TYPE_CREATE_INFO {
-            let info = &*next.cast::<vk::SemaphoreTypeCreateInfo<'_>>();
-            if info.semaphore_type != vk::SemaphoreType::BINARY {
-                return vk::Result::ERROR_FEATURE_NOT_PRESENT;
-            }
-        }
-        next = base.p_next.cast();
+    let timeline = timeline::initial_value(info);
+    if timeline.is_some() && !device.timeline_semaphores {
+        return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
     let id = device.state.lock_state().next_handle();
-    match device.sync.insert_binary(id) {
+    let inserted = match timeline {
+        Some(value) => device.sync.insert_timeline(id, value),
+        None => device.sync.insert_binary(id),
+    };
+    match inserted {
         Ok(()) => {
             *p_semaphore = vk::Semaphore::from_raw(id);
             vk::Result::SUCCESS
@@ -12404,8 +12415,7 @@ fn execute_fill(
 }
 
 struct QueuedSubmission {
-    wait_ids: Vec<u64>,
-    signal_ids: Vec<u64>,
+    semaphores: BatchSemaphores,
     commands: Vec<Vec<CommandOp>>,
 }
 
@@ -12436,7 +12446,7 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
         return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
     }
     let mut defer = settings::get().async_submit || device.executor.busy();
-    if let Err(error) = device.sync.validate_submission(&[], &[], fence.as_raw()) { return error; }
+    if let Err(error) = device.sync.validate_fence(fence.as_raw()) { return error; }
     for i in 0..submit_count as usize {
         let submit = &*p_submits.add(i);
         let Some(wait_ids) = raw_handles(submit.wait_semaphore_count, submit.p_wait_semaphores) else {
@@ -12445,11 +12455,14 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
         let Some(signal_ids) = raw_handles(submit.signal_semaphore_count, submit.p_signal_semaphores) else {
             return vk::Result::ERROR_UNKNOWN;
         };
-        if let Err(error) = device.sync.validate_submission(&wait_ids, &signal_ids, 0) { return error; }
-        match device.sync.binary_wait_ready(&wait_ids) {
-            Ok(ready) => defer |= !ready,
+        let (wait_values, signal_values) = timeline::submit_values(submit);
+        let semaphores = match device.sync.batch(wait_ids, wait_values, signal_ids, signal_values) {
+            Ok((semaphores, ready)) => {
+                defer |= !ready;
+                semaphores
+            }
             Err(error) => return error,
-        }
+        };
         if submit.command_buffer_count != 0 && submit.p_command_buffers.is_null() {
             return vk::Result::ERROR_UNKNOWN;
         }
@@ -12468,7 +12481,7 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
             defer |= cb.ops.iter().any(|op| matches!(op, CommandOp::WaitEvents(_)));
             commands.push(cb.ops.clone());
         }
-        submissions.push(QueuedSubmission { wait_ids, signal_ids, commands });
+        submissions.push(QueuedSubmission { semaphores, commands });
     }
     let fence_id = fence.as_raw();
     if defer {
@@ -12521,8 +12534,10 @@ fn execute_submissions(
     submissions: Vec<QueuedSubmission>,
     fence: u64,
 ) -> vk::Result {
-    for QueuedSubmission { wait_ids, signal_ids, commands } in submissions {
-        let wait = sync.consume_binary(&wait_ids, u64::MAX);
+    for QueuedSubmission { semaphores, commands } in submissions {
+        let BatchSemaphores { waits, timeline_waits, signals, timeline_signals } = semaphores;
+        // Without a lock: the host can signal what this waits for.
+        let wait = sync.consume_waits(&waits, &timeline_waits, u64::MAX);
         if wait != vk::Result::SUCCESS { return wait; }
         let mut state = state_lock.lock_state();
         if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
@@ -12770,20 +12785,35 @@ fn execute_submissions(
         drop(state);
         // Only later work on this queue waits for these semaphores, so the
         // GPU can still be busy.
-        if let Err(result) = sync.signal_binaries(&signal_ids) { return result; }
+        if let Err(result) = sync.signal_binaries(&signals) { return result; }
+        if !timeline_signals.is_empty() {
+            // The host sees these, so the GPU must have completed the batch.
+            let signaled = after_gpu_completion(state_lock, sync, move |sync| sync.signal_timelines(&timeline_signals));
+            if let Err(result) = signaled { return result; }
+        }
     }
     if fence == 0 {
         return vk::Result::SUCCESS;
     }
-    let signaled = if settings::get().overlaps_submits() {
-        let executor = state_lock.lock_state().executor.clone();
-        let fences = sync.clone();
-        // This fails only if the device is lost.
-        enqueue_completion(&executor, sync, state_lock, move || { let _ = fences.signal_fence(fence); })
-    } else {
-        sync.signal_fence(fence)
-    };
+    let signaled = after_gpu_completion(state_lock, sync, move |sync| sync.signal_fence(fence));
     signaled.err().unwrap_or(vk::Result::SUCCESS)
+}
+
+/// Run `signal` when the GPU has completed all work that the queue has
+/// submitted, after the signals that an earlier call asked for.
+fn after_gpu_completion(
+    state_lock: &Arc<Mutex<DeviceState>>,
+    sync: &Arc<SyncState>,
+    signal: impl FnOnce(&SyncState) -> Result<(), vk::Result> + Send + 'static,
+) -> Result<(), vk::Result> {
+    if !settings::get().overlaps_submits() {
+        // The queue thread itself has waited for the GPU.
+        return signal(sync);
+    }
+    let executor = state_lock.lock_state().executor.clone();
+    let signals = sync.clone();
+    // A signal fails only if the device is lost, which wakes every waiter.
+    enqueue_completion(&executor, sync, state_lock, move || { let _ = signal(&signals); })
 }
 
 unsafe extern "system-unwind" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
@@ -13910,6 +13940,9 @@ fn lookup_proc(name: &CStr) -> Option<Guarded> {
         b"vkCreateFence" => fp!(vkCreateFence(_, _, _, _)),
         b"vkCreateSemaphore" => fp!(vkCreateSemaphore(_, _, _, _)),
         b"vkDestroySemaphore" => fp!(vkDestroySemaphore(_, _, _)),
+        b"vkGetSemaphoreCounterValueKHR" => fp!(vkGetSemaphoreCounterValueKHR(_, _, _)),
+        b"vkWaitSemaphoresKHR" => fp!(vkWaitSemaphoresKHR(_, _, _)),
+        b"vkSignalSemaphoreKHR" => fp!(vkSignalSemaphoreKHR(_, _)),
         b"vkDestroyFence" => fp!(vkDestroyFence(_, _, _)),
         b"vkResetFences" => fp!(vkResetFences(_, _, _)),
         b"vkWaitForFences" => fp!(vkWaitForFences(_, _, _, _, _)),
@@ -14021,6 +14054,15 @@ pub mod testing {
 
     /// Destroy it with `vkDestroyDevice`, like any device.
     pub fn device_without_gpu() -> vk::Device {
+        new_device_without_gpu(false)
+    }
+
+    /// The same, with the `timelineSemaphore` feature.
+    pub fn timeline_device_without_gpu() -> vk::Device {
+        new_device_without_gpu(true)
+    }
+
+    fn new_device_without_gpu(timeline_semaphores: bool) -> vk::Device {
         let msm = MsmDevice::without_gpu();
         let allocator = IovaAllocator::new(msm.info().va_start, msm.info().va_size).unwrap();
         let state = new_device_state(
@@ -14032,7 +14074,7 @@ pub mod testing {
             None,
             false,
         );
-        new_device(state, Vec::new())
+        new_device(state, Vec::new(), timeline_semaphores)
     }
 
     /// Panic once, when this thread next runs the command `name`.
@@ -14057,6 +14099,8 @@ pub mod testing {
 }
 
 mod render_pass;
+mod timeline;
+use timeline::{vkGetSemaphoreCounterValueKHR, vkSignalSemaphoreKHR, vkWaitSemaphoresKHR};
 
 #[cfg(test)]
 mod tests {
@@ -15194,7 +15238,7 @@ mod tests {
     fn extension_names_are_exact() {
         assert!(extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance1"));
         assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_maintenance"));
-        assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_timeline_semaphore"));
+        assert!(extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_timeline_semaphore"));
         assert!(!extension_listed(DEVICE_EXTENSIONS, c"VK_KHR_surface"));
         assert!(!extension_listed(INSTANCE_EXTENSIONS, c"VK_KHR_swapchain"));
     }

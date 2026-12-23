@@ -200,6 +200,7 @@ pub const DEVICE_EXTENSIONS: &[Extension] = &[
     Extension { name: "VK_KHR_relaxed_block_layout", spec_version: 1, commands: &[] },
     Extension { name: "VK_EXT_pipeline_creation_cache_control", spec_version: 3, commands: &[] },
     Extension { name: "VK_EXT_host_query_reset", spec_version: 1, commands: &["vkResetQueryPoolEXT"] },
+    Extension { name: "VK_KHR_timeline_semaphore", spec_version: 2, commands: &["vkGetSemaphoreCounterValueKHR", "vkWaitSemaphoresKHR", "vkSignalSemaphoreKHR"] },
 ];
 
 /// Extension commands that are another name for a core command.
@@ -227,9 +228,12 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("vkGetPhysicalDeviceProperties2KHR", "vkGetPhysicalDeviceProperties2"),
     ("vkGetPhysicalDeviceQueueFamilyProperties2KHR", "vkGetPhysicalDeviceQueueFamilyProperties2"),
     ("vkGetPhysicalDeviceSparseImageFormatProperties2KHR", "vkGetPhysicalDeviceSparseImageFormatProperties2"),
+    ("vkGetSemaphoreCounterValueKHR", "vkGetSemaphoreCounterValue"),
     ("vkResetQueryPoolEXT", "vkResetQueryPool"),
+    ("vkSignalSemaphoreKHR", "vkSignalSemaphore"),
     ("vkTrimCommandPoolKHR", "vkTrimCommandPool"),
     ("vkUpdateDescriptorSetWithTemplateKHR", "vkUpdateDescriptorSetWithTemplate"),
+    ("vkWaitSemaphoresKHR", "vkWaitSemaphores"),
 ];
 
 /// Commands that may return VK_ERROR_DEVICE_LOST.
@@ -242,9 +246,11 @@ pub const DEVICE_LOST_COMMANDS: &[&str] = &[
     "vkGetEventStatus",
     "vkGetFenceStatus",
     "vkGetQueryPoolResults",
+    "vkGetSemaphoreCounterValueKHR",
     "vkQueueBindSparse",
     "vkQueuePresentKHR",
     "vkQueueSubmit",
     "vkQueueWaitIdle",
     "vkWaitForFences",
+    "vkWaitSemaphoresKHR",
 ];
