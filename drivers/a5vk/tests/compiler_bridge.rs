@@ -1189,3 +1189,22 @@ fn a_vertex_shader_can_write_no_position() {
     assert!(!writes(include_bytes!("fixtures/no-position.vert.spv")));
     assert!(writes(include_bytes!("fixtures/multiview.vert.spv")));
 }
+
+#[test]
+fn an_image_load_reserves_four_registers() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = |binding, flat_slot, kind| RawBindingMap { set: 0, binding, flat_slot, kind, sampler_slot: 0 };
+    let spirv = include_bytes!("fixtures/image-load-registers.comp.spv");
+    let shader = compile_spirv(spirv, Stage::Compute, &[map(0, 0, 3), map(1, 1, 3), map(2, 0, 1)]).unwrap();
+    // ldib is operation 6 of category 6. The low byte of the second word is
+    // its first destination register component.
+    let loads: Vec<u32> = shader.code.chunks_exact(2)
+        .filter(|w| w[1] >> 29 == 6 && (w[1] >> 22) & 0x1f == 6)
+        .map(|w| w[1] & 0xff)
+        .collect();
+    let [first, second] = loads[..] else { panic!("image loads: {loads:?}") };
+    // The GPU writes four components. The first value is still in use.
+    assert!(!(second..second + 4).contains(&first), "{loads:?}");
+}
