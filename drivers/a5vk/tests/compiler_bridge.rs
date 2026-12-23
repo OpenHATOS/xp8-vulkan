@@ -1209,6 +1209,20 @@ fn an_image_load_reserves_four_registers() {
     assert!(!(second..second + 4).contains(&first), "{loads:?}");
 }
 
+#[test]
+fn a_centroid_input_uses_the_centroid_position() {
+    const PERSP_PIXEL: u32 = 59;
+    const PERSP_CENTROID: u32 = 61;
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let shader = compile_spirv(include_bytes!("fixtures/centroid.frag.spv"), Stage::Fragment, &[]).unwrap();
+    const UNUSED: u32 = 0xfc; // r63.x
+    let reads = |slot| shader.inputs.iter().any(|input| input.slot == slot && input.regid != UNUSED);
+    assert!(reads(PERSP_CENTROID), "{:?}", shader.inputs);
+    assert!(!reads(PERSP_PIXEL), "{:?}", shader.inputs);
+}
+
 /// Give the output variable of a SPIR-V module the float constant `value` as
 /// its initial value. The variable goes after all constants.
 fn with_output_initializer(spirv: &[u8], value: f32) -> Vec<u8> {
