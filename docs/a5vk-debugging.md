@@ -21,6 +21,7 @@ compares this list with the code.
 | `A5VK_DEBUG` | not set | Set: trace errors, shaders, pipelines, draws and fences to stderr |
 | `A5VK_PROFILE` | not set | Set: print submit, wait and acquire averages |
 | `A5VK_BATCH_STATS` | not set | Set: print batch statistics |
+| `A5VK_PAGE_RUNS` | not set | Set: for each new buffer of 1 MiB or more, print how scattered its physical pages are. Needs root, and makes the allocation slow |
 | `A5VK_OP_PROFILE` | not set | Set: print the time per named span |
 | `A5VK_OP_PROFILE_FRAMES` | 30 | Presents between two span reports |
 | `A5VK_TRACE` | not set | File, or `unix:` and the path of a datagram socket, for one record per frame |

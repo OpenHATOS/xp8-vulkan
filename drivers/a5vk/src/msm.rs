@@ -380,7 +380,45 @@ impl MsmDevice {
         if req.handle == 0 {
             return Err(io::Error::new(io::ErrorKind::Other, "MSM returned a null GEM handle"));
         }
+        if size >= 1 << 20 && settings::get().page_runs {
+            match self.page_frames(req.handle, size) {
+                Ok(frames) => eprintln!("a5vk: page runs size={size} flags={flags:#x} {}", describe_frames(&frames)),
+                Err(e) => eprintln!("a5vk: page runs size={size} flags={flags:#x} error={e}"),
+            }
+        }
         Ok(req.handle)
+    }
+
+    /// Diagnostic for issue 95: the physical page number of each page of a new
+    /// buffer. Reads one byte of each page through a temporary mapping, so that
+    /// `/proc/self/pagemap` has its address. Needs CAP_SYS_ADMIN.
+    fn page_frames(&self, handle: u32, size: u64) -> io::Result<Vec<u64>> {
+        use std::os::unix::fs::FileExt;
+        let pages = size.div_ceil(4096) as usize;
+        let offset = self.gem_offset(handle)?;
+        // SAFETY: a new shared mapping of a buffer that this process owns.
+        let ptr = unsafe {
+            libc::mmap(ptr::null_mut(), pages * 4096, libc::PROT_READ, libc::MAP_SHARED, self.fd, offset as libc::off_t)
+        };
+        if ptr == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        for page in 0..pages {
+            // SAFETY: the offset is inside the mapping.
+            unsafe { ptr::read_volatile(ptr.cast::<u8>().add(page * 4096)) };
+        }
+        let mut entries = vec![0u8; pages * 8];
+        let read = std::fs::File::open("/proc/self/pagemap")
+            .and_then(|map| map.read_exact_at(&mut entries, ptr as u64 / 4096 * 8));
+        // SAFETY: the mapping from above, with the same length.
+        unsafe { libc::munmap(ptr, pages * 4096) };
+        read?;
+        Ok(entries
+            .chunks_exact(8)
+            .map(|entry| u64::from_ne_bytes(entry.try_into().unwrap()))
+            // Bit 63: the page is present. Bits 0 to 54: its number.
+            .map(|entry| if entry >> 63 == 1 { entry & ((1 << 55) - 1) } else { 0 })
+            .collect())
     }
 
     fn gem_info(&self, handle: u32, info: u32) -> io::Result<u64> {
@@ -658,6 +696,33 @@ impl Drop for MappedGem {
     }
 }
 
+/// How scattered a buffer is: contiguous runs, and the pages that are in fully
+/// contiguous blocks of 64 KiB and 2 MiB at the same alignment in the buffer.
+fn describe_frames(frames: &[u64]) -> String {
+    let missing = frames.iter().filter(|frame| **frame == 0).count();
+    let mut runs = 0;
+    let mut longest = 0;
+    let mut length = 0;
+    for (i, frame) in frames.iter().enumerate() {
+        if i > 0 && *frame != 0 && *frame == frames[i - 1] + 1 {
+            length += 1;
+        } else {
+            runs += 1;
+            length = 1;
+        }
+        longest = longest.max(length);
+    }
+    let blocks = |pages: usize| {
+        frames.chunks_exact(pages)
+            .filter(|block| block[0] != 0 && block[0] % pages as u64 == 0 && block.windows(2).all(|w| w[1] == w[0] + 1))
+            .count()
+    };
+    format!(
+        "pages={} missing={missing} runs={runs} longest={longest} blocks_64k={} blocks_2m={} first={:#x}",
+        frames.len(), blocks(16), blocks(512), frames.first().copied().unwrap_or(0),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,6 +753,20 @@ mod tests {
         assert_eq!(DRM_IOCTL_PRIME_HANDLE_TO_FD, 0xc00c_642d);
         // DRM_IOCTL_MSM_SUBMITQUEUE_QUERY: _IOW('d', 0x4c, 24)
         assert_eq!(DRM_IOCTL_MSM_SUBMITQUEUE_QUERY, 0x4018_644c);
+    }
+
+    #[test]
+    fn page_runs_are_counted() {
+        // One aligned block of 64 KiB, then two single pages, then a missing one.
+        let mut frames: Vec<u64> = (32..48).collect();
+        frames.extend([100, 7, 0]);
+        assert_eq!(
+            super::describe_frames(&frames),
+            "pages=19 missing=1 runs=4 longest=16 blocks_64k=1 blocks_2m=0 first=0x20",
+        );
+        // Contiguous, but not aligned.
+        let frames: Vec<u64> = (33..49).collect();
+        assert!(super::describe_frames(&frames).contains("runs=1 longest=16 blocks_64k=0"));
     }
 
     #[test]

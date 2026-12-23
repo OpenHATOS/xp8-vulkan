@@ -55,6 +55,7 @@ pub struct Settings {
     /// Submissions and presents run on the queue thread.
     pub async_submit: bool,
     pub cpu_clear: bool,
+    pub page_runs: bool,
     pub shader_depth_copy: bool,
     pub no_dmabuf: bool,
     pub lrz_reset: bool,
@@ -129,6 +130,7 @@ impl Settings {
             pending_barriers: unless_zero("A5VK_PENDING_BARRIERS"),
             async_submit: unless_zero("A5VK_ASYNC_SUBMIT"),
             cpu_clear: present("A5VK_CPU_CLEAR"),
+            page_runs: present("A5VK_PAGE_RUNS"),
             shader_depth_copy: !unless_zero("A5VK_CPU_DEPTH_COPY"),
             no_dmabuf: present("A5VK_NO_DMABUF"),
             lrz_reset: unless_zero("A5VK_LRZ_RESET"),
@@ -192,6 +194,7 @@ mod tests {
             pending_barriers: true,
             async_submit: true,
             cpu_clear: false,
+            page_runs: false,
             shader_depth_copy: false,
             no_dmabuf: false,
             lrz_reset: true,
