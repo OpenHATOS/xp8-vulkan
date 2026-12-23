@@ -39,7 +39,10 @@ use crate::memory::{IovaAllocator, IovaLease, MappedRange};
 use crate::sync::SyncState;
 use crate::queue::QueueExecutor;
 use crate::pipeline_cache::PipelineCaches;
-use crate::descriptor_set::{BufferBinding, DescriptorLayout, DescriptorSet, ImageBinding, LayoutBinding};
+use crate::descriptor_set::{
+    BufferBinding, Descriptor, DescriptorLayout, DescriptorSet, Encoded, EncodedBuffer, EncodedTexelView,
+    EncodedTexture, ImageBinding, LayoutBinding,
+};
 use crate::descriptor_template::{DecodedDescriptorPayload, DecodedDescriptorWrite, DescriptorUpdateTemplate, DescriptorUpdateTemplates};
 use crate::msm::{
     DrmMsmGemSubmitBo, DrmMsmGemSubmitCmd, Gem, MappedGem, MsmDevice, DRM_CLOEXEC, DRM_RDWR,
@@ -255,7 +258,8 @@ impl DescriptorPool {
 #[derive(Clone, Debug)]
 struct BoundDescriptorSet {
     set: u64,
-    dynamic_offsets: Vec<((u32, u32), u32)>,
+    /// Slots and their offsets.
+    dynamic_offsets: Vec<(usize, u32)>,
     inline: Option<Arc<DescriptorSet>>,
 }
 
@@ -282,6 +286,8 @@ struct ComputePipeline {
 struct DescriptorBinding {
     map: RawBindingMap,
     array_element: u32,
+    /// The position in the descriptor set.
+    slot: usize,
 }
 
 struct ShaderCode {
@@ -5409,6 +5415,7 @@ fn take_slots(next: &mut u32, count: u32, limit: u32) -> Result<u32, vk::Result>
 fn add_binding(
     map: RawBindingMap,
     count: u32,
+    first_slot: usize,
     bindings: &mut Vec<RawBindingMap>,
     descriptors: &mut Vec<DescriptorBinding>,
 ) {
@@ -5420,6 +5427,7 @@ fn add_binding(
             ..map
         },
         array_element,
+        slot: first_slot + array_element as usize,
     }));
 }
 
@@ -5437,7 +5445,10 @@ fn graphics_binding_maps(
     let mut texture_next = 0u32;
     let mut sampler_next = 0u32;
     for (set_idx, dl) in layout.set_layouts.iter().enumerate() {
+        let mut next_slot = 0;
         for lb in &dl.bindings {
+            let first_slot = next_slot;
+            next_slot += lb.count as usize;
             if stage_local && !lb.stages.intersects(stage) {
                 continue;
             }
@@ -5468,7 +5479,7 @@ fn graphics_binding_maps(
                 kind: if kind == BindingKind::Ssbo { BindingKind::Ubo as u32 } else { kind as u32 },
                 sampler_slot,
             };
-            add_binding(map, lb.count, &mut bindings, &mut descriptors);
+            add_binding(map, lb.count, first_slot, &mut bindings, &mut descriptors);
         }
     }
     let push_stages = if stage_local { stage } else { vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT };
@@ -5478,7 +5489,7 @@ fn graphics_binding_maps(
         if ubo_next > 16 {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
-        add_binding(push_binding(ubo_next), 1, &mut bindings, &mut descriptors);
+        add_binding(push_binding(ubo_next), 1, 0, &mut bindings, &mut descriptors);
         if multiview {
             bindings.push(view_index_binding(ubo_next));
         }
@@ -6898,11 +6909,6 @@ fn compute_binding_kind(ty: vk::DescriptorType) -> Option<BindingKind> {
     }
 }
 
-fn is_dynamic_descriptor(ty: vk::DescriptorType) -> bool {
-    ty == vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC
-        || ty == vk::DescriptorType::STORAGE_BUFFER_DYNAMIC
-}
-
 fn graphics_binding_kind(ty: vk::DescriptorType) -> Option<BindingKind> {
     match ty {
         vk::DescriptorType::UNIFORM_BUFFER
@@ -6960,7 +6966,10 @@ fn compute_binding_maps(
     let mut texture_next = 0u32;
     let mut sampler_next = 0u32;
     for (set_idx, dl) in layout.set_layouts.iter().enumerate() {
+        let mut next_slot = 0;
         for lb in &dl.bindings {
+            let first_slot = next_slot;
+            next_slot += lb.count as usize;
             if stage_local && !lb.stages.contains(vk::ShaderStageFlags::COMPUTE) {
                 continue;
             }
@@ -6988,11 +6997,11 @@ fn compute_binding_maps(
                 kind: kind as u32,
                 sampler_slot,
             };
-            add_binding(map, lb.count, &mut bindings, &mut descriptor_bindings);
+            add_binding(map, lb.count, first_slot, &mut bindings, &mut descriptor_bindings);
         }
     }
     if layout.push_ranges.iter().any(|range| range.stage_flags.contains(vk::ShaderStageFlags::COMPUTE)) {
-        add_binding(push_binding(ubo_next), 1, &mut bindings, &mut descriptor_bindings);
+        add_binding(push_binding(ubo_next), 1, 0, &mut bindings, &mut descriptor_bindings);
     }
     Ok((bindings, descriptor_bindings))
 }
@@ -7145,7 +7154,11 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
     for i in 0..info.descriptor_set_count as usize {
         let layout = (*info.p_set_layouts.add(i)).as_raw();
         match DescriptorSet::new(state.descriptor_layouts[&layout].clone()) {
-            Ok(set) => sets.push(set),
+            Ok(mut set) => {
+                let (_, objects) = descriptor_state(&mut state);
+                set.encode_immutable(|descriptor| objects.encode(descriptor));
+                sets.push(set);
+            }
             Err(error) => return error,
         }
     }
@@ -7184,8 +7197,81 @@ unsafe extern "system" fn vkFreeDescriptorSets(
     vk::Result::SUCCESS
 }
 
+/// The objects that descriptors refer to.
+struct DescriptorObjects<'a> {
+    buffers: &'a HashMap<u64, Buffer>,
+    buffer_views: &'a HashMap<u64, BufferView>,
+    memories: &'a HashMap<u64, Memory>,
+    images: &'a HashMap<u64, Image>,
+    image_views: &'a HashMap<u64, ImageView>,
+    samplers: &'a HashMap<u64, Sampler>,
+}
+
+/// The descriptor sets and the objects that they refer to.
+fn descriptor_state(state: &mut DeviceState) -> (&mut HashMap<u64, DescriptorSet>, DescriptorObjects<'_>) {
+    let DeviceState { descriptor_sets, buffers, buffer_views, memories, images, image_views, samplers, .. } = state;
+    (descriptor_sets, DescriptorObjects { buffers, buffer_views, memories, images, image_views, samplers })
+}
+
+impl DescriptorObjects<'_> {
+    /// Vulkan requires that the memory of a buffer or an image is bound before
+    /// a descriptor refers to it, so the addresses are final.
+    fn encode(&self, descriptor: Descriptor) -> Encoded {
+        match descriptor {
+            Descriptor::Empty => Encoded::Empty,
+            Descriptor::Buffer(binding) => Encoded::Buffer(self.buffer(&binding)),
+            Descriptor::Image(binding) => Encoded::Image {
+                texture: self.texture(binding.image_view),
+                sampler: self.samplers.get(&binding.sampler).map(pack_sampler_descriptor)
+                    .ok_or(vk::Result::ERROR_UNKNOWN),
+            },
+            Descriptor::TexelView(view) => Encoded::TexelView(self.texel_view(view)),
+        }
+    }
+
+    fn buffer(&self, binding: &BufferBinding) -> Result<EncodedBuffer, vk::Result> {
+        let buffer = self.buffers.get(&binding.buffer).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
+        Ok(EncodedBuffer {
+            memory_id: bound.memory,
+            memory_offset: bound.offset.saturating_add(binding.offset),
+            gpu_addr: bound.gpu_addr.saturating_add(binding.offset),
+            range: (binding.range != 0 && binding.range != vk::WHOLE_SIZE).then_some(binding.range),
+            available: buffer.size.saturating_sub(binding.offset),
+        })
+    }
+
+    fn texture(&self, view: u64) -> Result<EncodedTexture, vk::Result> {
+        let view = self.image_views.get(&view).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let image = self.images.get(&view.image).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let bound = image.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
+        Ok(EncodedTexture { words: pack_texture_descriptor(image, view, bound.gpu_addr)?, memory_id: bound.memory })
+    }
+
+    fn texel_view(&self, view: u64) -> Result<EncodedTexelView, vk::Result> {
+        let BufferView { binding, format } = self.buffer_views.get(&view).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let buffer = self.buffers.get(&binding.buffer).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let memory_offset = bound.offset.checked_add(binding.offset).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let gpu_addr = bound.gpu_addr.checked_add(binding.offset).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let memory = self.memories.get(&bound.memory).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        if memory_offset.checked_add(binding.range).is_none_or(|end| end > memory.size) {
+            return Err(vk::Result::ERROR_UNKNOWN);
+        }
+        Ok(EncodedTexelView {
+            buffer: EncodedBuffer {
+                memory_id: bound.memory, memory_offset, gpu_addr,
+                range: Some(binding.range), available: binding.range,
+            },
+            usage: buffer._usage,
+            words: pack_texel_buffer_descriptor(*format, binding.range, gpu_addr),
+        })
+    }
+}
+
 fn apply_descriptor_writes(
     set: &mut DescriptorSet,
+    objects: &DescriptorObjects<'_>,
     write_count: u32,
     p_writes: *const vk::WriteDescriptorSet<'_>,
 ) {
@@ -7195,15 +7281,18 @@ fn apply_descriptor_writes(
     for i in 0..write_count as usize {
         // SAFETY: Vulkan requires `write_count` valid writes, each with
         // `descriptor_count` elements in the array for its type.
-        unsafe { set.write(&*p_writes.add(i)) };
+        let slots = unsafe { set.write(&*p_writes.add(i)) };
+        set.encode(slots, |descriptor| objects.encode(descriptor));
     }
 }
 
 fn copy_descriptor_set(state: &mut DeviceState, copy: &vk::CopyDescriptorSet<'_>) {
     let Some(src) = state.descriptor_sets.get(&copy.src_set.as_raw()) else { return; };
     let values = src.snapshot(copy);
-    let Some(dst) = state.descriptor_sets.get_mut(&copy.dst_set.as_raw()) else { return; };
-    dst.paste(copy, &values);
+    let (sets, objects) = descriptor_state(state);
+    let Some(dst) = sets.get_mut(&copy.dst_set.as_raw()) else { return; };
+    let slots = dst.paste(copy, &values);
+    dst.encode(slots, |descriptor| objects.encode(descriptor));
 }
 
 unsafe extern "system" fn vkUpdateDescriptorSets(
@@ -7219,11 +7308,12 @@ unsafe extern "system" fn vkUpdateDescriptorSets(
     };
     let mut state = device.state.lock().unwrap();
     if !p_descriptor_writes.is_null() {
+        let (sets, objects) = descriptor_state(&mut state);
         for i in 0..descriptor_write_count as usize {
             let write = &*p_descriptor_writes.add(i);
             let write_set = write.dst_set.as_raw();
-            if let Some(set) = state.descriptor_sets.get_mut(&write_set) {
-                apply_descriptor_writes(set, 1, p_descriptor_writes.add(i));
+            if let Some(set) = sets.get_mut(&write_set) {
+                apply_descriptor_writes(set, &objects, 1, p_descriptor_writes.add(i));
             }
         }
     }
@@ -7517,22 +7607,13 @@ unsafe extern "system" fn vkCmdBindDescriptorSets(
     let mut bound = Vec::with_capacity(descriptor_set_count as usize);
     for i in 0..descriptor_set_count as usize {
         let set_id = (*p_descriptor_sets.add(i)).as_raw();
-        let mut dynamic_bindings = Vec::new();
+        let mut dynamic_offsets = Vec::new();
         if let Some(set) = state.descriptor_sets.get(&set_id) {
-            for lb in &set.layout.bindings {
-                if is_dynamic_descriptor(lb.ty) {
-                    for element in 0..lb.count {
-                        dynamic_bindings.push((lb.binding, element));
-                    }
+            for slot in set.layout.dynamic_slots() {
+                if dyc_iter < dynamic_offset_count as usize && !p_dynamic_offsets.is_null() {
+                    dynamic_offsets.push((slot, *p_dynamic_offsets.add(dyc_iter)));
+                    dyc_iter += 1;
                 }
-            }
-        }
-        dynamic_bindings.sort_unstable();
-        let mut dynamic_offsets = Vec::with_capacity(dynamic_bindings.len());
-        for binding in dynamic_bindings {
-            if dyc_iter < dynamic_offset_count as usize && !p_dynamic_offsets.is_null() {
-                dynamic_offsets.push((binding, *p_dynamic_offsets.add(dyc_iter)));
-                dyc_iter += 1;
             }
         }
         bound.push((
@@ -7574,19 +7655,17 @@ unsafe extern "system" fn vkCmdPushDescriptorSetKHR(
         return;
     }
     let Some(device) = cb.device.as_ref() else { return; };
-    let layout = {
-        let state = device.state.lock().unwrap();
-        let Some(layout) = state.pipeline_layouts.get(&layout.as_raw())
-            .and_then(|layout| layout.set_layouts.get(set as usize)) else { return; };
-        layout.clone()
-    };
+    let mut state = device.state.lock().unwrap();
+    let Some(layout) = state.pipeline_layouts.get(&layout.as_raw())
+        .and_then(|layout| layout.set_layouts.get(set as usize)).cloned() else { return; };
+    let (_, objects) = descriptor_state(&mut state);
     let target_map = if is_graphics {
         &mut cb.bound_graphics_sets
     } else {
         &mut cb.bound_compute_sets
     };
     if let Err(error) = record_push_descriptor_set(
-        target_map, set, layout, descriptor_write_count, p_descriptor_writes,
+        target_map, &objects, set, layout, descriptor_write_count, p_descriptor_writes,
     ) {
         cb.recording_error.get_or_insert(error);
     }
@@ -7594,6 +7673,7 @@ unsafe extern "system" fn vkCmdPushDescriptorSetKHR(
 
 fn record_push_descriptor_set(
     target_map: &mut HashMap<u32, BoundDescriptorSet>,
+    objects: &DescriptorObjects<'_>,
     set: u32,
     layout: Arc<DescriptorLayout>,
     descriptor_write_count: u32,
@@ -7606,9 +7686,13 @@ fn record_push_descriptor_set(
         .cloned();
     let mut set_data = match existing {
         Some(existing) => existing,
-        None => DescriptorSet::new(layout)?,
+        None => {
+            let mut new = DescriptorSet::new(layout)?;
+            new.encode_immutable(|descriptor| objects.encode(descriptor));
+            new
+        }
     };
-    apply_descriptor_writes(&mut set_data, descriptor_write_count, p_descriptor_writes);
+    apply_descriptor_writes(&mut set_data, objects, descriptor_write_count, p_descriptor_writes);
     target_map.insert(
         set,
         BoundDescriptorSet {
@@ -7840,55 +7924,39 @@ struct ResolvedBuffer {
     size: u64,
 }
 
+/// The set of a binding, and the binding in the form that a draw needs.
+fn encoded_descriptor<'a>(
+    state: &'a DeviceState,
+    bound_sets: &'a [(u32, BoundDescriptorSet)],
+    binding: &DescriptorBinding,
+) -> Result<(&'a BoundDescriptorSet, &'a Encoded), vk::Result> {
+    let (_, bound) = bound_sets.iter().find(|(set, _)| *set == binding.map.set)
+        .ok_or(vk::Result::ERROR_UNKNOWN)?;
+    let set = bound.inline.as_deref()
+        .or_else(|| state.descriptor_sets.get(&bound.set))
+        .ok_or(vk::Result::ERROR_UNKNOWN)?;
+    Ok((bound, set.encoded(binding.slot)))
+}
+
 fn resolve_buffer_descriptor(
     state: &DeviceState,
     bound_sets: &[(u32, BoundDescriptorSet)],
-    map: &RawBindingMap,
-    array_element: u32,
+    binding: &DescriptorBinding,
 ) -> Result<ResolvedBuffer, vk::Result> {
-    let bound_set = bound_sets
-        .iter()
-        .find(|(set, _)| *set == map.set)
-        .map(|(_, bound)| bound)
-        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let set = bound_set
-        .inline
-        .as_deref()
-        .or_else(|| state.descriptor_sets.get(&bound_set.set))
-        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let binding = set
-        .buffer(map.binding, array_element)
-        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let buffer = state
-        .buffers
-        .get(&binding.buffer)
-        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let dynamic = bound_set
-        .dynamic_offsets
-        .iter()
-        .find(|(key, _)| *key == (map.binding, array_element))
-        .map(|(_, offset)| u64::from(*offset))
-        .unwrap_or(0);
-    let effective_offset = binding.offset.saturating_add(dynamic);
-    let size = if binding.range == 0 || binding.range == vk::WHOLE_SIZE {
-        buffer.size.saturating_sub(effective_offset)
-    } else {
-        binding.range
-    };
-    if size == 0
-        || effective_offset
-            .checked_add(size)
-            .map(|end| end > buffer.size)
-            .unwrap_or(true)
-    {
+    let (bound, Encoded::Buffer(buffer)) = encoded_descriptor(state, bound_sets, binding)? else {
         return Err(vk::Result::ERROR_UNKNOWN);
-    }
+    };
+    let dynamic = bound.dynamic_offsets.iter().find(|(slot, _)| *slot == binding.slot)
+        .map_or(0, |(_, offset)| u64::from(*offset));
+    resolved_buffer(&(*buffer)?, dynamic)
+}
+
+fn resolved_buffer(buffer: &EncodedBuffer, dynamic_offset: u64) -> Result<ResolvedBuffer, vk::Result> {
     Ok(ResolvedBuffer {
-        memory_id: bound.memory,
-        memory_offset: bound.offset.saturating_add(effective_offset),
-        gpu_addr: bound.gpu_addr.saturating_add(effective_offset),
-        size,
+        memory_id: buffer.memory_id,
+        memory_offset: buffer.memory_offset.saturating_add(dynamic_offset),
+        gpu_addr: buffer.gpu_addr.saturating_add(dynamic_offset),
+        size: buffer.size_at(dynamic_offset).ok_or(vk::Result::ERROR_UNKNOWN)?,
     })
 }
 
@@ -8179,51 +8247,26 @@ fn execute_dispatch_indirect(
     execute_dispatch(state, pipeline_id, bound_sets, grid, [0; 3], push_constants)
 }
 
-struct ResolvedTexelView {
-    buffer: ResolvedBuffer,
-    format: vk::Format,
-}
-
-fn resolve_texel_view(
-    state: &DeviceState,
-    bound_sets: &[(u32, BoundDescriptorSet)],
-    map: &RawBindingMap,
-    element: u32,
+/// The view of a texel buffer, or `None` if the descriptor is of another type.
+fn resolve_texel_view<'a>(
+    state: &'a DeviceState,
+    bound_sets: &'a [(u32, BoundDescriptorSet)],
+    binding: &DescriptorBinding,
     usage: vk::BufferUsageFlags,
-) -> Result<Option<ResolvedTexelView>, vk::Result> {
-    let bound_set = bound_sets.iter().find(|(set, _)| *set == map.set)
-        .map(|(_, bound)| bound).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let set = bound_set.inline.as_deref()
-        .or_else(|| state.descriptor_sets.get(&bound_set.set))
-        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let Some(view_id) = set.texel_view(map.binding, element) else {
-        return Ok(None);
-    };
-    let view = state.buffer_views.get(&view_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let format = view.format;
-    let view = &view.binding;
-    let buffer = state.buffers.get(&view.buffer).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    if !buffer._usage.contains(usage) {
-        return Err(vk::Result::ERROR_UNKNOWN);
+) -> Result<Option<&'a EncodedTexelView>, vk::Result> {
+    match encoded_descriptor(state, bound_sets, binding)?.1 {
+        Encoded::TexelView(Ok(view)) if view.usage.contains(usage) => Ok(Some(view)),
+        Encoded::TexelView(Ok(_)) => Err(vk::Result::ERROR_UNKNOWN),
+        Encoded::TexelView(Err(error)) => Err(*error),
+        _ => Ok(None),
     }
-    let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let memory_offset = bound.offset.checked_add(view.offset).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let gpu_addr = bound.gpu_addr.checked_add(view.offset).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    let memory = state.memories.get(&bound.memory).ok_or(vk::Result::ERROR_UNKNOWN)?;
-    if memory_offset.checked_add(view.range).is_none_or(|end| end > memory.size) {
-        return Err(vk::Result::ERROR_UNKNOWN);
-    }
-    Ok(Some(ResolvedTexelView {
-        buffer: ResolvedBuffer { memory_id: bound.memory, memory_offset, gpu_addr, size: view.range },
-        format,
-    }))
 }
 
 /// A5xx buffer textures split the element count between WIDTH and HEIGHT.
 /// See Mesa fd5_texture.c (PIPE_BUFFER).
-fn pack_texel_buffer_descriptor(view: &ResolvedTexelView) -> Result<[u32; 12], vk::Result> {
-    let (fmt, bpp) = texel_buffer_format(view.format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
-    let elements = (view.buffer.size / u64::from(bpp)) as u32;
+fn pack_texel_buffer_descriptor(format: vk::Format, size: u64, gpu_addr: u64) -> Result<[u32; 12], vk::Result> {
+    let (fmt, bpp) = texel_buffer_format(format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
+    let elements = (size / u64::from(bpp)) as u32;
     let mut words = [0u32; 12];
     words[0] = (fmt.tfmt << 22) | (fmt.swap << 30)
         | (fmt.swizzle[0] << 4) | (fmt.swizzle[1] << 7)
@@ -8231,8 +8274,8 @@ fn pack_texel_buffer_descriptor(view: &ResolvedTexelView) -> Result<[u32; 12], v
         | if fmt.srgb { 4 } else { 0 };
     words[1] = (elements & 0x7fff) | ((elements >> 15) << 15);
     words[2] = (4 << 29) | 0x10; // TYPE=BUFFER, BUFFER bit
-    words[4] = view.buffer.gpu_addr as u32;
-    words[5] = (view.buffer.gpu_addr >> 32) as u32;
+    words[4] = gpu_addr as u32;
+    words[5] = (gpu_addr >> 32) as u32;
     Ok(words)
 }
 
@@ -8380,7 +8423,7 @@ fn execute_dispatch(
             continue;
         }
         if map.kind == BindingKind::Ubo as u32 {
-            if let Ok(resolved) = resolve_buffer_descriptor(state, bound_sets, map, binding.array_element) {
+            if let Ok(resolved) = resolve_buffer_descriptor(state, bound_sets, binding) {
                 ubo_resolved.push((map.flat_slot, resolved));
             }
             continue;
@@ -8394,10 +8437,10 @@ fn execute_dispatch(
             continue;
         }
         let resolved = match resolve_texel_view(
-            state, bound_sets, map, binding.array_element, vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER,
+            state, bound_sets, binding, vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER,
         )? {
-            Some(view) => view.buffer,
-            None => resolve_buffer_descriptor(state, bound_sets, map, binding.array_element)?,
+            Some(view) => resolved_buffer(&view.buffer, 0)?,
+            None => resolve_buffer_descriptor(state, bound_sets, binding)?,
         };
         if resolved.size > u32::MAX as u64 {
             return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
@@ -9011,10 +9054,11 @@ fn graphics_ssbo_sizes(
     bound_sets: &[(u32, BoundDescriptorSet)],
 ) -> [u32; STAGE_SSBOS as usize] {
     let mut sizes = [0; STAGE_SSBOS as usize];
-    for DescriptorBinding { map, array_element } in bindings {
+    for binding in bindings {
+        let map = &binding.map;
         let index = map.flat_slot.wrapping_sub(GRAPHICS_SSBO_BASE) as usize;
         if map.kind == BindingKind::Ubo as u32 && index < sizes.len() {
-            if let Ok(buffer) = resolve_buffer_descriptor(state, bound_sets, map, *array_element) {
+            if let Ok(buffer) = resolve_buffer_descriptor(state, bound_sets, binding) {
                 sizes[index] = u32::try_from(buffer.size).unwrap_or(u32::MAX);
             }
         }
@@ -9077,11 +9121,12 @@ fn resolve_stage_ubos(
             || (shader.num_ubos > 0 && slot < shader.num_ubos)
     };
     let mut resolved = Vec::new();
-    for DescriptorBinding { map, array_element } in bindings {
+    for binding in bindings {
+        let map = &binding.map;
         if is_push_binding(map) || map.kind != BindingKind::Ubo as u32 || !needed(map.flat_slot) {
             continue;
         }
-        match resolve_buffer_descriptor(state, bound_sets, map, *array_element) {
+        match resolve_buffer_descriptor(state, bound_sets, binding) {
             Ok(descriptor) => resolved.push((map.flat_slot, descriptor)),
             // Reserved graphics storage pointers must be backed before the
             // shader executes a global read. Fail closed on missing sets or
@@ -9215,8 +9260,12 @@ fn resolve_stage_textures(
     // A set that no shader uses can be unbound, and an unused descriptor can
     // refer to an object that no longer exists.
     let used = |mask: u32, slot: usize| slot >= 32 || mask >> slot & 1 != 0;
-    for DescriptorBinding { map, array_element } in bindings {
-        let bound_image = |map: &RawBindingMap| resolve_image_binding(state, bound_sets, map, *array_element);
+    for binding in bindings {
+        let map = &binding.map;
+        let encoded_image = || match encoded_descriptor(state, bound_sets, binding)?.1 {
+            Encoded::Image { texture, sampler } => Ok((texture, sampler)),
+            _ => Err(vk::Result::ERROR_UNKNOWN),
+        };
         // The kinds that can also be a texel buffer, with the usage of its buffer.
         let texel_usage = if map.kind == BindingKind::SampledImage as u32 {
             Some(vk::BufferUsageFlags::UNIFORM_TEXEL_BUFFER)
@@ -9233,32 +9282,20 @@ fn resolve_stage_textures(
                 continue;
             }
             if let Some(usage) = texel_usage {
-                if let Some(view) = resolve_texel_view(state, bound_sets, map, *array_element, usage)? {
-                    result.textures[slot] = pack_texel_buffer_descriptor(&view)?;
+                if let Some(view) = resolve_texel_view(state, bound_sets, binding, usage)? {
+                    result.textures[slot] = view.words?;
                     result.memory_ids.push(view.buffer.memory_id);
                     continue;
                 }
             }
-            let binding = bound_image(map)?;
-            let view = state
-                .image_views
-                .get(&binding.image_view)
-                .ok_or(vk::Result::ERROR_UNKNOWN)?;
-            let image = state
-                .images
-                .get(&view.image)
-                .ok_or(vk::Result::ERROR_UNKNOWN)?;
-            let bound = image.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
-            result.textures[slot] = pack_texture_descriptor(image, view, bound.gpu_addr)?;
-            result.memory_ids.push(bound.memory);
+            let (texture, sampler) = encoded_image()?;
+            let texture = (*texture)?;
+            result.textures[slot] = texture.words;
+            result.memory_ids.push(texture.memory_id);
             if map.kind == BindingKind::CombinedImageSampler as u32 {
                 let sslot = map.sampler_slot as usize;
                 if sslot < result.samplers.len() && used(shader.sampler_slots_used, sslot) {
-                    let sampler = state
-                        .samplers
-                        .get(&binding.sampler)
-                        .ok_or(vk::Result::ERROR_UNKNOWN)?;
-                    result.samplers[sslot] = pack_sampler_descriptor(sampler);
+                    result.samplers[sslot] = (*sampler)?;
                 }
             }
         } else if map.kind == BindingKind::Sampler as u32 {
@@ -9266,12 +9303,7 @@ fn resolve_stage_textures(
             if slot >= result.samplers.len() || !used(shader.sampler_slots_used, slot) {
                 continue;
             }
-            let binding = bound_image(map)?;
-            let sampler = state
-                .samplers
-                .get(&binding.sampler)
-                .ok_or(vk::Result::ERROR_UNKNOWN)?;
-            result.samplers[slot] = pack_sampler_descriptor(sampler);
+            result.samplers[slot] = (*encoded_image()?.1)?;
         }
     }
     Ok(result)
@@ -11213,7 +11245,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             vs,
             fs: PipelineShader::new(fs),
             vs_bindings: Vec::new(),
-            fs_bindings: vec![DescriptorBinding { map: push_binding(0), array_element: 0 }],
+            fs_bindings: vec![DescriptorBinding { map: push_binding(0), array_element: 0, slot: 0 }],
             vertex_bindings: Vec::new(),
             vertex_attributes: Vec::new(),
             topology,
@@ -13565,11 +13597,7 @@ mod tests {
 
     #[test]
     fn packed_texel_view_uses_format_size_and_channel_encoding() {
-        let buffer = ResolvedBuffer {
-            memory_id: 1, memory_offset: 64, gpu_addr: 0x1040, size: 65536 * 2,
-        };
-        let rg = ResolvedTexelView { buffer, format: vk::Format::R8G8_SNORM };
-        let descriptor = pack_texel_buffer_descriptor(&rg).unwrap();
+        let descriptor = pack_texel_buffer_descriptor(vk::Format::R8G8_SNORM, 65536 * 2, 0x1040).unwrap();
         assert_eq!((descriptor[0] >> 22) & 0xff, 0x10);
         assert_eq!(descriptor[1], 65536);
         assert_eq!(descriptor[4], 0x1040);
@@ -13601,6 +13629,16 @@ mod tests {
         assert_eq!(coverage(&ms), Coverage { sample_mask: 0b0110, alpha_to_coverage: true });
     }
 
+    fn no_objects() -> DescriptorObjects<'static> {
+        fn none<T>() -> &'static HashMap<u64, T> {
+            Box::leak(Box::default())
+        }
+        DescriptorObjects {
+            buffers: none(), buffer_views: none(), memories: none(),
+            images: none(), image_views: none(), samplers: none(),
+        }
+    }
+
     #[test]
     fn input_attachments_are_bound_as_sampled_images() {
         let ty = vk::DescriptorType::INPUT_ATTACHMENT;
@@ -13610,7 +13648,7 @@ mod tests {
         let info = [vk::DescriptorImageInfo::default().image_view(vk::ImageView::from_raw(5))];
         let write = vk::WriteDescriptorSet::default().descriptor_type(ty).image_info(&info);
         let mut set = DescriptorSet::new(layout).unwrap();
-        apply_descriptor_writes(&mut set, 1, &write);
+        apply_descriptor_writes(&mut set, &no_objects(), 1, &write);
         assert_eq!(set.image(0, 0).map(|image| image.image_view), Some(5));
         assert!(graphics_binding_kind(ty) == Some(BindingKind::SampledImage));
 
@@ -13633,7 +13671,7 @@ mod tests {
             .descriptor_type(vk::DescriptorType::UNIFORM_TEXEL_BUFFER)
             .texel_buffer_view(&views);
         let mut set = DescriptorSet::new(layout).unwrap();
-        apply_descriptor_writes(&mut set, 1, &write);
+        apply_descriptor_writes(&mut set, &no_objects(), 1, &write);
         assert_eq!(set.texel_view(0, 1), Some(17));
         assert_eq!(set.texel_view(2, 0), Some(29));
     }
@@ -13879,8 +13917,8 @@ mod tests {
             LayoutBinding { binding: 0, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
             LayoutBinding { binding: 1, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
         ]));
-        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout.clone(), 1, &w0).unwrap();
-        record_push_descriptor_set(&mut cb.bound_graphics_sets, 0, layout, 1, &w1).unwrap();
+        record_push_descriptor_set(&mut cb.bound_graphics_sets, &no_objects(), 0, layout.clone(), 1, &w0).unwrap();
+        record_push_descriptor_set(&mut cb.bound_graphics_sets, &no_objects(), 0, layout, 1, &w1).unwrap();
         let inline = cb.bound_graphics_sets.get(&0).unwrap().inline.as_ref().unwrap();
         assert_eq!(inline.buffer(0, 0).unwrap().buffer, 10);
         assert_eq!(inline.buffer(1, 0).unwrap().buffer, 20);
@@ -14656,7 +14694,7 @@ mod tests {
                 LayoutBinding { binding: 2, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: vk::ShaderStageFlags::ALL },
             ])),
         ).unwrap();
-        apply_descriptor_writes(&mut set, 1, &write);
+        apply_descriptor_writes(&mut set, &no_objects(), 1, &write);
         let binding = set.buffer(2, 0).unwrap();
         assert_eq!(binding.buffer, 7);
         assert_eq!(binding.offset, 16);
@@ -14872,6 +14910,74 @@ mod tests {
         }
         assert!(inherit_secondary_ops(None, None, None, None, None, &secondary).is_none());
         assert!(inherit_secondary_ops(None, None, None, None, None, &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_write_encodes_each_descriptor_type() {
+        let memory = Some(BoundMemory { memory: 9, offset: 0x100, gpu_addr: 0x1_0000_1000 });
+        let buffers = HashMap::from([
+            (1, Buffer { size: 256, _usage: vk::BufferUsageFlags::UNIFORM_BUFFER, memory }),
+            (2, Buffer { size: 256, _usage: vk::BufferUsageFlags::UNIFORM_BUFFER, memory: None }),
+        ]);
+        let (format, extent) = (vk::Format::R8G8B8A8_UNORM, vk::Extent3D { width: 8, height: 8, depth: 1 });
+        let (bpp, row_pitch, _, size) = image_geometry(vk::ImageType::TYPE_2D, format, extent, 1, 1, 1).unwrap();
+        let images = HashMap::from([(3, Image {
+            image_type: vk::ImageType::TYPE_2D, flags: vk::ImageCreateFlags::empty(),
+            format, extent, mip_levels: 1, array_layers: 1, samples: 1,
+            _tiling: vk::ImageTiling::OPTIMAL, _usage: vk::ImageUsageFlags::SAMPLED,
+            _bytes_per_pixel: bpp, row_pitch, size, layouts: LayoutTracker::new(), memory,
+        })]);
+        let image_views = HashMap::from([(4, ImageView {
+            image: 3, view_type: vk::ImageViewType::TYPE_2D, format, aspect: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0, level_count: 1, base_array_layer: 0, layer_count: 1,
+            components: vk::ComponentMapping::default(),
+        })]);
+        let samplers = HashMap::from([(5, Sampler {
+            mag_filter: vk::Filter::LINEAR, min_filter: vk::Filter::LINEAR,
+            mipmap_mode: vk::SamplerMipmapMode::NEAREST, address_modes: [vk::SamplerAddressMode::REPEAT; 3],
+            lod_bias: 0.0, min_lod: 0.0, max_lod: 1.0, unnormalized_coordinates: false,
+            anisotropy_enable: false, max_anisotropy: 1.0, compare_enable: false,
+            compare_op: vk::CompareOp::NEVER, border_color: vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+        })]);
+        let objects = DescriptorObjects { buffers: &buffers, images: &images, image_views: &image_views, samplers: &samplers, ..no_objects() };
+
+        let Encoded::Buffer(Ok(buffer)) = objects.encode(Descriptor::Buffer(BufferBinding { buffer: 1, offset: 64, range: 64 }))
+            else { panic!("not a buffer") };
+        let resolved = resolved_buffer(&buffer, 128).unwrap();
+        assert_eq!((resolved.memory_id, resolved.memory_offset, resolved.gpu_addr, resolved.size),
+            (9, 0x100 + 192, 0x1_0000_1000 + 192, 64));
+        assert!(resolved_buffer(&buffer, 192).is_err());
+        let whole = Descriptor::Buffer(BufferBinding { buffer: 1, offset: 64, range: vk::WHOLE_SIZE });
+        assert!(matches!(objects.encode(whole), Encoded::Buffer(Ok(buffer)) if buffer.size_at(0) == Some(192)));
+        // An invalid descriptor is an error only for a shader that uses it.
+        for buffer in [2, 77] {
+            assert_eq!(objects.encode(Descriptor::Buffer(BufferBinding { buffer, offset: 0, range: 64 })),
+                Encoded::Buffer(Err(vk::Result::ERROR_UNKNOWN)));
+        }
+
+        let words = pack_texture_descriptor(&images[&3], &image_views[&4], 0x1_0000_1000).unwrap();
+        let sampler = Ok(pack_sampler_descriptor(&samplers[&5]));
+        assert_eq!(objects.encode(Descriptor::Image(ImageBinding { image_view: 4, sampler: 5 })),
+            Encoded::Image { texture: Ok(EncodedTexture { words, memory_id: 9 }), sampler });
+        // A sampler descriptor has no image.
+        assert_eq!(objects.encode(Descriptor::Image(ImageBinding { image_view: 0, sampler: 5 })),
+            Encoded::Image { texture: Err(vk::Result::ERROR_UNKNOWN), sampler });
+        assert_eq!(objects.encode(Descriptor::TexelView(6)), Encoded::TexelView(Err(vk::Result::ERROR_UNKNOWN)));
+    }
+
+    #[test]
+    fn descriptor_slots_count_bindings_of_other_stages() {
+        let binding = |binding, count, stages| LayoutBinding { binding, ty: vk::DescriptorType::UNIFORM_BUFFER, count, stages };
+        let set = Arc::new(DescriptorLayout::from(vec![
+            binding(0, 2, vk::ShaderStageFlags::VERTEX),
+            binding(3, 2, vk::ShaderStageFlags::FRAGMENT | vk::ShaderStageFlags::COMPUTE),
+        ]));
+        let layout = PipelineLayout { set_layouts: vec![set.clone(), set], push_ranges: Vec::new() };
+        let slots = |bindings: Vec<DescriptorBinding>| bindings.iter()
+            .map(|b| (b.map.set, b.map.binding, b.array_element, b.slot)).collect::<Vec<_>>();
+        let expected = [(0, 3, 0, 2), (0, 3, 1, 3), (1, 3, 0, 2), (1, 3, 1, 3)];
+        assert_eq!(slots(graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, true, false).unwrap().1), expected);
+        assert_eq!(slots(compute_binding_maps(&layout, true).unwrap().1), expected);
     }
 
     #[test]
