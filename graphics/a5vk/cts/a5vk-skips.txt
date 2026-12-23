@@ -34,11 +34,6 @@ dEQP-VK\.renderpasses\..*\.low_resolution_z\.fragment_shader\.(atomics|image_sto
 dEQP-VK\.renderpasses\.renderpass1\.suballocation\.low_resolution_z\.fuzz\.(6|15)
 dEQP-VK\.renderpasses\.renderpass1\.suballocation\.attachment_sparse_filling\.input_attachment_.*
 
-# The test calls vkCreateRenderPass2, but does not check for
-# VK_KHR_create_renderpass2. The driver does not have it, so deqp-vk calls a
-# null pointer and stops.
-dEQP-VK\.renderpasses\.renderpass2\..*\.mixed_sample_count\.mixed_sample_count_subpasses
-
 # The test asks for the sample count of the image a second time, without the
 # flags of the image. R8G8B8A8_SNORM alone is not a color attachment here, so
 # the render pass gets 1 sample and the image has 4. That is not valid.

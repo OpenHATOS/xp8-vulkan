@@ -1001,6 +1001,8 @@ fn map_wsi_error(error: WsiError) -> vk::Result {
     }
 }
 
+// `ash` has `Debug` for its types only in test builds.
+#[cfg_attr(test, derive(Debug))]
 struct RenderPass {
     attachments: Vec<vk::AttachmentLoadOp>,
     stencil_load_ops: Vec<vk::AttachmentLoadOp>,
@@ -4823,69 +4825,6 @@ unsafe extern "system-unwind" fn vkCmdBlitImage(
     });
 }
 
-/// # Safety
-/// `info` must be a valid `VkRenderPassCreateInfo`.
-/// The view mask of each subpass, or `None` without multiview.
-unsafe fn read_view_masks<'a>(info: &'a vk::RenderPassCreateInfo<'_>) -> Option<&'a [u32]> {
-    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
-    while let Some(base) = next.as_ref() {
-        if base.s_type == vk::StructureType::RENDER_PASS_MULTIVIEW_CREATE_INFO {
-            let multiview = &*next.cast::<vk::RenderPassMultiviewCreateInfo<'_>>();
-            return (multiview.subpass_count != 0 && !multiview.p_view_masks.is_null())
-                .then(|| std::slice::from_raw_parts(multiview.p_view_masks, multiview.subpass_count as usize));
-        }
-        next = base.p_next;
-    }
-    None
-}
-
-unsafe fn read_subpasses(info: &vk::RenderPassCreateInfo<'_>) -> Result<Vec<Subpass>, vk::Result> {
-    let mut subpasses = Vec::with_capacity(info.subpass_count as usize);
-    if info.p_subpasses.is_null() {
-        return Ok(subpasses);
-    }
-    let view_masks = read_view_masks(info).unwrap_or_default();
-    for (index, subpass) in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize).iter().enumerate() {
-        let view_mask = view_masks.get(index).copied().unwrap_or(0);
-        if view_mask >> MAX_VIEWS != 0 {
-            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-        }
-        let mut resolves = Vec::new();
-        let mut depth_attachment = None;
-        let mut color_attachments = Vec::new();
-        if subpass.color_attachment_count != 0 && !subpass.p_color_attachments.is_null() {
-            for i in 0..subpass.color_attachment_count as usize {
-                color_attachments.push((*subpass.p_color_attachments.add(i)).attachment);
-            }
-        }
-        if !subpass.p_depth_stencil_attachment.is_null() {
-            let reference = &*subpass.p_depth_stencil_attachment;
-            if reference.attachment != u32::MAX {
-                if reference.attachment >= info.attachment_count
-                    || !transfer::is_depth_format((*info.p_attachments.add(reference.attachment as usize)).format)
-                {
-                    return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
-                }
-                depth_attachment = Some(reference.attachment);
-            }
-        }
-        if subpass.color_attachment_count > 0
-            && !subpass.p_color_attachments.is_null()
-            && !subpass.p_resolve_attachments.is_null()
-        {
-            for i in 0..subpass.color_attachment_count as usize {
-                let color = (*subpass.p_color_attachments.add(i)).attachment;
-                let resolve = (*subpass.p_resolve_attachments.add(i)).attachment;
-                if color != u32::MAX && resolve != u32::MAX {
-                    resolves.push((color, resolve));
-                }
-            }
-        }
-        subpasses.push(Subpass { resolves, depth_attachment, color_attachments, view_mask });
-    }
-    Ok(subpasses)
-}
-
 /// Find the images of one subpass in a framebuffer.
 fn subpass_targets(
     subpass: &Subpass,
@@ -4945,33 +4884,24 @@ fn resolve_region(src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, ds
     }
 }
 
-/// Which attachments a subpass uses. The others keep their contents, whatever
-/// their load operation is.
-unsafe fn used_attachments(info: &vk::RenderPassCreateInfo<'_>) -> Vec<Option<u32>> {
-    let mut used = vec![None; info.attachment_count as usize];
-    if info.p_subpasses.is_null() {
-        return used;
-    }
-    let view_masks = read_view_masks(info).unwrap_or_default();
-    for (index, subpass) in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize).iter().enumerate() {
-        let view_mask = view_masks.get(index).copied().unwrap_or(0);
-        for (references, count) in [
-            (subpass.p_input_attachments, subpass.input_attachment_count),
-            (subpass.p_color_attachments, subpass.color_attachment_count),
-            (subpass.p_resolve_attachments, subpass.color_attachment_count),
-            (subpass.p_depth_stencil_attachment, 1),
-        ] {
-            if references.is_null() || count == 0 {
-                continue;
-            }
-            for reference in std::slice::from_raw_parts(references, count as usize) {
-                if let Some(entry) = used.get_mut(reference.attachment as usize) {
-                    *entry = Some(entry.unwrap_or(0) | view_mask); // VK_ATTACHMENT_UNUSED has no entry.
-                }
-            }
-        }
-    }
-    used
+/// The part that both create commands share.
+unsafe fn create_render_pass(
+    device: vk::Device,
+    description: Result<render_pass::Description, vk::Result>,
+    p_render_pass: *mut vk::RenderPass,
+) -> vk::Result {
+    let Some(device) = device_from_handle(device) else {
+        return vk::Result::ERROR_DEVICE_LOST;
+    };
+    let pass = match description.and_then(|description| render_pass::build(&description)) {
+        Ok(pass) => pass,
+        Err(error) => return error,
+    };
+    let mut state = device.state.lock_state();
+    let id = state.next_handle();
+    state.render_passes.insert(id, pass);
+    *p_render_pass = vk::RenderPass::from_raw(id);
+    vk::Result::SUCCESS
 }
 
 unsafe extern "system-unwind" fn vkCreateRenderPass(
@@ -4980,48 +4910,22 @@ unsafe extern "system-unwind" fn vkCreateRenderPass(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_render_pass: *mut vk::RenderPass,
 ) -> vk::Result {
-    let Some(device) = device_from_handle(device) else {
-        return vk::Result::ERROR_DEVICE_LOST;
-    };
     if p_create_info.is_null() || p_render_pass.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let info = &*p_create_info;
-    let used = used_attachments(info);
-    let mut attachments = Vec::with_capacity(info.attachment_count as usize);
-    let mut stencil_load_ops = Vec::with_capacity(info.attachment_count as usize);
-    let mut attachment_samples = Vec::with_capacity(info.attachment_count as usize);
-    for i in 0..info.attachment_count as usize {
-        let desc = &*info.p_attachments.add(i);
-        if !supported_format(desc.format) {
-            return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
-        }
-        let samples = match desc.samples {
-            vk::SampleCountFlags::TYPE_1 => 1,
-            vk::SampleCountFlags::TYPE_2 => 2,
-            vk::SampleCountFlags::TYPE_4 => 4,
-            _ => return vk::Result::ERROR_FEATURE_NOT_PRESENT,
-        };
-        let load = |op| if used[i].is_some() { op } else { vk::AttachmentLoadOp::LOAD };
-        attachments.push(load(desc.load_op));
-        stencil_load_ops.push(load(desc.stencil_load_op));
-        attachment_samples.push(samples);
+    create_render_pass(device, render_pass::read(&*p_create_info), p_render_pass)
+}
+
+unsafe extern "system-unwind" fn vkCreateRenderPass2KHR(
+    device: vk::Device,
+    p_create_info: *const vk::RenderPassCreateInfo2<'_>,
+    _p_allocator: *const vk::AllocationCallbacks<'_>,
+    p_render_pass: *mut vk::RenderPass,
+) -> vk::Result {
+    if p_create_info.is_null() || p_render_pass.is_null() {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let subpasses = match read_subpasses(info) {
-        Ok(subpasses) => subpasses,
-        Err(error) => return error,
-    };
-    let mut state = device.state.lock_state();
-    let id = state.next_handle();
-    state.render_passes.insert(
-        id,
-        RenderPass {
-            attachments, stencil_load_ops, attachment_samples, subpasses,
-            attachment_views: used.into_iter().map(Option::unwrap_or_default).collect(),
-        },
-    );
-    *p_render_pass = vk::RenderPass::from_raw(id);
-    vk::Result::SUCCESS
+    create_render_pass(device, render_pass::read2(&*p_create_info), p_render_pass)
 }
 
 unsafe extern "system-unwind" fn vkDestroyRenderPass(
@@ -5089,10 +4993,37 @@ unsafe extern "system-unwind" fn vkDestroyFramebuffer(
     }
 }
 
+/// The render area of the one physical device: a device group structure
+/// replaces the area of the begin info.
+unsafe fn render_area(info: &vk::RenderPassBeginInfo<'_>) -> vk::Rect2D {
+    render_pass::chain(info.p_next)
+        .find(|base| base.s_type == vk::StructureType::DEVICE_GROUP_RENDER_PASS_BEGIN_INFO)
+        .map(|base| &*std::ptr::from_ref(base).cast::<vk::DeviceGroupRenderPassBeginInfo<'_>>())
+        .filter(|group| group.device_render_area_count != 0 && !group.p_device_render_areas.is_null())
+        .map_or(info.render_area, |group| *group.p_device_render_areas)
+}
+
 unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
     command_buffer: vk::CommandBuffer,
     p_render_pass_begin: *const vk::RenderPassBeginInfo<'_>,
     _contents: vk::SubpassContents,
+) {
+    begin_render_pass(command_buffer, p_render_pass_begin);
+}
+
+// The subpass structures of the KHR commands have only the contents, which the
+// old commands give as a value, and structures of extensions that a5vk lacks.
+unsafe extern "system-unwind" fn vkCmdBeginRenderPass2KHR(
+    command_buffer: vk::CommandBuffer,
+    p_render_pass_begin: *const vk::RenderPassBeginInfo<'_>,
+    _p_subpass_begin_info: *const vk::SubpassBeginInfo<'_>,
+) {
+    begin_render_pass(command_buffer, p_render_pass_begin);
+}
+
+unsafe fn begin_render_pass(
+    command_buffer: vk::CommandBuffer,
+    p_render_pass_begin: *const vk::RenderPassBeginInfo<'_>,
 ) {
     let _entry_span = trace::span("rec:BeginRenderPass");
     let Some(cb) = command_buffer_from_handle(command_buffer) else {
@@ -5121,10 +5052,8 @@ unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
     if !fb.fits(rp) {
         return;
     }
-    cb.render_extent = Some((
-        info.render_area.extent.width.max(1),
-        info.render_area.extent.height.max(1),
-    ));
+    let area = render_area(info);
+    cb.render_extent = Some((area.extent.width.max(1), area.extent.height.max(1)));
     // Every attachment is cleared here and not in its first subpass. No command
     // can use an attachment before that subpass, so the result is the same.
     cb.pending_subpasses = rp.subpasses.iter()
@@ -5134,7 +5063,7 @@ unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
     if trace::enabled() {
         cb.ops.push(CommandOp::TracePass { extent: cb.render_extent });
     }
-    trace::count("pass_pixels", u64::from(info.render_area.extent.width) * u64::from(info.render_area.extent.height));
+    trace::count("pass_pixels", u64::from(area.extent.width) * u64::from(area.extent.height));
     if diagnostics::op_profile_enabled() {
         let format_of = |view_id: Option<&u64>| view_id.and_then(|id| state.image_views.get(id))
             .map_or("none".to_owned(), |view| view.format.as_raw().to_string());
@@ -5146,7 +5075,7 @@ unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
         let loads: Vec<i32> = rp.attachments.iter().map(|op| op.as_raw()).collect();
         let line = format!(
             "pass color={color} depth={depth} extent={}x{} samples={} colors={} load={loads:?}",
-            info.render_area.extent.width, info.render_area.extent.height,
+            area.extent.width, area.extent.height,
             cb.pending_subpasses.front().map_or(1, |targets| targets.samples),
             first.map_or(0, |subpass| subpass.color_attachments.len()),
         );
@@ -5174,7 +5103,7 @@ unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
         } else { [0; 4] };
         cb.ops.push(CommandOp::ClearAttachmentRects {
             view: Some(*view_id), attachment: 0, aspect, value,
-            rects: view_rects(&[vk::ClearRect { rect: info.render_area, base_array_layer: 0,
+            rects: view_rects(&[vk::ClearRect { rect: area, base_array_layer: 0,
                 layer_count: fb.layers }], rp.attachment_views.get(i).copied().unwrap_or(0)),
         });
     }
@@ -5183,6 +5112,17 @@ unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
 }
 
 unsafe extern "system-unwind" fn vkCmdEndRenderPass(command_buffer: vk::CommandBuffer) {
+    end_render_pass(command_buffer);
+}
+
+unsafe extern "system-unwind" fn vkCmdEndRenderPass2KHR(
+    command_buffer: vk::CommandBuffer,
+    _p_subpass_end_info: *const vk::SubpassEndInfo<'_>,
+) {
+    end_render_pass(command_buffer);
+}
+
+unsafe fn end_render_pass(command_buffer: vk::CommandBuffer) {
     if let Some(cb) = command_buffer_from_handle(command_buffer) {
         if cb.level == vk::CommandBufferLevel::PRIMARY {
             cb.finish_subpass();
@@ -5199,6 +5139,18 @@ unsafe extern "system-unwind" fn vkCmdNextSubpass(
     command_buffer: vk::CommandBuffer,
     _contents: vk::SubpassContents,
 ) {
+    next_subpass(command_buffer);
+}
+
+unsafe extern "system-unwind" fn vkCmdNextSubpass2KHR(
+    command_buffer: vk::CommandBuffer,
+    _p_subpass_begin_info: *const vk::SubpassBeginInfo<'_>,
+    _p_subpass_end_info: *const vk::SubpassEndInfo<'_>,
+) {
+    next_subpass(command_buffer);
+}
+
+unsafe fn next_subpass(command_buffer: vk::CommandBuffer) {
     if let Some(cb) = command_buffer_from_handle(command_buffer) {
         if cb.level == vk::CommandBufferLevel::PRIMARY && !cb.pending_subpasses.is_empty() {
             cb.finish_subpass();
@@ -13932,12 +13884,16 @@ fn lookup_proc(name: &CStr) -> Option<Guarded> {
         b"vkGetImageSubresourceLayout" => fp!(vkGetImageSubresourceLayout(_, _, _, _)),
         b"vkCreateImageView" => fp!(vkCreateImageView(_, _, _, _)),
         b"vkCreateRenderPass" => fp!(vkCreateRenderPass(_, _, _, _)),
+        b"vkCreateRenderPass2KHR" => fp!(vkCreateRenderPass2KHR(_, _, _, _)),
         b"vkDestroyRenderPass" => fp!(vkDestroyRenderPass(_, _, _)),
         b"vkCreateFramebuffer" => fp!(vkCreateFramebuffer(_, _, _, _)),
         b"vkDestroyFramebuffer" => fp!(vkDestroyFramebuffer(_, _, _)),
         b"vkCmdBeginRenderPass" => fp!(vkCmdBeginRenderPass(_, _, _)),
         b"vkCmdEndRenderPass" => fp!(vkCmdEndRenderPass(_)),
         b"vkCmdNextSubpass" => fp!(vkCmdNextSubpass(_, _)),
+        b"vkCmdBeginRenderPass2KHR" => fp!(vkCmdBeginRenderPass2KHR(_, _, _)),
+        b"vkCmdNextSubpass2KHR" => fp!(vkCmdNextSubpass2KHR(_, _, _)),
+        b"vkCmdEndRenderPass2KHR" => fp!(vkCmdEndRenderPass2KHR(_, _)),
         b"vkDestroyImageView" => fp!(vkDestroyImageView(_, _, _)),
         b"vkCmdCopyBufferToImage" => fp!(vkCmdCopyBufferToImage(_, _, _, _, _, _)),
         b"vkCmdCopyImage" => fp!(vkCmdCopyImage(_, _, _, _, _, _, _)),
@@ -14099,6 +14055,8 @@ pub mod testing {
         .unwrap();
     }
 }
+
+mod render_pass;
 
 #[cfg(test)]
 mod tests {
@@ -14563,10 +14521,11 @@ mod tests {
     /// Attachments: 0 multisampled colour, 1 resolve target, 2 depth, 3 colour.
     fn test_subpasses() -> Vec<Subpass> {
         let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
-        let attachment = |format| vk::AttachmentDescription::default()
-            .format(format).samples(vk::SampleCountFlags::TYPE_1);
+        let attachment = |format, samples| vk::AttachmentDescription::default().format(format).samples(samples);
         let color = vk::Format::R8G8B8A8_UNORM;
-        let attachments = [attachment(color), attachment(color), attachment(vk::Format::D32_SFLOAT), attachment(color)];
+        let (one, four) = (vk::SampleCountFlags::TYPE_1, vk::SampleCountFlags::TYPE_4);
+        let attachments = [attachment(color, four), attachment(color, one),
+            attachment(vk::Format::D32_SFLOAT, one), attachment(color, one)];
         let (msaa, resolve, last, depth) = ([reference(0)], [reference(1)], [reference(3)], reference(2));
         let subpasses = [
             vk::SubpassDescription::default().color_attachments(&msaa).resolve_attachments(&resolve),
@@ -14574,7 +14533,11 @@ mod tests {
             vk::SubpassDescription::default().color_attachments(&last).depth_stencil_attachment(&depth),
         ];
         let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
-        unsafe { read_subpasses(&info) }.unwrap()
+        build_pass(&info).unwrap().subpasses
+    }
+
+    fn build_pass(info: &vk::RenderPassCreateInfo<'_>) -> Result<RenderPass, vk::Result> {
+        unsafe { render_pass::read(info) }.and_then(|description| render_pass::build(&description))
     }
 
     #[test]
@@ -14591,12 +14554,12 @@ mod tests {
             let mut multiview = vk::RenderPassMultiviewCreateInfo::default().view_masks(masks);
             let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses)
                 .push_next(&mut multiview);
-            unsafe { (read_subpasses(&info), used_attachments(&info)) }
+            build_pass(&info)
         };
-        let (subpasses, used) = create(&[0b0101, 0b1000]);
-        assert_eq!(subpasses.unwrap().iter().map(|subpass| subpass.view_mask).collect::<Vec<_>>(), [0b0101, 0b1000]);
-        assert_eq!(used, [Some(0b1101), Some(0b1000), None]);
-        assert_eq!(create(&[1 << MAX_VIEWS, 1]).0.unwrap_err(), vk::Result::ERROR_FEATURE_NOT_PRESENT);
+        let pass = create(&[0b0101, 0b1000]).unwrap();
+        assert_eq!(pass.subpasses.iter().map(|subpass| subpass.view_mask).collect::<Vec<_>>(), [0b0101, 0b1000]);
+        assert_eq!(pass.attachment_views, [0b1101, 0b1000, 0]);
+        assert_eq!(create(&[1 << MAX_VIEWS, 1]).unwrap_err(), vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
 
     #[test]
@@ -14684,7 +14647,13 @@ mod tests {
     #[test]
     fn attachments_without_a_subpass_are_not_used() {
         let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
-        let attachments = [vk::AttachmentDescription::default(); 7];
+        let attachment = |format, samples| vk::AttachmentDescription::default()
+            .format(format).samples(samples).load_op(vk::AttachmentLoadOp::CLEAR);
+        let color_format = vk::Format::R8G8B8A8_UNORM;
+        let (one, four) = (vk::SampleCountFlags::TYPE_1, vk::SampleCountFlags::TYPE_4);
+        let mut attachments = [attachment(color_format, one); 7];
+        attachments[1] = attachment(color_format, four);
+        attachments[5] = attachment(vk::Format::D32_SFLOAT, one);
         let (color, resolve) = ([reference(1), reference(vk::ATTACHMENT_UNUSED)], [reference(2), reference(vk::ATTACHMENT_UNUSED)]);
         let (input, depth) = ([reference(3)], reference(5));
         let subpasses = [
@@ -14692,20 +14661,25 @@ mod tests {
             vk::SubpassDescription::default().input_attachments(&input).depth_stencil_attachment(&depth),
         ];
         let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
-        let used: Vec<bool> = unsafe { used_attachments(&info) }.iter().map(Option::is_some).collect();
+        // Only the used attachments are cleared.
+        let used: Vec<bool> = build_pass(&info).unwrap().attachments.iter()
+            .map(|op| *op == vk::AttachmentLoadOp::CLEAR)
+            .collect();
         assert_eq!(used, [false, true, true, true, false, true, false]);
     }
 
     #[test]
     fn each_color_attachment_can_have_a_resolve() {
         let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
-        let attachments = [vk::AttachmentDescription::default().format(vk::Format::R8G8B8A8_UNORM); 6];
+        let mut attachments = [vk::AttachmentDescription::default()
+            .format(vk::Format::R8G8B8A8_UNORM).samples(vk::SampleCountFlags::TYPE_4); 6];
+        attachments[3..].iter_mut().for_each(|resolve| resolve.samples = vk::SampleCountFlags::TYPE_1);
         let unused = vk::ATTACHMENT_UNUSED;
         let color = [reference(0), reference(unused), reference(1), reference(2)];
-        let resolve = [reference(3), reference(4), reference(unused), reference(5)];
+        let resolve = [reference(3), reference(unused), reference(unused), reference(5)];
         let subpasses = [vk::SubpassDescription::default().color_attachments(&color).resolve_attachments(&resolve)];
         let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
-        let subpass = unsafe { read_subpasses(&info) }.unwrap().remove(0);
+        let subpass = build_pass(&info).unwrap().subpasses.remove(0);
         assert_eq!(subpass.color_attachments, [0, unused, 1, 2]);
         assert_eq!(subpass.resolves, [(0, 3), (2, 5)]);
     }

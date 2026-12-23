@@ -20,6 +20,7 @@ INSTANCE = (
 )
 DEVICE = (
     "VK_KHR_swapchain",
+    "VK_KHR_create_renderpass2",
     "VK_KHR_push_descriptor",
     "VK_KHR_draw_indirect_count",
     "VK_KHR_maintenance1",

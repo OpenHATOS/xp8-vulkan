@@ -186,6 +186,7 @@ pub const INSTANCE_EXTENSIONS: &[Extension] = &[
 
 pub const DEVICE_EXTENSIONS: &[Extension] = &[
     Extension { name: "VK_KHR_swapchain", spec_version: 70, commands: &["vkCreateSwapchainKHR", "vkDestroySwapchainKHR", "vkGetSwapchainImagesKHR", "vkAcquireNextImageKHR", "vkQueuePresentKHR", "vkGetDeviceGroupPresentCapabilitiesKHR", "vkGetDeviceGroupSurfacePresentModesKHR", "vkGetPhysicalDevicePresentRectanglesKHR", "vkAcquireNextImage2KHR"] },
+    Extension { name: "VK_KHR_create_renderpass2", spec_version: 1, commands: &["vkCreateRenderPass2KHR", "vkCmdBeginRenderPass2KHR", "vkCmdNextSubpass2KHR", "vkCmdEndRenderPass2KHR"] },
     Extension { name: "VK_KHR_push_descriptor", spec_version: 2, commands: &["vkCmdPushDescriptorSetKHR", "vkCmdPushDescriptorSetWithTemplateKHR"] },
     Extension { name: "VK_KHR_draw_indirect_count", spec_version: 1, commands: &["vkCmdDrawIndirectCountKHR", "vkCmdDrawIndexedIndirectCountKHR"] },
     Extension { name: "VK_KHR_maintenance1", spec_version: 2, commands: &["vkTrimCommandPoolKHR"] },
@@ -205,11 +206,15 @@ pub const DEVICE_EXTENSIONS: &[Extension] = &[
 pub const ALIASES: &[(&str, &str)] = &[
     ("vkBindBufferMemory2KHR", "vkBindBufferMemory2"),
     ("vkBindImageMemory2KHR", "vkBindImageMemory2"),
+    ("vkCmdBeginRenderPass2KHR", "vkCmdBeginRenderPass2"),
     ("vkCmdDrawIndexedIndirectCountKHR", "vkCmdDrawIndexedIndirectCount"),
     ("vkCmdDrawIndirectCountKHR", "vkCmdDrawIndirectCount"),
+    ("vkCmdEndRenderPass2KHR", "vkCmdEndRenderPass2"),
+    ("vkCmdNextSubpass2KHR", "vkCmdNextSubpass2"),
     ("vkCmdPushDescriptorSetKHR", "vkCmdPushDescriptorSet"),
     ("vkCmdPushDescriptorSetWithTemplateKHR", "vkCmdPushDescriptorSetWithTemplate"),
     ("vkCreateDescriptorUpdateTemplateKHR", "vkCreateDescriptorUpdateTemplate"),
+    ("vkCreateRenderPass2KHR", "vkCreateRenderPass2"),
     ("vkDestroyDescriptorUpdateTemplateKHR", "vkDestroyDescriptorUpdateTemplate"),
     ("vkGetBufferMemoryRequirements2KHR", "vkGetBufferMemoryRequirements2"),
     ("vkGetDescriptorSetLayoutSupportKHR", "vkGetDescriptorSetLayoutSupport"),

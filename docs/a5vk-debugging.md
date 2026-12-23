@@ -301,6 +301,9 @@ Host-side implementation before the phone CTS pass:
   sample, and `vkCmdResolveImage` plus render-pass resolve attachments average
   samples into a single-sample image. Verified on the XP8 with 4x clear+resolve
   (`xp8-vktransfer`) and wgpu MSAA draw+resolve (`xp8-wgpugfx --msaa`).
+- `VK_KHR_create_renderpass2` is advertised. Both create commands give the same
+  internal render pass. Depth and stencil resolve, fragment shading rate and
+  multisampled render to single sampled are errors. Not yet run on the phone.
 - `VK_KHR_push_descriptor`, `VK_KHR_draw_indirect_count` and
   `VK_KHR_maintenance2` are advertised (`vkCmdPushDescriptorSetKHR` stores
   inline descriptor sets on the command buffer; indirect-count reads the count
