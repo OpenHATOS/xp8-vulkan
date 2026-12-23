@@ -44,7 +44,7 @@ compares this list with the code.
 | `A5VK_REUSE_UBO_MAPPINGS` | off | `1`: read uniform data through the application's mapping |
 | `A5VK_FLUSH_EVERY_SUBMIT` | on | `0`: no full cache flush after each graphics submit |
 | `A5VK_DEFER_REDUNDANT_BARRIERS` | off | `1`: skip a barrier when no cache is dirty |
-| `A5VK_PENDING_BARRIERS` | off | `1`: a barrier submits nothing, and the next draw does its cache work. Not yet tested on the phone |
+| `A5VK_PENDING_BARRIERS` | on | `0`: each barrier is a submit and a wait. With the default, a barrier submits nothing, and the next draw does its cache work |
 | `A5VK_CPU_CLEAR` | not set | Set: clear attachments on the CPU |
 | `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU |
 | `A5VK_NO_DMABUF` | not set | Set: present through shared memory |

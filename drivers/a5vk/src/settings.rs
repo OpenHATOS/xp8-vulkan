@@ -111,7 +111,7 @@ impl Settings {
             reuse_ubo_mappings: only_one("A5VK_REUSE_UBO_MAPPINGS"),
             flush_every_submit: unless_zero("A5VK_FLUSH_EVERY_SUBMIT"),
             defer_redundant_barriers: only_one("A5VK_DEFER_REDUNDANT_BARRIERS"),
-            pending_barriers: only_one("A5VK_PENDING_BARRIERS"),
+            pending_barriers: unless_zero("A5VK_PENDING_BARRIERS"),
             cpu_clear: present("A5VK_CPU_CLEAR"),
             shader_depth_copy: !unless_zero("A5VK_CPU_DEPTH_COPY"),
             no_dmabuf: present("A5VK_NO_DMABUF"),
@@ -170,7 +170,7 @@ mod tests {
             reuse_ubo_mappings: false,
             flush_every_submit: true,
             defer_redundant_barriers: false,
-            pending_barriers: false,
+            pending_barriers: true,
             cpu_clear: false,
             shader_depth_copy: false,
             no_dmabuf: false,
@@ -187,6 +187,7 @@ mod tests {
         assert!(!with(&[("A5VK_BC", "0")]).bc);
         assert!(with(&[("A5VK_BC", "")]).bc);
         assert!(!with(&[("A5VK_OCCLUSION_PRECISE", "0")]).occlusion_precise);
+        assert!(!with(&[("A5VK_PENDING_BARRIERS", "0")]).pending_barriers);
         assert!(with(&[("A5VK_CPU_DEPTH_COPY", "0")]).shader_depth_copy);
         assert!(!with(&[("A5VK_CPU_DEPTH_COPY", "1")]).shader_depth_copy);
         for (value, draws, barriers) in [("0", false, false), ("1", true, true), ("x", true, false)] {
