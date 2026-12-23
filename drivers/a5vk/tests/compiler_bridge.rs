@@ -1060,3 +1060,23 @@ fn robust_buffer_access_checks_each_access_and_reports_uniform_extents() {
         || shader.num_ubos > 1);
     assert!(compile_spirv_specialized(spirv, Stage::Fragment, &[map(0, 0, 0), storage], "main", &[], true).is_err());
 }
+
+#[test]
+fn the_view_index_comes_from_the_push_constant_ubo() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = |set, binding, flat_slot, kind| RawBindingMap { set, binding, flat_slot, kind, sampler_slot: 0 };
+    let reads_view = |shader: &CompiledShader| shader.num_ubos == 1
+        || shader.ubo_ranges.iter().any(|r| r.block == 0 && r.start_bytes <= 160 && r.start_bytes + r.size_bytes >= 164);
+    let multiview = [map(u32::MAX, u32::MAX, 0, 0), map(u32::MAX, u32::MAX - 1, 0, 0), map(0, 0, 0, 2)];
+    for (stage, spirv) in [
+        (Stage::Vertex, &include_bytes!("fixtures/multiview.vert.spv")[..]),
+        (Stage::Fragment, &include_bytes!("fixtures/multiview.frag.spv")[..]),
+    ] {
+        assert!(reads_view(&compile_spirv(spirv, stage, &multiview).expect("multiview")));
+        // Without multiview the index is 0.
+        let plain = compile_spirv(spirv, stage, &multiview[2..]).expect("one view");
+        assert_eq!((plain.num_ubos, plain.ubo_ranges.len()), (0, 0));
+    }
+}

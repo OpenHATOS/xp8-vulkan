@@ -210,7 +210,7 @@ PhysicalDeviceLimits {
 
 max_per_set_descriptors: 4096
 subgroup: size 1, stages COMPUTE, operations BASIC
-max_multiview_view_count: 0
+max_multiview_view_count: 6
 
 Formats (linear, optimal, buffer):
     B4G4R4A4_UNORM_PACK16
