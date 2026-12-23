@@ -517,6 +517,9 @@ enum CommandOp {
     ResolveImage {
         src: u64,
         dst: u64,
+        /// The format of the attachment views. A resolve command has none and
+        /// uses the formats of the images.
+        format: Option<vk::Format>,
         regions: Vec<ImageImageCopy>,
     },
     BlitImage {
@@ -718,8 +721,8 @@ impl CommandBuffer {
         if samples <= 1 {
             return;
         }
-        for ResolveTarget { src, dst, region } in resolves {
-            self.ops.push(CommandOp::ResolveImage { src, dst, regions: vec![region] });
+        for ResolveTarget { src, dst, format, region } in resolves {
+            self.ops.push(CommandOp::ResolveImage { src, dst, format: Some(format), regions: vec![region] });
         }
     }
 
@@ -930,6 +933,7 @@ struct SubpassTargets {
 struct ResolveTarget {
     src: u64,
     dst: u64,
+    format: vk::Format,
     region: ImageImageCopy,
 }
 
@@ -4399,6 +4403,7 @@ unsafe extern "system" fn vkCmdResolveImage(
     cb.ops.push(CommandOp::ResolveImage {
         src: src_image.as_raw(),
         dst: dst_image.as_raw(),
+        format: None,
         regions,
     });
 }
@@ -4541,7 +4546,7 @@ fn subpass_targets(
                 region.dst_base_array_layer += view;
                 (region.src_layer_count, region.dst_layer_count) = (1, 1);
             }
-            Some(ResolveTarget { src: src.image, dst: dst.image, region })
+            Some(ResolveTarget { src: src.image, dst: dst.image, format: src.format, region })
         }).collect(),
     }
 }
@@ -10908,6 +10913,7 @@ fn execute_resolve_image(
     state: &mut DeviceState,
     src_id: u64,
     dst_id: u64,
+    format: Option<vk::Format>,
     regions: &[ImageImageCopy],
 ) -> Result<(), vk::Result> {
     flush_hazards_for_cpu(state, true)?;
@@ -10920,8 +10926,15 @@ fn execute_resolve_image(
     if src_bound.offset + src.size > src_mem.size || dst_bound.offset + dst.size > dst_mem.size {
         return Err(vk::Result::ERROR_UNKNOWN);
     }
-    let src_geometry = image_geometry_of(src)?;
-    let dst_geometry = image_geometry_of(dst)?;
+    let mut src_geometry = image_geometry_of(src)?;
+    let mut dst_geometry = image_geometry_of(dst)?;
+    if let Some(format) = format {
+        if transfer::bytes_per_pixel(format) != Some(src_geometry.bpp) || src_geometry.bpp != dst_geometry.bpp {
+            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+        }
+        src_geometry.format = transfer::canonical_color_format(format);
+        dst_geometry.format = src_geometry.format;
+    }
     copy_mapped_ranges(
         (&src_mem.gem, src_bound.offset, src.size),
         (&dst_mem.gem, dst_bound.offset, dst.size),
@@ -11754,8 +11767,8 @@ fn execute_submissions(
                             return result;
                         }
                     }
-                    CommandOp::ResolveImage { src, dst, regions } => {
-                        if let Err(result) = execute_resolve_image(&mut state, src, dst, &regions) {
+                    CommandOp::ResolveImage { src, dst, format, regions } => {
+                        if let Err(result) = execute_resolve_image(&mut state, src, dst, format, &regions) {
                             if settings::get().debug {
                                 eprintln!("a5vk: execute_resolve_image failed: {}", result.as_raw());
                             }
@@ -13603,7 +13616,7 @@ mod tests {
         // View N is of image N + 10.
         cb.pending_subpasses = VecDeque::from([
             SubpassTargets { color_views: [Some(1)].into(), image: Some(11), samples: 4,
-                resolves: vec![ResolveTarget { src: 11, dst: 12, region }], ..Default::default() },
+                resolves: vec![ResolveTarget { src: 11, dst: 12, format: vk::Format::R8G8B8A8_SRGB, region }], ..Default::default() },
             SubpassTargets { depth_view: Some(3), depth: Some(13), samples: 1, ..Default::default() },
             SubpassTargets { color_views: [Some(4)].into(), image: Some(14), depth_view: Some(3),
                 depth: Some(13), samples: 1, ..Default::default() },
@@ -13611,7 +13624,9 @@ mod tests {
         cb.start_subpass();
         assert_eq!((cb.render_image, cb.render_depth, cb.render_samples), (Some(11), None, 4));
         unsafe { vkCmdNextSubpass(handle, vk::SubpassContents::INLINE) };
-        assert!(matches!(&cb.ops[..], [CommandOp::ResolveImage { src: 11, dst: 12, regions }]
+        assert!(matches!(&cb.ops[..], [CommandOp::ResolveImage {
+            src: 11, dst: 12, format: Some(vk::Format::R8G8B8A8_SRGB), regions,
+        }]
             if regions[0].extent == extent));
         assert_eq!((cb.render_image, cb.render_depth, cb.render_samples), (None, Some(13), 1));
         assert!(cb.render_color_views.is_empty());
