@@ -124,6 +124,7 @@ struct RawCompiledShader {
     ubo_extents: [u32; MAX_UBO_EXTENTS],
     texture_slots_used: u32,
     sampler_slots_used: u32,
+    ssbo_slots_used: u32,
 }
 
 impl Default for RawCompiledShader {
@@ -432,6 +433,7 @@ impl CompilerShim {
             ubo_extents: raw.ubo_extents,
             texture_slots_used: raw.texture_slots_used,
             sampler_slots_used: raw.sampler_slots_used,
+            ssbo_slots_used: raw.ssbo_slots_used,
         };
 
         if let Err(err) = blob.validate(req.stage) {

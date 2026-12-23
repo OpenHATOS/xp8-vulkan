@@ -1,0 +1,5 @@
+#version 450
+layout(set = 0, binding = 0) buffer Unused { uint unused[]; };
+layout(set = 0, binding = 1) buffer Written { uint written[]; };
+layout(set = 0, binding = 2) buffer Sized { uint sized[]; };
+void main() { written[gl_WorkGroupID.x] = sized.length(); }

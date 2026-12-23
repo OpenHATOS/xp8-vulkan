@@ -77,6 +77,8 @@ const SYSTEM_VALUE_VERTEX_ID_ZERO_BASE: u32 = 12;
 
 const REG_SP_VS_OUT: u32 = 0xe593;
 const REG_SP_VS_VPC_DST: u32 = 0xe5a3;
+/// Mesa's `VARYING_SLOT_PNTC`, the point coordinate in a fragment shader.
+const VARYING_SLOT_PNTC: u32 = 25;
 const REG_VPC_VARYING_INTERP: u32 = 0xe282;
 const REG_VPC_VARYING_PS_REPL: u32 = 0xe28a;
 const REG_VPC_VAR_DISABLE: u32 = 0xe294;
@@ -1305,8 +1307,17 @@ fn emit_varying_modes(
     fs: &CompiledShader,
 ) -> Result<(), Pm4Error> {
     let mut interp = [0u32; 8];
+    let mut replace = [0u32; 8];
     for input in &fs.inputs {
         if input.flags & 1 != 0 || input.flags & 2 == 0 {
+            continue;
+        }
+        if input.slot == VARYING_SLOT_PNTC {
+            // The rasterizer writes S and T of the point coordinate.
+            let used = (0..2).filter(|comp| input.compmask & (1 << comp) != 0);
+            for (loc, comp) in (input.inloc..128).zip(used) {
+                replace[(loc / 16) as usize] |= (comp + 1) << ((loc % 16) * 2);
+            }
             continue;
         }
         // Flat/raster-flat inputs use mode 1 per component; smooth inputs
@@ -1325,7 +1336,7 @@ fn emit_varying_modes(
         }
     }
     b.emit_pkt4(REG_VPC_VARYING_INTERP, &interp)?;
-    b.emit_pkt4(REG_VPC_VARYING_PS_REPL, &[0; 8])?;
+    b.emit_pkt4(REG_VPC_VARYING_PS_REPL, &replace)?;
     Ok(())
 }
 
@@ -2358,6 +2369,7 @@ mod tests {
             ubo_extents: Default::default(),
             texture_slots_used: 0,
             sampler_slots_used: 0,
+            ssbo_slots_used: 0,
         }
     }
 

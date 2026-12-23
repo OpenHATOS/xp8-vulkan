@@ -265,6 +265,7 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *req,
     out->ubo_extents[16] = req->robust_buffer_access ? 4096 : 0;
     out->texture_slots_used = 5;
     out->sampler_slots_used = 2;
+    out->ssbo_slots_used = 9;
     return 0;
 }
 
@@ -303,7 +304,7 @@ const char *a5vk_compiler_version(void) { return "mock-abi-v6"; }
     assert_eq!(blob.code, vec![0x1122_3344, 1, 8, 8]);
     assert_eq!(blob.workgroup_size, [8, 4, 1]);
     assert_eq!(blob.ubo_extents[15..], [0, 4096]);
-    assert_eq!((blob.texture_slots_used, blob.sampler_slots_used), (5, 2));
+    assert_eq!((blob.texture_slots_used, blob.sampler_slots_used, blob.ssbo_slots_used), (5, 2, 9));
     assert_eq!(blob.const_values, vec![0xdead_beef, 0xcafe_babe]);
     assert_eq!(blob.pvtmem_size, 1024);
     assert_eq!(blob.shared_size, 512);

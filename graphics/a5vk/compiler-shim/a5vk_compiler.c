@@ -144,28 +144,6 @@ static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_deref_instr *der
     return false;
 }
 
-/* A5xx truncates floating-point array coordinates. Match Mesa
- * ir3_finalize_nir's ir3_nir_lower_array_sampler pass for GL/Vulkan
- * round-to-nearest array selection. Integer fetch coordinates stay intact. */
-static bool lower_array_sampler_coord(nir_builder *b, nir_instr *instr, void *data)
-{
-    (void)data;
-    if (instr->type != nir_instr_type_tex)
-        return false;
-    nir_tex_instr *tex = nir_instr_as_tex(instr);
-    if (!tex->is_array || tex->op == nir_texop_lod)
-        return false;
-    int coord = nir_tex_instr_src_index(tex, nir_tex_src_coord);
-    if (coord < 0 || nir_tex_instr_src_type(tex, coord) != nir_type_float)
-        return false;
-    b->cursor = nir_before_instr(instr);
-    nir_def *src = tex->src[coord].src.ssa;
-    unsigned layer = tex->coord_components - 1;
-    nir_def *index = nir_fadd_imm(b, nir_channel(b, src, layer), 0.5);
-    nir_src_rewrite(&tex->src[coord].src, nir_vector_insert_imm(b, src, index, layer));
-    return true;
-}
-
 static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
 {
     (void)b;
@@ -856,6 +834,47 @@ static bool lower_graphics_image_read(nir_builder *b, nir_intrinsic_instr *intr,
     return true;
 }
 
+/* SPIR-V has no level in a size query of a multisampled image, but ir3 needs
+ * one. */
+static bool add_size_query_level(nir_builder *b, nir_instr *instr, void *data)
+{
+    (void)data;
+    if (instr->type != nir_instr_type_tex)
+        return false;
+    nir_tex_instr *tex = nir_instr_as_tex(instr);
+    if (tex->op != nir_texop_txs || nir_tex_instr_src_index(tex, nir_tex_src_lod) >= 0)
+        return false;
+    b->cursor = nir_before_instr(instr);
+    nir_tex_instr_add_src(tex, nir_tex_src_lod, nir_imm_int(b, 0));
+    return true;
+}
+
+/* Sets the bit of each storage buffer slot that the shader uses. */
+static bool gather_ssbo_slot(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+    (void)b;
+    uint32_t *used = data;
+    unsigned buffer = 0;
+    switch (intr->intrinsic) {
+    case nir_intrinsic_store_ssbo:
+        buffer = 1;
+        break;
+    case nir_intrinsic_load_ssbo:
+    case nir_intrinsic_ssbo_atomic:
+    case nir_intrinsic_ssbo_atomic_swap:
+    case nir_intrinsic_get_ssbo_size:
+        break;
+    default:
+        return false;
+    }
+    nir_scalar slot = nir_scalar_resolved(intr->src[buffer].ssa, 0);
+    if (nir_scalar_is_const(slot) && nir_scalar_as_uint(slot) < 32)
+        *used |= 1u << nir_scalar_as_uint(slot);
+    else
+        *used = UINT32_MAX;
+    return false;
+}
+
 /* These logical operations must be lowered before entering ir3. Returning
  * an error here avoids its fatal unsupported-intrinsic path for shaders
  * whose resource layout the current bridge cannot resolve. */
@@ -993,6 +1012,11 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     NIR_PASS(progress, nir, nir_opt_copy_prop);
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     NIR_PASS(progress, nir, nir_opt_deref);
+    /* The hardware puts the point coordinate into a varying. */
+    if (stage == MESA_SHADER_FRAGMENT) {
+        const nir_lower_sysvals_to_varyings_options varyings = { .point_coord = true };
+        NIR_PASS(progress, nir, nir_lower_sysvals_to_varyings, &varyings);
+    }
 
     struct compile_slot stack_slots[64];
     uint32_t slot_count = request->binding_count;
@@ -1077,7 +1101,7 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
                                      nir_metadata_control_flow, NULL);
         nir->info.num_ssbos = 0;
     }
-    nir_shader_instructions_pass(nir, lower_array_sampler_coord,
+    nir_shader_instructions_pass(nir, add_size_query_level,
                                  nir_metadata_control_flow, NULL);
     NIR_PASS(progress, nir, nir_opt_dce);
     if (has_unlowered_resources(nir)) {
@@ -1093,6 +1117,14 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
         .api_wavesize = IR3_SINGLE_OR_DOUBLE,
         .real_wavesize = IR3_SINGLE_OR_DOUBLE,
     };
+    if (request->robust_buffer_access)
+        shader_opts.nir_options.robust_modes = nir_var_mem_ubo | nir_var_mem_ssbo;
+    /* Lowers the operations that A5xx does not have, for example projective
+     * texture lookups and frexp. ir3 ends the process if it finds them. */
+    ir3_finalize_nir(compiler, &shader_opts.nir_options, nir);
+    if (stage == MESA_SHADER_COMPUTE)
+        nir_shader_intrinsics_pass(nir, gather_ssbo_slot, nir_metadata_all,
+                                   &out->ssbo_slots_used);
     unsigned shared_size = nir->info.shared_size;
     struct ir3_shader *shader = ir3_shader_from_nir(compiler, nir, &shader_opts);
     if (!shader) {

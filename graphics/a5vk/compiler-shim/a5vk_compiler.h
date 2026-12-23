@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define A5VK_COMPILER_ABI_VERSION 8
+#define A5VK_COMPILER_ABI_VERSION 9
 /* Reserved synthetic binding for the per-command push-constant UBO. */
 #define A5VK_PUSH_CONSTANT_SET UINT32_MAX
 #define A5VK_PUSH_CONSTANT_BINDING UINT32_MAX
@@ -155,6 +155,8 @@ struct a5vk_compiled_shader {
      * other slots below num_textures and num_samplers can have no descriptor. */
     uint32_t texture_slots_used;
     uint32_t sampler_slots_used;
+    /* The same for the storage buffers of a compute shader. */
+    uint32_t ssbo_slots_used;
 };
 
 /* Returns 0 on success, negative on failure.  The caller owns the returned
