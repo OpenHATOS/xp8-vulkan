@@ -3637,6 +3637,12 @@ unsafe extern "system" fn vkDeviceWaitIdle(device: vk::Device) -> vk::Result {
 // Buffer and memory functions
 // ---------------------------------------------------------------------------
 
+/// The memory that a buffer needs, or `None` if the value is too large. The GPU
+/// can load uniform data up to the end of the last unit.
+fn buffer_memory_size(size: u64) -> Option<u64> {
+    size.max(4096).checked_next_multiple_of(UBO_LOAD_BYTES)
+}
+
 unsafe extern "system" fn vkCreateBuffer(
     device: vk::Device,
     p_create_info: *const vk::BufferCreateInfo<'_>,
@@ -3656,6 +3662,9 @@ unsafe extern "system" fn vkCreateBuffer(
     }
     if info.size == 0 {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
+    }
+    if buffer_memory_size(info.size).is_none() {
+        return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
     let mut state = device.state.lock().unwrap();
     let buffer = Buffer {
@@ -3751,8 +3760,8 @@ unsafe extern "system" fn vkGetBufferMemoryRequirements(
     let state = device.state.lock().unwrap();
     if let Some(buffer) = state.buffers.get(&buffer.as_raw()) {
         *p_memory_requirements = vk::MemoryRequirements {
-            // The GPU can load uniform data up to the end of the last unit.
-            size: buffer.size.max(4096).next_multiple_of(UBO_LOAD_BYTES),
+            // vkCreateBuffer refuses a size that has no result here.
+            size: buffer_memory_size(buffer.size).unwrap_or(buffer.size),
             alignment: 4096,
             memory_type_bits: 0b11,
         };
@@ -14092,6 +14101,16 @@ mod tests {
                 .map(|d| (d.array_element, d.map.flat_slot, d.map.sampler_slot)).collect();
             assert_eq!(slots, [(0, 0, 2), (1, 1, 3), (2, 2, 4)]);
             assert_eq!(descriptors.len(), 2 + 3 + 2 + 2 + 1);
+        }
+    }
+
+    #[test]
+    fn a_buffer_needs_at_least_its_own_size() {
+        for (size, needed) in [
+            (1, Some(4096)), (4096, Some(4096)), (4097, Some(4160)),
+            (u64::MAX - 63, Some(u64::MAX - 63)), (u64::MAX - 62, None), (u64::MAX, None),
+        ] {
+            assert_eq!(buffer_memory_size(size), needed, "size {size}");
         }
     }
 
