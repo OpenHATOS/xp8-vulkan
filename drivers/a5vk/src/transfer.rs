@@ -1508,6 +1508,7 @@ pub fn resolve_image(
             || region.src_offset.y < 0
             || region.dst_offset.x < 0
             || region.dst_offset.y < 0
+            || region.dst_offset.z < 0
         {
             return Err(TransferError::InvalidArgument);
         }
@@ -1524,7 +1525,8 @@ pub fn resolve_image(
             || dx + width > u64::from(dw)
             || dy + height > u64::from(dh)
             || region.src_base_array_layer + region.src_layer_count > src_geometry.array_layers
-            || region.dst_base_array_layer + region.dst_layer_count > dst_geometry.array_layers
+            || (!dst_geometry.volume
+                && region.dst_base_array_layer + region.dst_layer_count > dst_geometry.array_layers)
         {
             return Err(TransferError::OutOfBounds);
         }
@@ -1535,8 +1537,14 @@ pub fn resolve_image(
         for layer in 0..region.src_layer_count {
             let src_base = src_geometry
                 .subresource_offset(region.src_mip_level, region.src_base_array_layer + layer)?;
-            let dst_base = dst_geometry
-                .subresource_offset(region.dst_mip_level, region.dst_base_array_layer + layer)?;
+            // The layers of a view of a 3D image are its depth slices.
+            let dst_layer = region.dst_base_array_layer + layer;
+            let dst_base = if dst_geometry.volume {
+                dst_geometry.subresource_slice_offset(
+                    region.dst_mip_level, 0, region.dst_offset.z as u32 + dst_layer)?
+            } else {
+                dst_geometry.subresource_offset(region.dst_mip_level, dst_layer)?
+            };
             for y in 0..height {
                 let src_row = src_base
                     .checked_add(src_pitch.checked_mul(sy + y).ok_or(TransferError::OutOfBounds)?)
@@ -3461,6 +3469,19 @@ mod tests {
                 let off = y * dst_geometry.row_pitch as usize + x * 4;
                 assert_eq!(&dst[off..off + 4], &expected);
             }
+        }
+        // A render pass selects a slice of a 3D image as a layer, a resolve command as an offset.
+        let volume = ImageGeometry::new_3d(vk::Format::R8G8B8A8_UNORM, 4, 2, 3, 1, 1, 1).unwrap();
+        let slice_bytes = volume.mip_slice_pitch(0).unwrap() as usize;
+        for (layer, z) in [(1, 0), (0, 1)] {
+            let mut slices = vec![0u8; volume.size as usize];
+            let mut to_slice = region;
+            (to_slice.dst_base_array_layer, to_slice.dst_offset.z) = (layer, z);
+            resolve_image(&src, &mut slices, &msaa, &volume, &[to_slice]).unwrap();
+            assert_eq!(&slices[slice_bytes..slice_bytes + 4], &expected);
+            assert!(slices[..slice_bytes].iter().chain(&slices[2 * slice_bytes..]).all(|&byte| byte == 0));
+            to_slice.dst_offset.z += 2;
+            assert_eq!(resolve_image(&src, &mut slices, &msaa, &volume, &[to_slice]), Err(TransferError::OutOfBounds));
         }
         let single = ImageGeometry::new(vk::Format::R8G8B8A8_UNORM, 4, 2, 1, 1).unwrap();
         assert_eq!(

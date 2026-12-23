@@ -3735,6 +3735,12 @@ fn queue_from_handle(queue: vk::Queue) -> Option<&'static mut Queue> {
     Some(unsafe { &mut *(queue.as_raw() as *mut Queue) })
 }
 
+/// Whether an image can have its sample count: the same answer as the query gives.
+fn samples_are_supported(info: &vk::ImageCreateInfo<'_>) -> bool {
+    image_format_properties_for(info.format, info.image_type, info.tiling, info.usage, info.flags)
+        .is_ok_and(|properties| properties.sample_counts.contains(info.samples))
+}
+
 unsafe extern "system" fn vkCreateImage(
     device: vk::Device,
     p_create_info: *const vk::ImageCreateInfo<'_>,
@@ -3856,13 +3862,7 @@ unsafe extern "system" fn vkCreateImage(
     if samples > 1 && info.mip_levels != 1 {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
-    if samples > 1
-        && (info.tiling != vk::ImageTiling::OPTIMAL
-            || !sampled_msaa_format(info.format)
-            || info.usage.contains(vk::ImageUsageFlags::STORAGE)
-            || (info.usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
-                && !(sampled_msaa_enabled() && sampled_msaa_format(info.format))))
-    {
+    if samples > 1 && !samples_are_supported(info) {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
     let Some((bytes_per_pixel, row_pitch, _slice_pitch, size)) = image_geometry(
@@ -13680,6 +13680,22 @@ mod tests {
             layer_count: 1,
             components: vk::ComponentMapping::default(),
         }
+    }
+
+    #[test]
+    fn a_mutable_image_can_have_the_samples_of_a_view_format() {
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(vk::Format::R8G8B8A8_SNORM)
+            .samples(vk::SampleCountFlags::TYPE_4)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC);
+        // The format itself is not a color attachment, but R8G8B8A8_UNORM is.
+        assert!(!samples_are_supported(&info));
+        let mutable = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
+        assert!(samples_are_supported(&info.flags(mutable)));
+        assert!(!samples_are_supported(&info.flags(mutable).usage(vk::ImageUsageFlags::STORAGE)));
+        assert!(samples_are_supported(&info.format(vk::Format::R8G8B8A8_UNORM)));
     }
 
     #[test]

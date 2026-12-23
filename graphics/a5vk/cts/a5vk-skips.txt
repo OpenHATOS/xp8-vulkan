@@ -21,3 +21,7 @@ dEQP-VK\.image\.mismatched_formats\..*_with_rgb10a2(ui)?
 # vertexPipelineStoresAndAtomics. The driver reports that feature as false.
 dEQP-VK\.glsl\.crash_test\.divbyzero_vert
 dEQP-VK\.glsl\.logical_copy\.(undefined_memory|initialized_struct)
+
+# The fragment shader uses an atomic in a storage buffer, but the test does not
+# check fragmentStoresAndAtomics. The driver reports that feature as false.
+dEQP-VK\.renderpasses\..*\.low_resolution_z\.fragment_shader\.atomics
