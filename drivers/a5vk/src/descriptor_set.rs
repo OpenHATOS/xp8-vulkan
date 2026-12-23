@@ -3,6 +3,9 @@
 //! A slot is the position of a descriptor when the bindings of the layout are
 //! put one after the other. A write that continues in the next binding is
 //! therefore one range of slots.
+//!
+//! Each slot also has its descriptor in the form that a draw needs. This is
+//! made when the descriptor is written, not at each draw.
 
 use ash::vk::{self, Handle};
 use std::ops::Range;
@@ -61,6 +64,17 @@ impl DescriptorLayout {
         self.immutable_samplers.get(slot).copied().filter(|sampler| *sampler != 0)
     }
 
+    /// The slots with a dynamic offset, in the order of the offsets.
+    pub fn dynamic_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.bindings.iter().scan(0usize, |next, b| {
+            let first = *next;
+            *next += b.count as usize;
+            Some((b.ty, first..*next))
+        }).filter(|(ty, _)| matches!(*ty,
+            vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC))
+        .flat_map(|(_, slots)| slots)
+    }
+
     fn slot_count(&self) -> usize {
         self.bindings.iter().map(|b| b.count as usize).sum()
     }
@@ -107,7 +121,7 @@ pub(crate) struct ImageBinding {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Descriptor {
+pub(crate) enum Descriptor {
     #[default]
     Empty,
     Buffer(BufferBinding),
@@ -115,10 +129,59 @@ enum Descriptor {
     TexelView(u64),
 }
 
+/// A buffer range, before a dynamic offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EncodedBuffer {
+    pub memory_id: u64,
+    pub memory_offset: u64,
+    pub gpu_addr: u64,
+    /// `None` is the rest of the buffer.
+    pub range: Option<u64>,
+    /// The size of the buffer from the offset of the descriptor.
+    pub available: u64,
+}
+
+impl EncodedBuffer {
+    /// The size of the range at a dynamic offset, or `None` if it is empty or
+    /// not in the buffer.
+    pub fn size_at(&self, dynamic_offset: u64) -> Option<u64> {
+        let rest = self.available.checked_sub(dynamic_offset)?;
+        let size = self.range.unwrap_or(rest);
+        (size != 0 && size <= rest).then_some(size)
+    }
+}
+
+/// The words of a texture and the memory that they point to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EncodedTexture {
+    pub words: [u32; 12],
+    pub memory_id: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EncodedTexelView {
+    pub buffer: EncodedBuffer,
+    /// `vk::BufferUsageFlags` of the buffer.
+    pub usage: vk::Flags,
+    pub words: Result<[u32; 12], vk::Result>,
+}
+
+/// A descriptor in the form that a draw needs. An error is a result only when
+/// a shader uses the descriptor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Encoded {
+    #[default]
+    Empty,
+    Buffer(Result<EncodedBuffer, vk::Result>),
+    Image { texture: Result<EncodedTexture, vk::Result>, sampler: Result<[u32; 4], vk::Result> },
+    TexelView(Result<EncodedTexelView, vk::Result>),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct DescriptorSet {
     pub layout: Arc<DescriptorLayout>,
     slots: Vec<Descriptor>,
+    encoded: Vec<Encoded>,
 }
 
 impl DescriptorSet {
@@ -129,6 +192,9 @@ impl DescriptorSet {
         let mut slots = Vec::new();
         slots.try_reserve_exact(count).map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
         slots.resize(count, Descriptor::Empty);
+        let mut encoded = Vec::new();
+        encoded.try_reserve_exact(count).map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
+        encoded.resize(count, Encoded::Empty);
         // An immutable sampler without an image is valid without a write.
         let mut first = 0;
         for b in &layout.bindings {
@@ -142,13 +208,32 @@ impl DescriptorSet {
             }
             first = end;
         }
-        Ok(Self { layout, slots })
+        Ok(Self { layout, slots, encoded })
+    }
+
+    /// Encode the immutable samplers of a new set, which need no write.
+    pub fn encode_immutable(&mut self, encode: impl Fn(Descriptor) -> Encoded) {
+        if !self.layout.immutable_samplers.is_empty() {
+            self.encode(0..self.slots.len(), encode);
+        }
+    }
+
+    /// Encode the descriptors of a write or copy.
+    pub fn encode(&mut self, range: Range<usize>, encode: impl Fn(Descriptor) -> Encoded) {
+        for (encoded, slot) in self.encoded[range.clone()].iter_mut().zip(&self.slots[range]) {
+            *encoded = encode(*slot);
+        }
+    }
+
+    pub fn encoded(&self, slot: usize) -> &Encoded {
+        self.encoded.get(slot).unwrap_or(&Encoded::Empty)
     }
 
     fn get(&self, binding: u32, element: u32) -> Descriptor {
         self.layout.slot(binding, element).map_or(Descriptor::Empty, |slot| self.slots[slot])
     }
 
+    #[cfg(test)]
     pub fn buffer(&self, binding: u32, element: u32) -> Option<BufferBinding> {
         match self.get(binding, element) {
             Descriptor::Buffer(buffer) => Some(buffer),
@@ -163,6 +248,7 @@ impl DescriptorSet {
         }
     }
 
+    #[cfg(test)]
     pub fn texel_view(&self, binding: u32, element: u32) -> Option<u64> {
         match self.get(binding, element) {
             Descriptor::TexelView(view) => Some(view),
@@ -170,15 +256,15 @@ impl DescriptorSet {
         }
     }
 
-    /// Apply one write.
+    /// Apply one write and return its slots, which then need `encode`.
     ///
     /// # Safety
     /// The array of `write` for its descriptor type must be null or have
     /// `descriptor_count` valid elements.
-    pub unsafe fn write(&mut self, write: &vk::WriteDescriptorSet<'_>) {
+    pub unsafe fn write(&mut self, write: &vk::WriteDescriptorSet<'_>) -> Range<usize> {
         let range = self.layout.slots(write.dst_binding, write.dst_array_element, write.descriptor_count);
         let first = range.start;
-        let slots = &mut self.slots[range];
+        let slots = &mut self.slots[range.clone()];
         match write.descriptor_type {
             vk::DescriptorType::UNIFORM_BUFFER
             | vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC
@@ -214,6 +300,7 @@ impl DescriptorSet {
             }
             _ => {}
         }
+        range
     }
 
     /// The source of a copy, also its empty descriptors. It is a snapshot,
@@ -223,14 +310,16 @@ impl DescriptorSet {
         DescriptorValues(self.slots[range].to_vec())
     }
 
-    pub fn paste(&mut self, copy: &vk::CopyDescriptorSet<'_>, values: &DescriptorValues) {
+    /// Write the values of a copy and return its slots, which then need `encode`.
+    pub fn paste(&mut self, copy: &vk::CopyDescriptorSet<'_>, values: &DescriptorValues) -> Range<usize> {
         let range = self.layout.slots(copy.dst_binding, copy.dst_array_element, copy.descriptor_count);
-        for (slot, value) in range.zip(&values.0) {
+        for (slot, value) in range.clone().zip(&values.0) {
             self.slots[slot] = match (*value, self.layout.immutable_sampler(slot)) {
                 (Descriptor::Image(image), Some(sampler)) => Descriptor::Image(ImageBinding { sampler, ..image }),
                 (value, _) => value,
             };
         }
+        range
     }
 }
 
@@ -360,6 +449,44 @@ mod tests {
         set.paste(&copy, &values);
         let result: Vec<_> = (0..4).map(|element| set.texel_view(0, element).unwrap()).collect();
         assert_eq!(result, [1, 1, 2, 3]);
+    }
+
+    #[test]
+    fn a_dynamic_offset_moves_a_range_inside_its_buffer() {
+        let buffer = |range| EncodedBuffer { memory_id: 1, memory_offset: 0, gpu_addr: 0, range, available: 256 };
+        assert_eq!(buffer(Some(64)).size_at(192), Some(64));
+        assert_eq!(buffer(Some(64)).size_at(193), None);
+        assert_eq!(buffer(None).size_at(192), Some(64));
+        assert_eq!(buffer(None).size_at(256), None);
+        assert_eq!(buffer(None).size_at(257), None);
+    }
+
+    #[test]
+    fn dynamic_offsets_belong_to_slots() {
+        let binding = |binding, ty, count| LayoutBinding { binding, ty, count, stages: vk::ShaderStageFlags::ALL };
+        let layout = DescriptorLayout::from(vec![
+            binding(0, vk::DescriptorType::UNIFORM_BUFFER, 2),
+            binding(1, vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, 2),
+            binding(4, vk::DescriptorType::SAMPLER, 1),
+            binding(5, vk::DescriptorType::STORAGE_BUFFER_DYNAMIC, 1),
+        ]);
+        assert_eq!(layout.dynamic_slots().collect::<Vec<_>>(), [2, 3, 5]);
+    }
+
+    #[test]
+    fn only_written_slots_are_encoded() {
+        let mark = |descriptor| match descriptor {
+            Descriptor::Empty => Encoded::Empty,
+            _ => Encoded::Buffer(Err(vk::Result::ERROR_UNKNOWN)),
+        };
+        let mut set = DescriptorSet::new(layout(&[(0, 0, 3)])).unwrap();
+        let info = [vk::DescriptorBufferInfo::default()];
+        let write = vk::WriteDescriptorSet::default().dst_array_element(1).descriptor_type(TYPES[0]).buffer_info(&info);
+        let range = unsafe { set.write(&write) };
+        assert_eq!(range, 1..2);
+        set.encode(range, mark);
+        let written: Vec<_> = (0..4).map(|slot| *set.encoded(slot) != Encoded::Empty).collect();
+        assert_eq!(written, [false, true, false, false]);
     }
 
     #[test]

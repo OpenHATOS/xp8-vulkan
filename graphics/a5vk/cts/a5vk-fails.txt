@@ -8,7 +8,8 @@
 #
 # info.*: issue #30.
 # occlusion_query.no_attachments_single_sample: a draw with no attachments, issue #30.
-# descriptor_copy.compute.{mix_0,sampler_*}: border colors in compute, issue #65.
+# descriptor_copy.compute.{mix_0,sampler_*}, push_descriptor.compute.*sample*: border
+# colors in compute, issue #65.
 # output_location.array.b10g11r11-*: the format is not a color attachment here, and
 # Vulkan does not require it. The test does not check, so this is a test error.
 
@@ -24,3 +25,15 @@ dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-highp-outp
 dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump,Fail
 dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump-output-float,Fail
 dEQP-VK.draw.renderpass.output_location.array.b10g11r11-ufloat-pack32-mediump-output-vec2,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls1_combined_image_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls1_sampled_image,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls1_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls2_combined_image_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls2_sampled_image,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding0_numcalls2_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding1_numcalls2_combined_image_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding1_numcalls2_sampled_image,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding1_numcalls2_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding3_numcalls2_combined_image_sampler,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding3_numcalls2_sampled_image,Fail
+dEQP-VK.pipeline.monolithic.push_descriptor.compute.binding3_numcalls2_sampler,Fail
