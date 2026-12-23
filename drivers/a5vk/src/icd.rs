@@ -517,6 +517,9 @@ enum CommandOp {
     ResolveImage {
         src: u64,
         dst: u64,
+        /// The format of the attachment views. A resolve command has none and
+        /// uses the formats of the images.
+        format: Option<vk::Format>,
         regions: Vec<ImageImageCopy>,
     },
     BlitImage {
@@ -718,8 +721,8 @@ impl CommandBuffer {
         if samples <= 1 {
             return;
         }
-        for ResolveTarget { src, dst, region } in resolves {
-            self.ops.push(CommandOp::ResolveImage { src, dst, regions: vec![region] });
+        for ResolveTarget { src, dst, format, region } in resolves {
+            self.ops.push(CommandOp::ResolveImage { src, dst, format: Some(format), regions: vec![region] });
         }
     }
 
@@ -930,6 +933,7 @@ struct SubpassTargets {
 struct ResolveTarget {
     src: u64,
     dst: u64,
+    format: vk::Format,
     region: ImageImageCopy,
 }
 
@@ -1854,6 +1858,17 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
     }
 }
 
+/// The formats of Vulkan 1.0 are 1 to this value.
+const CORE_FORMATS: i32 = vk::Format::ASTC_12X12_SRGB_BLOCK.as_raw();
+
+/// Whether a mutable image of format `image` can have a view of format `view`.
+fn view_compatible(image: vk::Format, view: vk::Format) -> bool {
+    let plain = |format| !transfer::is_depth_format(format) && transfer::bc_block_bytes(format).is_none();
+    image == view
+        || (supported_format(view) && plain(image) && plain(view)
+            && transfer::bytes_per_pixel(image) == transfer::bytes_per_pixel(view))
+}
+
 pub(crate) fn image_format_properties_for(
     format: vk::Format,
     image_type: vk::ImageType,
@@ -1882,12 +1897,23 @@ pub(crate) fn image_format_properties_for(
     {
         return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
     }
-    let fp = format_properties(format);
-    let features = match tiling {
-        vk::ImageTiling::LINEAR => fp.linear_tiling_features,
-        vk::ImageTiling::OPTIMAL => fp.optimal_tiling_features,
-        _ => return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
+    let tiling_features = |format| {
+        let properties = format_properties(format);
+        match tiling {
+            vk::ImageTiling::LINEAR => properties.linear_tiling_features,
+            vk::ImageTiling::OPTIMAL => properties.optimal_tiling_features,
+            _ => vk::FormatFeatureFlags::empty(),
+        }
     };
+    let mut features = tiling_features(format);
+    if !features.is_empty()
+        && flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE | vk::ImageCreateFlags::MUTABLE_FORMAT)
+    {
+        // A usage is valid if one of the possible view formats has it.
+        for other in (1..=CORE_FORMATS).map(vk::Format::from_raw).filter(|&other| view_compatible(format, other)) {
+            features |= tiling_features(other);
+        }
+    }
     if features.is_empty() {
         return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
     }
@@ -4377,6 +4403,7 @@ unsafe extern "system" fn vkCmdResolveImage(
     cb.ops.push(CommandOp::ResolveImage {
         src: src_image.as_raw(),
         dst: dst_image.as_raw(),
+        format: None,
         regions,
     });
 }
@@ -4519,7 +4546,7 @@ fn subpass_targets(
                 region.dst_base_array_layer += view;
                 (region.src_layer_count, region.dst_layer_count) = (1, 1);
             }
-            Some(ResolveTarget { src: src.image, dst: dst.image, region })
+            Some(ResolveTarget { src: src.image, dst: dst.image, format: src.format, region })
         }).collect(),
     }
 }
@@ -9328,7 +9355,8 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
             let image_obj = state.images.get(&view.map_or(*image, |view| view.image))
                 .ok_or(vk::Result::ERROR_UNKNOWN)?;
             let bound = image_obj.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
-            let format = color_format_from_vk(image_obj.format)
+            // A view of a mutable image can have a different format.
+            let format = color_format_from_vk(view.map_or(image_obj.format, |view| view.format))
                 .ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
             let (addr, width, height, pitch, _) = attachment_subresource(image_obj, bound.gpu_addr, view)?;
             size = Some(match size {
@@ -10890,6 +10918,7 @@ fn execute_resolve_image(
     state: &mut DeviceState,
     src_id: u64,
     dst_id: u64,
+    format: Option<vk::Format>,
     regions: &[ImageImageCopy],
 ) -> Result<(), vk::Result> {
     flush_hazards_for_cpu(state, true)?;
@@ -10902,8 +10931,15 @@ fn execute_resolve_image(
     if src_bound.offset + src.size > src_mem.size || dst_bound.offset + dst.size > dst_mem.size {
         return Err(vk::Result::ERROR_UNKNOWN);
     }
-    let src_geometry = image_geometry_of(src)?;
-    let dst_geometry = image_geometry_of(dst)?;
+    let mut src_geometry = image_geometry_of(src)?;
+    let mut dst_geometry = image_geometry_of(dst)?;
+    if let Some(format) = format {
+        if transfer::bytes_per_pixel(format) != Some(src_geometry.bpp) || src_geometry.bpp != dst_geometry.bpp {
+            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+        }
+        src_geometry.format = transfer::canonical_color_format(format);
+        dst_geometry.format = src_geometry.format;
+    }
     copy_mapped_ranges(
         (&src_mem.gem, src_bound.offset, src.size),
         (&dst_mem.gem, dst_bound.offset, dst.size),
@@ -11736,8 +11772,8 @@ fn execute_submissions(
                             return result;
                         }
                     }
-                    CommandOp::ResolveImage { src, dst, regions } => {
-                        if let Err(result) = execute_resolve_image(&mut state, src, dst, &regions) {
+                    CommandOp::ResolveImage { src, dst, format, regions } => {
+                        if let Err(result) = execute_resolve_image(&mut state, src, dst, format, &regions) {
                             if settings::get().debug {
                                 eprintln!("a5vk: execute_resolve_image failed: {}", result.as_raw());
                             }
@@ -13585,7 +13621,7 @@ mod tests {
         // View N is of image N + 10.
         cb.pending_subpasses = VecDeque::from([
             SubpassTargets { color_views: [Some(1)].into(), image: Some(11), samples: 4,
-                resolves: vec![ResolveTarget { src: 11, dst: 12, region }], ..Default::default() },
+                resolves: vec![ResolveTarget { src: 11, dst: 12, format: vk::Format::R8G8B8A8_SRGB, region }], ..Default::default() },
             SubpassTargets { depth_view: Some(3), depth: Some(13), samples: 1, ..Default::default() },
             SubpassTargets { color_views: [Some(4)].into(), image: Some(14), depth_view: Some(3),
                 depth: Some(13), samples: 1, ..Default::default() },
@@ -13593,7 +13629,9 @@ mod tests {
         cb.start_subpass();
         assert_eq!((cb.render_image, cb.render_depth, cb.render_samples), (Some(11), None, 4));
         unsafe { vkCmdNextSubpass(handle, vk::SubpassContents::INLINE) };
-        assert!(matches!(&cb.ops[..], [CommandOp::ResolveImage { src: 11, dst: 12, regions }]
+        assert!(matches!(&cb.ops[..], [CommandOp::ResolveImage {
+            src: 11, dst: 12, format: Some(vk::Format::R8G8B8A8_SRGB), regions,
+        }]
             if regions[0].extent == extent));
         assert_eq!((cb.render_image, cb.render_depth, cb.render_samples), (None, Some(13), 1));
         assert!(cb.render_color_views.is_empty());
@@ -14429,6 +14467,25 @@ mod tests {
         );
         assert!(parse_indirect_draw(&bytes[..15], false).is_none());
         assert!(parse_indirect_draw(&bytes[..19], true).is_none());
+    }
+
+    #[test]
+    fn extended_usage_is_the_usage_of_the_view_formats() {
+        let query = |format, usage, flags| {
+            image_format_properties_for(format, vk::ImageType::TYPE_2D, vk::ImageTiling::OPTIMAL, usage, flags).is_ok()
+        };
+        let extended = vk::ImageCreateFlags::EXTENDED_USAGE | vk::ImageCreateFlags::MUTABLE_FORMAT;
+        let (storage, color) = (vk::ImageUsageFlags::STORAGE, vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let depth = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
+        for (format, usage) in [(vk::Format::R8G8B8A8_SRGB, storage), (vk::Format::R8G8B8A8_SNORM, color)] {
+            assert!(!query(format, usage, vk::ImageCreateFlags::empty()));
+            assert!(!query(format, usage, vk::ImageCreateFlags::EXTENDED_USAGE));
+            assert!(query(format, usage, extended));
+        }
+        // Color and depth formats are not compatible, and one byte is not enough for storage.
+        assert!(!query(vk::Format::R32_SFLOAT, depth, extended));
+        assert!(!query(vk::Format::D32_SFLOAT, color, extended));
+        assert!(!query(vk::Format::R8_UNORM, storage, extended));
     }
 
     #[test]
