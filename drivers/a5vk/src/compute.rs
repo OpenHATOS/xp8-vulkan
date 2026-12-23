@@ -693,6 +693,7 @@ mod tests {
             inputs: Vec::new(),
             outputs: Vec::new(),
             images: Default::default(),
+            ubo_extents: Default::default(),
         }
     }
 

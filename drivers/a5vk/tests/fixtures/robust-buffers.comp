@@ -1,0 +1,11 @@
+#version 450
+// Dynamic offsets into a uniform and a storage buffer: load, store, atomic.
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) uniform Input { vec4 values[8]; vec4 last; };
+layout(set = 0, binding = 1) buffer Data { uint count; uint words[]; };
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    uint word = words[index] + uint(values[index].x + last.y);
+    words[index + 1] = word;
+    atomicAdd(words[index + 2], word);
+}

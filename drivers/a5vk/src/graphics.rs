@@ -2350,6 +2350,7 @@ mod tests {
             inputs,
             outputs,
             images: Default::default(),
+            ubo_extents: Default::default(),
         }
     }
 

@@ -100,6 +100,7 @@ struct Device {
 
 struct DeviceState {
     msm: Arc<MsmDevice>,
+    robust_buffer_access: bool,
     _info: crate::msm::MsmInfo,
     iova: Arc<Mutex<IovaAllocator>>,
     buffers: HashMap<u64, Buffer>,
@@ -158,6 +159,11 @@ struct PipelineLayout {
 }
 
 const PUSH_CONSTANT_BYTES: usize = 128;
+/// The UBO with the push constants of a stage. In graphics stages the sizes of
+/// the storage buffers follow, because the shader has no other way to get them.
+const PUSH_UBO_BYTES: usize = PUSH_CONSTANT_BYTES + 4 * STAGE_SSBOS as usize;
+/// Graphics stages read storage buffers through the UBO slots from this one.
+const GRAPHICS_SSBO_BASE: u32 = 17;
 const ZERO_PUSH_CONSTANTS: [u8; PUSH_CONSTANT_BYTES] = [0; PUSH_CONSTANT_BYTES];
 
 #[derive(Clone)]
@@ -1657,6 +1663,7 @@ pub(crate) fn supported_core_features() -> vk::PhysicalDeviceFeatures {
     // against hardware ZPASS_DONE counts (conservative queries verified 283/0).
     let precise = settings::get().occlusion_precise;
     vk::PhysicalDeviceFeatures {
+        robust_buffer_access: vk::TRUE,
         image_cube_array: vk::Bool32::from(cube_array_enabled()),
         occlusion_query_precise: vk::Bool32::from(precise),
         texture_compression_bc: vk::Bool32::from(bc_enabled()),
@@ -3172,6 +3179,7 @@ unsafe extern "system" fn vkCreateDevice(
     }
     let state = DeviceState {
         msm,
+        robust_buffer_access: crate::features::robust_buffer_access_enabled(info),
         _info: msm_info,
         iova: allocator,
         buffers: HashMap::new(),
@@ -5274,7 +5282,7 @@ fn graphics_binding_maps(
                 // The matched shim lowers read-only graphics SSBO loads
                 // through reserved GPU pointer slots (17..24). Ordinary
                 // UBOs and push constants retain slots 0..16.
-                BindingKind::Ssbo => (17 + take_slots(&mut ssbo_next, lb.count, STAGE_SSBOS)?, 0),
+                BindingKind::Ssbo => (GRAPHICS_SSBO_BASE + take_slots(&mut ssbo_next, lb.count, STAGE_SSBOS)?, 0),
                 BindingKind::SampledImage | BindingKind::StorageImage =>
                     (take_slots(&mut texture_next, lb.count, STAGE_TEXTURES)?, 0),
                 BindingKind::Sampler => {
@@ -5297,7 +5305,8 @@ fn graphics_binding_maps(
         }
     }
     let push_stages = if stage_local { stage } else { vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT };
-    if layout.push_ranges.iter().any(|range| range.stage_flags.intersects(push_stages))
+    // The sizes of the storage buffers are behind the push constants.
+    if ssbo_next > 0 || layout.push_ranges.iter().any(|range| range.stage_flags.intersects(push_stages))
     {
         if ubo_next > 16 {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
@@ -5688,7 +5697,7 @@ unsafe fn create_single_graphics_pipeline(
         None => (EMPTY_FRAGMENT_SHADER.to_vec().into(), Vec::new()),
     };
     let vs = match compile_spirv_specialized(
-        &vs_spirv, Stage::Vertex, &vs_maps, &vs_entry, &vs_spec,
+        &vs_spirv, Stage::Vertex, &vs_maps, &vs_entry, &vs_spec, state.robust_buffer_access,
     ) {
         Ok(shader) => shader,
         Err(error) => {
@@ -5699,7 +5708,7 @@ unsafe fn create_single_graphics_pipeline(
         }
     };
     let fs = match compile_spirv_specialized(
-        &fs_spirv, Stage::Fragment, &fs_maps, &fs_entry, &fs_spec,
+        &fs_spirv, Stage::Fragment, &fs_maps, &fs_entry, &fs_spec, state.robust_buffer_access,
     ) {
         Ok(shader) => shader,
         Err(error) => {
@@ -6807,7 +6816,7 @@ unsafe fn create_single_compute_pipeline(
     let (bindings, descriptor_bindings) = compute_binding_maps(layout, stage_descriptor_maps_enabled())?;
     let spec = specialization_words(info.stage.p_specialization_info)?;
     let compiled = compile_spirv_specialized(
-        &spirv, Stage::Compute, &bindings, &entry_name, &spec,
+        &spirv, Stage::Compute, &bindings, &entry_name, &spec, state.robust_buffer_access,
     )
     .map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
     let id = state.next_handle();
@@ -8077,9 +8086,7 @@ fn execute_dispatch(
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
     let shader = &pipeline.shader.compiled;
     let msm = state.msm.clone();
-    let push_slot = pipeline.bindings.iter().find(|binding| is_push_binding(&binding.map))
-        .map(|binding| binding.map.flat_slot);
-    let push = prepare_push_ubo(state, shader, push_slot, push_constants, Stage::Compute)?;
+    let push = prepare_push_ubo(state, shader, &pipeline.bindings, bound_sets, push_constants, Stage::Compute)?;
 
     let mut ssbo_bindings = Vec::new();
     let mut ssbo_handles = Vec::new();
@@ -8136,6 +8143,7 @@ fn execute_dispatch(
     let code_gem = &gpu_code.gem;
     let code_iova = gpu_code.iova;
 
+    let short_copies = copy_short_ubos(state, shader, &mut ubo_resolved)?;
     let mut ubo_uploads = Vec::new();
     for range in &shader.ubo_ranges {
         if range.size_bytes == 0 {
@@ -8203,6 +8211,9 @@ fn execute_dispatch(
     let cmd_idx = submit_bo_map(&mut bos, cmd_gem.handle(), MSM_SUBMIT_BO_READ);
     submit_bo_map(&mut bos, code_gem.handle(), MSM_SUBMIT_BO_READ);
     if let Some((gem, _)) = push.as_ref().and_then(|push| push.backing.as_ref()) {
+        submit_bo_map(&mut bos, gem.handle(), MSM_SUBMIT_BO_READ);
+    }
+    for gem in &short_copies {
         submit_bo_map(&mut bos, gem.handle(), MSM_SUBMIT_BO_READ);
     }
     if let Some((gem, _)) = &private {
@@ -8616,12 +8627,15 @@ fn buffer_ubo_upload(
     descriptor: &ResolvedBuffer,
     range: &compiler::UboRange,
 ) -> Result<UboUpload, vk::Result> {
-    if range.offset_bytes % 16 != 0 || u64::from(range.start_bytes) > descriptor.size {
+    if range.offset_bytes % 16 != 0 {
         return Err(vk::Result::ERROR_UNKNOWN);
     }
     // IR3 rounds the captured range to its constant-upload granularity. Clip
     // the read to the application's descriptor and zero-fill the padding.
-    let available = descriptor.size - u64::from(range.start_bytes);
+    let available = descriptor.size.saturating_sub(u64::from(range.start_bytes));
+    if available == 0 {
+        return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data: padded_ubo_words(&[], range.size_bytes) });
+    }
     let copy_len = u64::from(range.size_bytes).min(available);
     let memory = state.memories.get(&descriptor.memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
     let reuse_mapping = settings::get().reuse_ubo_mappings;
@@ -8638,13 +8652,13 @@ fn buffer_ubo_upload(
     })
 }
 
-struct PushUbo<'a> {
+struct PushUbo {
     slot: u32,
-    bytes: &'a [u8; PUSH_CONSTANT_BYTES],
+    bytes: [u8; PUSH_UBO_BYTES],
     backing: Option<(Gem, u64)>,
 }
 
-impl PushUbo<'_> {
+impl PushUbo {
     fn upload(&self, range: &compiler::UboRange) -> UboUpload {
         let start = (range.start_bytes as usize).min(self.bytes.len());
         let end = start.saturating_add(range.size_bytes as usize).min(self.bytes.len());
@@ -8659,14 +8673,74 @@ impl PushUbo<'_> {
     }
 }
 
-fn prepare_push_ubo<'a>(
+/// Attributes that start at or after the end of their vertex buffer read zero.
+/// They fetch the first border colour, which is 128 bytes of zeros, with a
+/// stride of 0. A fetch with a size of 0 is not known to be safe.
+fn redirect_outside_attributes(
+    attributes: &[VertexAttribute],
+    buffers: &mut Vec<BoundVertexBuffer>,
+    zeros: u64,
+) -> Option<Vec<VertexAttribute>> {
+    const ZERO_BINDING: u32 = u32::MAX;
+    let outside = |attribute: &VertexAttribute| buffers.iter()
+        .any(|b| b.binding == attribute.binding && u64::from(attribute.offset) >= b.size);
+    if zeros == 0 || !attributes.iter().any(outside) {
+        return None;
+    }
+    let redirected = attributes.iter().map(|attribute| {
+        if outside(attribute) {
+            VertexAttribute { binding: ZERO_BINDING, offset: 0, ..*attribute }
+        } else {
+            *attribute
+        }
+    }).collect();
+    buffers.push(BoundVertexBuffer { binding: ZERO_BINDING, addr: zeros, size: 128, stride: 0, instanced: false });
+    Some(redirected)
+}
+
+fn push_ubo_bytes(constants: Option<&PushConstants>, stage: Stage, buffer_sizes: &[u32]) -> [u8; PUSH_UBO_BYTES] {
+    let mut bytes = [0; PUSH_UBO_BYTES];
+    let (push, sizes) = bytes.split_at_mut(PUSH_CONSTANT_BYTES);
+    if let Some(constants) = constants {
+        push.copy_from_slice(&constants.bytes[stage as usize]);
+    }
+    for (word, size) in sizes.chunks_exact_mut(4).zip(buffer_sizes) {
+        word.copy_from_slice(&size.to_le_bytes());
+    }
+    bytes
+}
+
+/// The sizes of the storage buffers that a graphics stage reads.
+fn graphics_ssbo_sizes(
+    state: &DeviceState,
+    bindings: &[DescriptorBinding],
+    bound_sets: &[(u32, BoundDescriptorSet)],
+) -> [u32; STAGE_SSBOS as usize] {
+    let mut sizes = [0; STAGE_SSBOS as usize];
+    for DescriptorBinding { map, array_element } in bindings {
+        let index = map.flat_slot.wrapping_sub(GRAPHICS_SSBO_BASE) as usize;
+        if map.kind == BindingKind::Ubo as u32 && index < sizes.len() {
+            if let Ok(buffer) = resolve_buffer_descriptor(state, bound_sets, map, *array_element) {
+                sizes[index] = u32::try_from(buffer.size).unwrap_or(u32::MAX);
+            }
+        }
+    }
+    sizes
+}
+
+fn prepare_push_ubo(
     state: &mut DeviceState,
     shader: &compiler::CompiledShader,
-    slot: Option<u32>,
-    constants: Option<&'a PushConstants>,
+    bindings: &[DescriptorBinding],
+    bound_sets: &[(u32, BoundDescriptorSet)],
+    constants: Option<&PushConstants>,
     stage: Stage,
-) -> Result<Option<PushUbo<'a>>, vk::Result> {
-    let Some(slot) = slot else { return Ok(None); };
+) -> Result<Option<PushUbo>, vk::Result> {
+    let Some(slot) = bindings.iter().find(|binding| is_push_binding(&binding.map))
+        .map(|binding| binding.map.flat_slot)
+    else {
+        return Ok(None);
+    };
     if shader.consts_ubo_idx == slot as i32 {
         return Ok(None);
     }
@@ -8674,11 +8748,19 @@ fn prepare_push_ubo<'a>(
     if !pointer_needed && !shader.ubo_ranges.iter().any(|range| range.block == slot) {
         return Ok(None);
     }
-    let bytes = constants.map_or(&ZERO_PUSH_CONSTANTS, |constants| &constants.bytes[stage as usize]);
+    let reads_sizes = pointer_needed || shader.ubo_ranges.iter().any(|range| {
+        range.block == slot && range.start_bytes + range.size_bytes > PUSH_CONSTANT_BYTES as u32
+    });
+    let sizes = if stage != Stage::Compute && reads_sizes {
+        graphics_ssbo_sizes(state, bindings, bound_sets)
+    } else {
+        Default::default()
+    };
+    let bytes = push_ubo_bytes(constants, stage, &sizes);
     let backing = if pointer_needed {
-        let (gem, addr) = alloc_bo(&state.msm, &state.iova, PUSH_CONSTANT_BYTES as u64, MSM_BO_WC)
+        let (gem, addr) = alloc_bo(&state.msm, &state.iova, PUSH_UBO_BYTES as u64, MSM_BO_WC)
             .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
-        write_gem(&gem, &padded_ubo_words(bytes, PUSH_CONSTANT_BYTES as u32))
+        write_gem(&gem, &padded_ubo_words(&bytes, PUSH_UBO_BYTES as u32))
             .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
         Some((gem, addr))
     } else {
@@ -8693,8 +8775,8 @@ fn resolve_stage_ubos(
     bound_sets: &[(u32, BoundDescriptorSet)],
     shader: &compiler::CompiledShader,
     code_iova: u64,
-    push: Option<&PushUbo<'_>>,
-) -> Result<(Vec<UboUpload>, Vec<u64>, Vec<u64>), vk::Result> {
+    push: Option<&PushUbo>,
+) -> Result<(Vec<UboUpload>, Vec<u64>, Vec<u64>, Vec<Gem>), vk::Result> {
     let needed = |slot: u32| {
         shader.ubo_ranges.iter().any(|r| r.block == slot)
             || (shader.num_ubos > 0 && slot < shader.num_ubos)
@@ -8709,10 +8791,11 @@ fn resolve_stage_ubos(
             // Reserved graphics storage pointers must be backed before the
             // shader executes a global read. Fail closed on missing sets or
             // invalid dynamic offsets in the reserved range.
-            Err(result) if map.flat_slot >= 17 => return Err(result),
+            Err(result) if map.flat_slot >= GRAPHICS_SSBO_BASE => return Err(result),
             Err(_) => {},
         }
     }
+    let short_copies = copy_short_ubos(state, shader, &mut resolved)?;
     let mut uploads = Vec::new();
     for range in &shader.ubo_ranges {
         if range.size_bytes == 0 {
@@ -8743,7 +8826,33 @@ fn resolve_stage_ubos(
         push.map(|push| (push.slot, push.address())),
         &resolved,
     );
-    Ok((uploads, ubo_ptrs, memory_ids))
+    Ok((uploads, ubo_ptrs, memory_ids, short_copies))
+}
+
+/// A robust shader does not check the size of a uniform buffer: it can read up
+/// to its extent of each block. If the descriptor is smaller, point the shader
+/// to a copy that has zeros after the end of the descriptor.
+fn copy_short_ubos(
+    state: &DeviceState,
+    shader: &compiler::CompiledShader,
+    resolved: &mut [(u32, ResolvedBuffer)],
+) -> Result<Vec<Gem>, vk::Result> {
+    let mut copies = Vec::new();
+    for (slot, buffer) in resolved {
+        let extent = shader.ubo_extents.get(*slot as usize).copied().unwrap_or(0);
+        if *slot >= shader.num_ubos || buffer.size >= u64::from(extent) {
+            continue;
+        }
+        let upload = buffer_ubo_upload(state, buffer, &compiler::UboRange {
+            block: *slot, offset_bytes: 0, start_bytes: 0, size_bytes: extent,
+        })?;
+        let (gem, addr) = alloc_bo(&state.msm, &state.iova, u64::from(extent), MSM_BO_WC)
+            .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        write_gem(&gem, &upload.data).map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        buffer.gpu_addr = addr;
+        copies.push(gem);
+    }
+    Ok(copies)
 }
 
 /// Every resolved application UBO needs GEM residency. Pointer-based loads
@@ -9244,15 +9353,14 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     if state.hazards.cache_dirty() {
         flush_hazards_for_cpu(state, false)?;
     }
-    let vs_push_slot = pipeline.vs_bindings.iter().find(|b| is_push_binding(&b.map)).map(|b| b.map.flat_slot);
-    let fs_push_slot = pipeline.fs_bindings.iter().find(|b| is_push_binding(&b.map)).map(|b| b.map.flat_slot);
-    let vs_push = prepare_push_ubo(state, vs, vs_push_slot, push_constants.as_deref(), Stage::Vertex)?;
-    let fs_push = prepare_push_ubo(state, fs, fs_push_slot, push_constants.as_deref(), Stage::Fragment)?;
+    let vs_push = prepare_push_ubo(state, vs, &pipeline.vs_bindings, sets, push_constants.as_deref(), Stage::Vertex)?;
+    let fs_push = prepare_push_ubo(state, fs, &pipeline.fs_bindings, sets, push_constants.as_deref(), Stage::Fragment)?;
     let uniforms_span = trace::span("draw:uniforms");
-    let (vs_ubos, vs_ubo_ptrs, vs_mem_ids) =
+    let (vs_ubos, vs_ubo_ptrs, vs_mem_ids, mut short_copies) =
         resolve_stage_ubos(state, &pipeline.vs_bindings, sets, vs, vs_iova, vs_push.as_ref())?;
-    let (fs_ubos, fs_ubo_ptrs, fs_mem_ids) =
+    let (fs_ubos, fs_ubo_ptrs, fs_mem_ids, fs_short_copies) =
         resolve_stage_ubos(state, &pipeline.fs_bindings, sets, fs, fs_iova, fs_push.as_ref())?;
+    short_copies.extend(fs_short_copies);
     drop(uniforms_span);
     read_mem_ids.extend(vs_mem_ids);
     read_mem_ids.extend(fs_mem_ids);
@@ -9265,6 +9373,10 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     read_mem_ids.extend(vs_textures.memory_ids.iter().copied());
     read_mem_ids.extend(fs_textures.memory_ids.iter().copied());
 
+    let border_addr = state.border_color.as_ref().map_or(0, |(_, addr)| *addr);
+    let zero_attributes = redirect_outside_attributes(
+        &pipeline.vertex_attributes, &mut bound_vertex_buffers, border_addr,
+    );
     let job = GraphicsJob {
         vs,
         fs,
@@ -9279,7 +9391,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         vs_samplers: &vs_textures.samplers,
         fs_samplers: &fs_textures.samplers,
         vertex_buffers: &bound_vertex_buffers,
-        attributes: &pipeline.vertex_attributes,
+        attributes: zero_attributes.as_deref().unwrap_or(&pipeline.vertex_attributes),
         topology: pipeline.topology,
         cull_front: pipeline.cull_front,
         cull_back: pipeline.cull_back,
@@ -9329,7 +9441,6 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     } else {
         None
     };
-    let border_addr = state.border_color.as_ref().map_or(0, |(_, addr)| *addr);
     let emit_span = trace::span("draw:emit");
     let stream = emit_graphics_with_query_and_border(
         &job,
@@ -9358,7 +9469,7 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     // Collect the remaining BO handles under an immutable borrow, then merge
     // them into the batch's deduplicated BO list.
     let mut extra_bos: Vec<(u32, u32)> = Vec::new();
-    if !job.vs_samplers.is_empty() || !job.fs_samplers.is_empty() {
+    if !job.vs_samplers.is_empty() || !job.fs_samplers.is_empty() || zero_attributes.is_some() {
         if let Some((gem, _)) = &state.border_color {
             extra_bos.push((gem.handle(), MSM_SUBMIT_BO_READ));
         }
@@ -9366,6 +9477,9 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     extra_bos.push((vs_gem.handle(), MSM_SUBMIT_BO_READ));
     extra_bos.push((fs_gem.handle(), MSM_SUBMIT_BO_READ));
     for (gem, _) in [&vs_push, &fs_push].into_iter().flatten().filter_map(|push| push.backing.as_ref()) {
+        extra_bos.push((gem.handle(), MSM_SUBMIT_BO_READ));
+    }
+    for gem in &short_copies {
         extra_bos.push((gem.handle(), MSM_SUBMIT_BO_READ));
     }
     for (gem, _) in [&vs_private, &fs_private].into_iter().flatten() {
@@ -9382,10 +9496,11 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     if let Some(memory) = depth_mem_id.and_then(|id| state.memories.get(&id)) {
         extra_bos.push((memory.gem.handle(), MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE));
     }
-    // The push-UBO backings and shader private memory are per-draw GEMs whose
+    // The push-UBO backings, the copies of short uniform buffers and shader
+    // private memory are per-draw GEMs whose
     // handles/IOVAs are now referenced by the batched stream. Move them into
     // the deferred post-draw record so they are closed only after the fence.
-    let mut keep_alive: Vec<Gem> = Vec::new();
+    let mut keep_alive: Vec<Gem> = short_copies;
     for (gem, _) in [vs_push, fs_push].into_iter().flatten().filter_map(|push| push.backing) {
         keep_alive.push(gem);
     }
@@ -12833,7 +12948,7 @@ mod tests {
         };
         let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap().0;
         assert_eq!(maps.iter().map(|m| (m.binding, m.flat_slot, m.kind)).collect::<Vec<_>>(),
-            [(0, 17, 0), (1, 18, 0), (2, 0, 0)]);
+            [(0, 17, 0), (1, 18, 0), (2, 0, 0), (compiler::PUSH_CONSTANT_BINDING, 1, 0)]);
         if settings::get().compiler_lib.is_some() {
             for (stage, source) in [
                 (Stage::Vertex, include_bytes!("../../../apps/xp8-vktransfer/src/shaders/buffer_reads.vert.spv").as_slice()),
@@ -12875,7 +12990,10 @@ mod tests {
         assert_eq!(fs[19].kind, BindingKind::Ubo as u32);
         assert!(is_push_binding(&fs[20]));
         assert_eq!(fs[20].flat_slot, 16);
-        assert_eq!(vs.len(), 20);
+        // The vertex stage has it only for the sizes of its storage buffers.
+        assert!(is_push_binding(&vs[20]));
+        assert_eq!(vs[20].flat_slot, 16);
+        assert_eq!(vs.len(), 21);
         assert!(graphics_binding_maps(&layout, vertex, false).is_err());
         let mut excessive = layout.clone();
         Arc::make_mut(&mut excessive.set_layouts[0]).bindings.push(LayoutBinding {
@@ -12937,7 +13055,10 @@ mod tests {
             let full = layout_with_each_stage(ty, per_stage);
             let over = layout_with_each_stage(ty, per_stage + 1);
             for stage in [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT] {
-                assert_eq!(graphics_binding_maps(&full, stage, true).unwrap().0.len() as u32, per_stage);
+                let maps = graphics_binding_maps(&full, stage, true).unwrap().0;
+                assert_eq!(maps.iter().filter(|map| !is_push_binding(map)).count() as u32, per_stage);
+                // The push constant UBO also has the sizes of storage buffers.
+                assert_eq!(maps.iter().any(is_push_binding), ty == vk::DescriptorType::STORAGE_BUFFER);
                 assert!(graphics_binding_maps(&over, stage, true).is_err());
             }
             assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
@@ -13015,12 +13136,35 @@ mod tests {
         assert_eq!(&first_draw.bytes[Stage::Vertex as usize][4..8], &[1, 2, 3, 4]);
         assert_eq!(&constants.bytes[Stage::Vertex as usize][4..8], &[5, 6, 7, 8]);
         assert_eq!(&constants.bytes[Stage::Fragment as usize][4..8], &[9, 10, 11, 12]);
-        let push = PushUbo { slot: 0, bytes: &constants.bytes[Stage::Fragment as usize], backing: None };
+        let push = PushUbo { slot: 0, bytes: push_ubo_bytes(Some(&constants), Stage::Fragment, &[7, 64]), backing: None };
         let upload = push.upload(&compiler::UboRange {
             block: 0, start_bytes: 4, size_bytes: 16, offset_bytes: 32,
         });
         assert_eq!(upload.dst_offset_vec4, 2);
         assert_eq!(upload.data, [u32::from_le_bytes([9,10,11,12]), 0, 0, 0]);
+        // The sizes of the storage buffers follow the push constants.
+        let sizes = push.upload(&compiler::UboRange {
+            block: 0, start_bytes: PUSH_CONSTANT_BYTES as u32, size_bytes: 16, offset_bytes: 0,
+        });
+        assert_eq!(sizes.data, [7, 64, 0, 0]);
+    }
+
+    #[test]
+    fn attributes_after_the_end_of_their_buffer_read_zeros() {
+        let attribute = |location, binding, offset| VertexAttribute {
+            location, binding, format: VertexFormat::R32G32Sfloat, offset,
+        };
+        let buffer = |binding, size| BoundVertexBuffer { binding, addr: 0x1000, size, stride: 16, instanced: false };
+        let attributes = [attribute(0, 0, 8), attribute(1, 1, 8), attribute(2, 1, 4)];
+        let mut buffers = vec![buffer(0, 64), buffer(1, 64)];
+        assert!(redirect_outside_attributes(&attributes, &mut buffers, 0x9000).is_none());
+        assert_eq!(buffers.len(), 2);
+        buffers[1].size = 8;
+        let redirected = redirect_outside_attributes(&attributes, &mut buffers, 0x9000).unwrap();
+        assert_eq!(redirected, [attributes[0], attribute(1, u32::MAX, 0), attributes[2]]);
+        let zeros = BoundVertexBuffer { binding: u32::MAX, addr: 0x9000, size: 128, stride: 0, instanced: false };
+        assert_eq!(buffers[2..], [zeros]);
+        assert!(crate::graphics::standard_border_color_table()[..32].iter().all(|&word| word == 0));
     }
 
     #[test]

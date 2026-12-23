@@ -34,6 +34,7 @@ fn request() -> CompileRequest {
             sampler_slot: 0,
         }],
         spec_constants: vec![],
+        robust_buffer_access: false,
     }
 }
 
