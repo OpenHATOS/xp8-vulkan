@@ -186,6 +186,18 @@ The report includes the stage (such as `graphics`, `compute` or `barrier`) and
 the kernel error. `A5VK_DEBUG=1` additionally traces shader entry points,
 pipeline creation results, draws, and fence numbers.
 
+A panic in the driver does not end the application. It is printed with its
+source line, then `a5vk: caught a panic in <command>` follows, and the device of
+the command is lost:
+
+- A command with a result returns `VK_ERROR_DEVICE_LOST` if the specification
+  permits that result for it, and `VK_ERROR_UNKNOWN` if not. A command without
+  a result only logs.
+- After that, the commands of the device that have a result, and all `vkCmd*`
+  commands, do nothing and return the same errors. Destroy and free commands
+  still work.
+- A panic in an instance command has no device to lose.
+
 `A5VK_DEVCOREDUMP_ROOT` can point at a test directory for host-side tests; its
 default is `/sys/class/devcoredump`.
 
