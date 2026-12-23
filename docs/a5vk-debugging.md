@@ -195,7 +195,8 @@ the command is lost:
   a result only logs.
 - After that, the commands of the device that have a result, and all `vkCmd*`
   commands, do nothing and return the same errors. Destroy and free commands
-  still work.
+  still work. `vkDeviceWaitIdle` and `vkQueueWaitIdle` still wait for the queued
+  work, then return `VK_ERROR_DEVICE_LOST`.
 - A panic in an instance command has no device to lose.
 
 `A5VK_DEVCOREDUMP_ROOT` can point at a test directory for host-side tests; its

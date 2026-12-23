@@ -71,6 +71,8 @@ const NOT_REFUSED: &[&str] = &[
     // They wait for the queue threads, then report the loss.
     "vkDeviceWaitIdle",
     "vkQueueWaitIdle",
+    // It reports a result, but it is teardown.
+    "vkFreeDescriptorSets",
     // On failure they must set their output handles to null, and they check
     // for the loss after they do that.
     "vkAllocateCommandBuffers",

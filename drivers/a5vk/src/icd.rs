@@ -16362,6 +16362,18 @@ mod panic_tests {
     }
 
     #[test]
+    fn a_lost_device_still_frees_descriptor_sets() {
+        let device = device_without_gpu();
+        inject::arm("vkCreateBuffer");
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        let free = proc::<vk::PFN_vkFreeDescriptorSets>(c"vkFreeDescriptorSets");
+        let set = vk::DescriptorSet::null();
+        let result = unsafe { free(device, vk::DescriptorPool::null(), 1, &set) };
+        assert_eq!(result, vk::Result::SUCCESS);
+        destroy_device(device);
+    }
+
+    #[test]
     fn panic_wakes_a_waiter() {
         let device = device_without_gpu();
         let fence = create_fence(device);
