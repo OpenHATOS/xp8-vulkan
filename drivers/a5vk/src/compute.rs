@@ -66,7 +66,38 @@ pub struct SsboBinding {
 #[derive(Clone, Debug)]
 pub struct UboUpload {
     pub dst_offset_vec4: u32,
-    pub data: Vec<u32>,
+    pub data: UboData,
+}
+
+/// Where the constants of an upload come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UboData {
+    /// In the command stream.
+    Words(Vec<u32>),
+    /// The GPU reads them from memory when it runs the stream.
+    Memory { address: u64, vec4s: u32 },
+}
+
+/// Load the constants of one uniform range for the shader stage `block`.
+pub(crate) fn emit_ubo_upload(b: &mut Pm4Builder, block: u32, upload: &UboUpload) -> Result<(), Pm4Error> {
+    let header = |source: u32, vec4s: u32| {
+        (upload.dst_offset_vec4 & 0x3fff) | ((source & 3) << 16) | ((block & 0xf) << 18) | ((vec4s & 0x3ff) << 22)
+    };
+    match &upload.data {
+        UboData::Words(words) if words.is_empty() => Ok(()),
+        UboData::Words(words) => {
+            let vec4s = words.len().div_ceil(4);
+            let mut payload = Vec::with_capacity(3 + vec4s * 4);
+            payload.extend([header(SS4_DIRECT, vec4s as u32), ST4_CONSTANTS, 0]);
+            payload.extend_from_slice(words);
+            payload.resize(3 + vec4s * 4, 0);
+            b.emit_pkt7(CP_LOAD_STATE4, &payload)
+        }
+        UboData::Memory { address, vec4s } => b.emit_pkt7(
+            CP_LOAD_STATE4,
+            &[header(SS4_INDIRECT, *vec4s), *address as u32 | ST4_CONSTANTS, (*address >> 32) as u32],
+        ),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,16 +319,7 @@ fn emit_ubo_uploads(
     b: &mut Pm4Builder,
     uploads: &[UboUpload],
 ) -> Result<(), Pm4Error> {
-    for upload in uploads {
-        if upload.data.is_empty() {
-            continue;
-        }
-        let dwords = (upload.data.len() as u32).div_ceil(4) * 4;
-        let mut data = upload.data.clone();
-        data.resize(dwords as usize, 0);
-        emit_const_user(b, upload.dst_offset_vec4, &data)?;
-    }
-    Ok(())
+    uploads.iter().try_for_each(|upload| emit_ubo_upload(b, SB4_CS_SHADER, upload))
 }
 
 fn emit_ubo_ptrs(
@@ -698,6 +720,21 @@ mod tests {
             sampler_slots_used: 0,
             ssbo_slots_used: 0,
         }
+    }
+
+    #[test]
+    fn a_uniform_upload_is_in_the_stream_or_in_memory() {
+        let emit = |data| {
+            let mut b = Pm4Builder::new();
+            emit_ubo_upload(&mut b, SB4_CS_SHADER, &UboUpload { dst_offset_vec4: 4, data }).unwrap();
+            b.into_dwords()
+        };
+        assert!(emit(UboData::Words(vec![])).is_empty());
+        let words = emit(UboData::Words(vec![7, 8, 9, 10, 11]));
+        assert_eq!(words[1], 4 | SS4_DIRECT << 16 | SB4_CS_SHADER << 18 | 2 << 22);
+        assert_eq!(words[2..], [ST4_CONSTANTS, 0, 7, 8, 9, 10, 11, 0, 0, 0]);
+        let memory = emit(UboData::Memory { address: 0x1_0000_0080, vec4s: 8 });
+        assert_eq!(memory[1..], [4 | SS4_INDIRECT << 16 | SB4_CS_SHADER << 18 | 8 << 22, 0x80 | ST4_CONSTANTS, 1]);
     }
 
     #[test]
