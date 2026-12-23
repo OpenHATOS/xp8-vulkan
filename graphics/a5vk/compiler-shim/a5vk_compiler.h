@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define A5VK_COMPILER_ABI_VERSION 7
+#define A5VK_COMPILER_ABI_VERSION 8
 /* Reserved synthetic binding for the per-command push-constant UBO. */
 #define A5VK_PUSH_CONSTANT_SET UINT32_MAX
 #define A5VK_PUSH_CONSTANT_BINDING UINT32_MAX

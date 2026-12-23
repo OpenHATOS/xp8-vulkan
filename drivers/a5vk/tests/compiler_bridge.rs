@@ -1067,8 +1067,8 @@ fn the_view_index_comes_from_the_push_constant_ubo() {
         return;
     }
     let map = |set, binding, flat_slot, kind| RawBindingMap { set, binding, flat_slot, kind, sampler_slot: 0 };
-    let reads_view = |shader: &CompiledShader| shader.num_ubos == 1
-        || shader.ubo_ranges.iter().any(|r| r.block == 0 && r.start_bytes <= 160 && r.start_bytes + r.size_bytes >= 164);
+    // ir3 rounds the ranges, so a driver test compares the exact offset.
+    let reads_view = |shader: &CompiledShader| shader.ubo_ranges.iter().any(|r| r.block == 0 && r.start_bytes <= 160 && r.start_bytes + r.size_bytes >= 164);
     let multiview = [map(u32::MAX, u32::MAX, 0, 0), map(u32::MAX, u32::MAX - 1, 0, 0), map(0, 0, 0, 2)];
     for (stage, spirv) in [
         (Stage::Vertex, &include_bytes!("fixtures/multiview.vert.spv")[..]),
@@ -1079,6 +1079,13 @@ fn the_view_index_comes_from_the_push_constant_ubo() {
         let plain = compile_spirv(spirv, stage, &multiview[2..]).expect("one view");
         assert_eq!((plain.num_ubos, plain.ubo_ranges.len()), (0, 0));
     }
+    // An input attachment is read from the layer of the view, also if the
+    // shader does not use the index.
+    let spirv = include_bytes!("fixtures/input-attachments.frag.spv");
+    let inputs: Vec<_> = (0..8).map(|binding| map(0, binding, binding, 2)).collect();
+    let layered: Vec<_> = multiview[..2].iter().chain(&inputs).copied().collect();
+    assert!(reads_view(&compile_spirv(spirv, Stage::Fragment, &layered).expect("layered input")));
+    assert!(!reads_view(&compile_spirv(spirv, Stage::Fragment, &inputs).expect("input")));
 }
 
 #[test]

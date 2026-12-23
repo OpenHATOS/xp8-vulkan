@@ -13275,6 +13275,18 @@ mod tests {
     }
 
     #[test]
+    fn the_compiler_reads_the_push_ubo_with_the_same_layout() {
+        let header = include_str!("../../../graphics/a5vk/compiler-shim/a5vk_compiler.h");
+        let value = |name: &str| header.lines()
+            .find_map(|line| line.strip_prefix("#define ")?.strip_prefix(name)?.strip_prefix(' '))
+            .unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(value("A5VK_PUSH_CONSTANT_BYTES"), PUSH_CONSTANT_BYTES.to_string());
+        assert_eq!(value("A5VK_GRAPHICS_SSBO_COUNT"), STAGE_SSBOS.to_string());
+        assert_eq!(value("A5VK_VIEW_INDEX_OFFSET"), "(A5VK_PUSH_CONSTANT_BYTES + 4 * A5VK_GRAPHICS_SSBO_COUNT)");
+        assert_eq!(VIEW_INDEX_OFFSET, 160);
+    }
+
+    #[test]
     fn push_constants_snapshot_per_stage_and_pad_ubo_uploads() {
         let mut constants = Arc::new(PushConstants::default());
         Arc::make_mut(&mut constants).write(vk::ShaderStageFlags::VERTEX, 4, &[1, 2, 3, 4]);

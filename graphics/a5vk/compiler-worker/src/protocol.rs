@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 
 pub const MAGIC: [u8; 4] = *b"A5WK";
 pub const PROTOCOL_VERSION: u32 = 5;
-pub const EXPECTED_ABI_VERSION: u32 = 7;
+pub const EXPECTED_ABI_VERSION: u32 = 8;
 
 pub const STAGE_VERTEX: u32 = 0;
 pub const STAGE_FRAGMENT: u32 = 1;
