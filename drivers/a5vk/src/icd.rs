@@ -2668,16 +2668,7 @@ unsafe extern "system" fn vkDestroySwapchainKHR(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = loop {
-        let generation = device.executor.generation();
-        let state = device.state.lock().unwrap();
-        let queued = state.swapchains.get(&swapchain.as_raw()).is_some_and(|sc| sc.queued_presents > 0);
-        if !queued || !device.executor.busy() {
-            break state;
-        }
-        drop(state);
-        device.executor.wait_for_progress(generation);
-    };
+    let mut state = wait_for_queued_presents(device, &[swapchain]);
     let Some(mut sc) = state.swapchains.remove(&swapchain.as_raw()) else {
         return;
     };
@@ -2909,6 +2900,25 @@ unsafe extern "system" fn vkAcquireNextImageKHR(
     }
 }
 
+/// Wait until the queue thread has done the presents of these swapchains.
+fn wait_for_queued_presents<'a>(
+    device: &'a Device,
+    swapchains: &[vk::SwapchainKHR],
+) -> MutexGuard<'a, DeviceState> {
+    loop {
+        let generation = device.executor.generation();
+        let state = device.state.lock().unwrap();
+        let queued = swapchains.iter().any(|swapchain| {
+            state.swapchains.get(&swapchain.as_raw()).is_some_and(|sc| sc.queued_presents > 0)
+        });
+        if !queued || !device.executor.busy() {
+            return state;
+        }
+        drop(state);
+        device.executor.wait_for_progress(generation);
+    }
+}
+
 /// What an acquire waits for when all images are in use.
 enum AcquireWait<R> {
     /// The queue thread presents an image.
@@ -3073,7 +3083,10 @@ unsafe extern "system" fn vkQueuePresentKHR(
         let mut presents = Vec::with_capacity(info.swapchain_count as usize);
         let mut first_error = vk::Result::SUCCESS;
         {
-            let mut state = device.state.lock().unwrap();
+            // At most one frame waits for the GPU. With more, an acquire can
+            // take several slow frames, and applications give up after 1 s.
+            let swapchains = std::slice::from_raw_parts(info.p_swapchains, info.swapchain_count as usize);
+            let mut state = wait_for_queued_presents(device, swapchains);
             if state.is_device_lost() {
                 return vk::Result::ERROR_DEVICE_LOST;
             }
