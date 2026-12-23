@@ -395,6 +395,19 @@ fn a_workgroup_with_a_barrier_fits_in_the_register_file() {
 }
 
 #[test]
+fn the_device_index_is_zero() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings = [RawBindingMap { set: 0, binding: 0, flat_slot: 0, kind: 1, sampler_slot: 0 }];
+    let compile = |spirv: &[u8]| compile_spirv(spirv, Stage::Compute, &bindings).unwrap().code;
+    assert_eq!(
+        compile(include_bytes!("fixtures/device-index.comp.spv")),
+        compile(include_bytes!("fixtures/device-index-expected.comp.spv")),
+    );
+}
+
+#[test]
 fn an_invariant_output_keeps_its_operations() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;

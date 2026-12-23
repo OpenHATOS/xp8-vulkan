@@ -54,6 +54,10 @@ static void init_compiler(void)
         .disable_cache = true,
     };
     compiler = ir3_compiler_create(NULL, &id, info, &options);
+    /* Mesa sets this only for generation 6 and later. Without it, a shader
+     * that reads gl_DeviceIndex stops the process. */
+    if (compiler)
+        compiler->nir_options.lower_device_index_to_zero = true;
     compiler_status = compiler ? 0 : -1;
 }
 
