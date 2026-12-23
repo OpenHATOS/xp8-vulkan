@@ -5,6 +5,10 @@
 > compute gate passed on 2026-12-18. The M2 off-screen triangle gate also
 > passed on the XP8 on 2026-12-18 (see section 9).
 >
+> **External numbers:** issue numbers such as `#41` in this document belong to
+> the tracker of the private source repository, not to this one. They are
+> external: do not look them up in this repository's issues.
+>
 > **Scope:** Rust Vulkan driver for mainline Linux, with a narrow pinned-Mesa
 > shader-compiler bridge. The kernel stays `drm/msm`; this is not a kernel
 > driver rewrite.

@@ -282,6 +282,9 @@ and the largest and riskiest item.
 In the client's `xp8` feature, in the OpenBuild repository. It can be built
 in parallel with the driver items. Tracked there as issues 330 to 333.
 
+*Note, 2026-12-23: the OpenBuild issue numbers in this document belong to
+OpenBuild's own tracker, not to this repository, and have no links here.*
+
 - **Resolution.** The camera renders to a 720×1280 target that a final pass
   scales to the surface (issue 330; needed before the preset can be
   measured at all).
@@ -349,11 +352,17 @@ solved; the other steps do not wait on it.
   (`drivers/a5vk/src/diagnostics.rs`).
 - `settings.rs` reads every `A5VK_*` switch once (item 3).
 - `msm.rs` defines no fault-counter parameter (`MSM_PARAM_FAULTS`).
+  *Correction, 2026-12-23: `msm.rs` now reads the fault count of the driver's
+  queue (`MSM_SUBMITQUEUE_PARAM_FAULTS`), and the driver checks it after each
+  submit it has waited for.*
 - `graphics/a5vk/cts-suite.py` runs the conformance list and compares it with
   the expectation files.
 - `SS4_INDIRECT` constant loads are already encoded in `graphics.rs`.
 - `gem_cpu_prep` exists, but most CPU write paths pass `MSM_PREP_NOSYNC`.
 - The `a5vk-queue` thread in `queue.rs` runs only while work is deferred.
+  *Correction, 2026-12-23: by default it now prepares and submits all queue
+  work, a second thread (`a5vk-complete`) waits for draw batches, and both stay
+  until the device is destroyed.*
 - The client has `OPENBUILD_WIDTH`, `OPENBUILD_HEIGHT` and `dev_autoplay.rs`
   (`OPENBUILD_AUTOPLAY`) as the base for the fixed walk. `telemetry.rs`
   records frame time only as histograms; raw samples are added.

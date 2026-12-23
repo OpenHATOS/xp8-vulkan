@@ -50,7 +50,7 @@ compares this list with the code.
 | `A5VK_ASYNC_SUBMIT` | on | `0`: `vkQueueSubmit` and `vkQueuePresentKHR` wait until the GPU is done. With the default, they run on the queue thread |
 | `A5VK_OVERLAP_SUBMITS` | on | `0`: the queue thread waits for the GPU after each submit. With the default, it prepares the next submit during that time, and a second thread waits for the GPU. No effect with `A5VK_ASYNC_SUBMIT=0` |
 | `A5VK_CPU_CLEAR` | not set | Set: clear attachments on the CPU |
-| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU |
+| `A5VK_CPU_DEPTH_COPY` | on | `0`: copy depth with shaders and not on the CPU; single-sampled images only |
 | `A5VK_NO_DMABUF` | not set | Set: present through shared memory |
 | `A5VK_LRZ_RESET` | on | `0`: do not reset the LRZ state for each draw |
 | `A5VK_CCU_CNTL` | `56080` | Hexadecimal `RB_CCU_CNTL` for draws |
@@ -160,9 +160,13 @@ gaps between the calls.
 
 ## Device-lost reporting
 
-When `a5vk` submits work, it waits synchronously for the `drm/msm` fence. If the
-submit ioctl or fence wait fails, the first failure is logged once and the
-device enters a sticky lost state:
+By default, `vkQueueSubmit` and `vkQueuePresentKHR` do not wait for the GPU,
+but a present can wait for an earlier present of the same swapchain. A
+queue thread prepares and submits the work, and for draw batches a second thread
+waits for the `drm/msm` fence (`A5VK_ASYNC_SUBMIT` and `A5VK_OVERLAP_SUBMITS`,
+above). A failure can therefore show at a later call. If the submit ioctl or a
+fence wait fails, the first failure is logged once and the device enters a
+sticky lost state:
 
 ```text
 a5vk: device lost stage=graphics detail=fence 42 wait failed: Connection timed out
@@ -175,9 +179,10 @@ after each wait. A higher count is also a lost device
 (`fence 42 completed after 1 GPU fault(s)`). Faults of other programs are not
 in this count.
 
-After a lost device, `vkQueueSubmit`, `vkQueuePresentKHR`, `vkDeviceWaitIdle`, and
-`vkQueueWaitIdle` return `VK_ERROR_DEVICE_LOST`; create a new device to recover.
-The report includes the stage (`graphics`, `compute`, `barrier`) and
+After a lost device, `vkQueueSubmit`, `vkQueuePresentKHR`, `vkDeviceWaitIdle`,
+`vkQueueWaitIdle`, `vkWaitForFences` and `vkGetFenceStatus` return
+`VK_ERROR_DEVICE_LOST`; create a new device to recover.
+The report includes the stage (such as `graphics`, `compute` or `barrier`) and
 the kernel error. `A5VK_DEBUG=1` additionally traces shader entry points,
 pipeline creation results, draws, and fence numbers.
 
@@ -266,8 +271,9 @@ Host-side implementation before the phone CTS pass:
   invalidation planner are present and covered by host tests.
 - Indirect graphics/compute work (`vkCmdDrawIndirect`,
   `vkCmdDrawIndexedIndirect`, `vkCmdDispatchIndirect`) reads arguments from
-  the bound buffer when the command buffer executes; `vkCmdCopyImage`
-  performs same-format linear image-to-image copies.
+  the bound buffer when the command buffer executes; `vkCmdCopyImage` copies
+  between color formats with the same texel block size, and between depth
+  images of the same format.
 - Secondary command buffers support the basic record-and-execute path:
   `SECONDARY` allocation, inheritance of the parent render image, and dynamic
   viewport/scissor/blend-constant inheritance at `vkCmdExecuteCommands`.
@@ -287,15 +293,14 @@ Host-side implementation before the phone CTS pass:
   buffer at execution time and clamps it to `maxDrawCount`). The
   point-clipping behaviour (`USER_CLIP_PLANES_ONLY`) is a conservative value
   that has not been checked on hardware. Sparse resources,
-  geometry/tessellation shaders, multiview and wide lines are not advertised.
-  Tests that require them are expected failures, not regressions.
-- Depth: `D32_SFLOAT` depth attachments with depth test/write/compare work in
-  the sysmem path (`xp8-vktransfer` depth cases pass on the XP8). The GPU
-  stores depth tiled, so buffer<->image copies of the depth aspect and depth
-  sampling are unsupported (expected failures); only the uniform depth clear
-  touches the depth plane from the CPU. Stencil, depth bounds, `D16`,
-  `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` are not supported;
-  `D24_UNORM_S8_UINT` is deliberately not advertised.
+  geometry/tessellation shaders and wide lines are not advertised.
+  Tests that require them are expected failures, not regressions. Multiview is
+  supported, with up to 6 views.
+- Depth and stencil: `D16_UNORM`, `D32_SFLOAT` and `D24_UNORM_S8_UINT` work as
+  attachments, with stencil for `D24_UNORM_S8_UINT`, and they can be copied and
+  sampled. The GPU stores depth tiled. By default the CPU does the depth and
+  stencil copies (`A5VK_CPU_DEPTH_COPY`, above). Depth bounds and
+  `D32_SFLOAT_S8_UINT` are not supported.
 - RB_CCU hazard tracking keeps color-cache writes dirty across consecutive
   draws to the same render target, then emits `PC_CCU_FLUSH_COLOR_TS` and a
   cache clean before a draw that switches targets or samples the rendered
@@ -303,25 +308,12 @@ Host-side implementation before the phone CTS pass:
   and at queue-submit completion. `PC_CCU_INVALIDATE_COLOR` is omitted while
   the same target has dirty CCU lines; UCHE invalidation remains in every
   graphics/compute stream because clients can write mapped memory directly.
-- Cross-format or overlapping `vkCmdCopyImage` cases are not implemented yet; the authoring
-  tools should treat those cases as expected failures until added.
 
-The phone pass runs the targeted `dEQP-VK` subsets only after the installed
-Iced soak ends and the operator approves a phone window:
-
-```sh
-dEQP-VK.api.*
-dEQP-VK.compute.*
-dEQP-VK.draw.*
-dEQP-VK.renderpass.*
-dEQP-VK.texture.*
-dEQP-VK.synchronization.*
-```
-
-Record per-subsystem pass/fail counts and every crash in `docs/worklog.md`;
-for a hang, capture `/sys/class/devcoredump` before releasing it and attach the
-`crashdec` report to the issue. Do not run the conformance pass during an
-active Iced soak or restart the shell session.
+The full must-pass list has run on the phone, over several driver builds; see
+[#9](https://github.com/OpenHATOS/xp8-vulkan/issues/9). Each new phone run still
+needs the operator's approval, and it must not interrupt a running soak or
+restart the shell session. Runs use the script below. For a hang, keep the core
+dump (see above) and attach the `crashdec` report to the issue.
 
 ### Conformance runs with expectation files
 
