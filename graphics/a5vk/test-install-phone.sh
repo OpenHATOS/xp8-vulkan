@@ -43,6 +43,7 @@ root=$temp/fresh
 mkdir "$root"
 expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
 grep -q 'installed 0.0.2; no previous runtime' "$temp/out" || fail "install_fresh message"
+if grep -q 'Restart each application' "$temp/out"; then fail "restart note without a replaced runtime"; fi
 verify_manifest "$root/$lib/xp8-vulkan"
 [ "$(stat -c %a "$root/$lib/xp8-vulkan/libvulkan_a5vk.so")" = 755 ] || fail "icd mode"
 [ "$(stat -c %a "$root/$lib/xp8-vulkan/liba5vk_compiler.so")" = 755 ] || fail "shim mode"
@@ -57,6 +58,7 @@ mkdir "$root"
 expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-old/install-phone.sh"
 expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
 grep -q 'installed 0.0.2; previous runtime preserved at ' "$temp/out" || fail "install_over message"
+grep -q 'Restart each application' "$temp/out" || fail "install_over restart note"
 grep -qx new "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "live icd is not new"
 [ "$(previous_dirs "$root" | wc -l)" = 1 ] || fail "expected one previous directory"
 prev=$(previous_dirs "$root")
@@ -115,6 +117,7 @@ expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh"
 name=$(basename "$(previous_dirs "$root")")
 expect_status 0 env XP8_ROOT="$root" sh "$temp/pkg-new/install-phone.sh" --rollback "$name"
 grep -q 'rolled back to 0.0.1; replaced runtime preserved at ' "$temp/out" || fail "rollback message"
+grep -q 'Restart each application' "$temp/out" || fail "rollback restart note"
 grep -qx old "$root/$lib/xp8-vulkan/libvulkan_a5vk.so" || fail "rollback did not restore old"
 [ "$(previous_dirs "$root" | wc -l)" = 1 ] || fail "rollback should leave one previous directory"
 grep -qx new "$(previous_dirs "$root")/libvulkan_a5vk.so" || fail "replaced runtime not preserved"

@@ -134,6 +134,13 @@ swap() {
     trap 'exit 1' HUP INT TERM
 }
 
+# A running application keeps the driver that it loaded. That driver refuses a
+# compiler with another ABI, so it can become unable to make pipelines.
+print_restart_note() {
+    echo "Restart each application that uses the driver, also the shell session (xp8-session.service)."
+    echo "Until then, a running application keeps the old driver and can fail to make new pipelines."
+}
+
 if [ "$mode" = rollback ]; then
     check_dest
     previous=$parent/$name
@@ -159,6 +166,7 @@ if [ "$mode" = rollback ]; then
     replaced=$(mktemp -u "$parent/xp8-vulkan.previous.XXXXXX")
     swap "$previous" "$replaced" "replaced runtime preserved at"
     echo "rolled back to $(version_of "$dest"); $result"
+    print_restart_note
     exit 0
 fi
 
@@ -178,6 +186,8 @@ if "$shell"; then
     sh -n "$here/shell/iced-tiny-skia-fallback.sh"
 fi
 check_dest
+replaces=false
+[ ! -d "$dest" ] || replaces=true
 take_lock
 stage=$(mktemp -d "$parent/.xp8-vulkan-stage.XXXXXX")
 # From here on the stage directory is left in place on any failure, so an
@@ -224,3 +234,4 @@ if "$shell"; then
     fi
     echo "installed shell launcher files"
 fi
+if "$replaces"; then print_restart_note; fi

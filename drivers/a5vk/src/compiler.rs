@@ -309,6 +309,15 @@ fn load_compiler() -> Result<(), String> {
     Ok(())
 }
 
+/// Load the compiler now, not at the first pipeline. An install can replace the
+/// file while the application runs, and the new compiler can have another ABI.
+/// A failure has no effect here: it returns again when a pipeline is made.
+pub fn preload() {
+    if settings::get().compiler_worker.is_none() {
+        let _ = load_compiler();
+    }
+}
+
 pub fn compiler_version() -> Result<String, String> {
     load_compiler()?;
     let guard = COMPILER.lock().map_err(|_| "compiler lock poisoned".to_string())?;
