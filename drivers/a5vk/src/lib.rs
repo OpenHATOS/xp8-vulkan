@@ -9,6 +9,7 @@
 
 pub mod a5xx;
 pub mod blit2d;
+pub mod buffer_copy;
 #[cfg(test)]
 mod capability_audit;
 mod clear;

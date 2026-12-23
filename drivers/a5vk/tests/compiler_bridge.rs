@@ -1,4 +1,4 @@
-use a5vk::compiler::{compile_spirv, CompiledShader, compile_spirv_entry, compile_spirv_specialized, RawBindingMap, Stage};
+use a5vk::compiler::{compile_spirv, CompiledShader, compile_spirv_entry, compile_spirv_specialized, BindingKind, RawBindingMap, Stage};
 use a5vk::compute::{emit_compute, emit_compute_with_storage_images, emit_compute_with_textures, emit_compute_with_descriptors, ComputeJob, SsboBinding, StorageImageBinding, StorageImageFormat, UboData, UboUpload};
 use a5vk::graphics::{
     emit_graphics, BoundVertexBuffer, ColorFormat, DrawParameters, GraphicsJob, Scissor,
@@ -1253,4 +1253,25 @@ fn an_output_has_its_initial_value() {
         compile(&with_output_initializer(include_bytes!("fixtures/output-initializer.frag.spv"), 0.25)),
         compile(include_bytes!("fixtures/output-initializer-expected.frag.spv")),
     );
+}
+
+#[test]
+fn the_buffer_copy_shader_has_its_parameters_in_constants() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings = [(0, BindingKind::Ubo, 0), (1, BindingKind::Ssbo, 0), (2, BindingKind::Ssbo, 1)]
+        .map(|(binding, kind, flat_slot)| RawBindingMap {
+            set: 0, binding, flat_slot, kind: kind as u32, sampler_slot: 0,
+        });
+    let shader = compile_spirv(
+        include_bytes!("../src/shaders/buffer_copy.comp.spv"), Stage::Compute, &bindings,
+    ).unwrap();
+    // The driver gives the shader no memory for the uniform block. It must have
+    // all parameters in constants, without a load from global memory.
+    let global_loads = shader.code.chunks_exact(2)
+        .filter(|instruction| instruction[1] >> 29 == 6 && instruction[1] >> 22 & 0x1f == 0).count();
+    assert_eq!(global_loads, 0);
+    assert_eq!((shader.pvtmem_size, shader.num_ssbos), (0, 2));
+    assert_eq!(shader.workgroup_size, [64, 1, 1]);
 }
