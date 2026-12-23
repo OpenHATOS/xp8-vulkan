@@ -1049,8 +1049,11 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
 
     /* SPIR-V translation alone does not populate fragment helper-lane
      * requirements. Gather them while resource and varying variables still
-     * have their original locations, before flattening descriptor slots. */
-    if (stage == MESA_SHADER_FRAGMENT)
+     * have their original locations, before flattening descriptor slots.
+     * For compute, this tells the register allocator about barriers: all
+     * threads of a workgroup must fit in the register file, or they wait for
+     * each other forever and the GPU hangs. */
+    if (stage != MESA_SHADER_VERTEX)
         nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
     struct tex_lower_ctx tex_ctx = { .bindings = &lower_ctx };
