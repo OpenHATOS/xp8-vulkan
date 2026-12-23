@@ -57,7 +57,7 @@ const TWO_QUADS: u32 = 0;
 const FOUR_QUADS: u32 = 1;
 const INVALID_REG: u32 = 252; // regid(63, 0)
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SsboBinding {
     pub addr: u64,
     pub size: u32,

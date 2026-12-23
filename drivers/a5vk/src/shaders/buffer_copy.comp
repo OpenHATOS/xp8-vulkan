@@ -1,0 +1,18 @@
+#version 450
+// The parameters are in constants only if the shader reads them outside all
+// control flow. The driver gives it no memory for the uniform block.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std140) uniform Params {
+    uint src_word;
+    uint dst_word;
+} params;
+layout(set = 0, binding = 1, std430) readonly buffer Src {
+    uint data[];
+} src;
+layout(set = 0, binding = 2, std430) writeonly buffer Dst {
+    uint data[];
+} dst;
+void main() {
+    uint word = gl_GlobalInvocationID.x;
+    dst.data[params.dst_word + word] = src.data[params.src_word + word];
+}

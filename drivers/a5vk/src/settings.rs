@@ -45,6 +45,7 @@ pub struct Settings {
     pub reuse_ubo_mappings: bool,
     /// The GPU loads uniform constants from the buffer; see `UboData::Memory`.
     pub gpu_uniforms: bool,
+    pub gpu_buffer_copies: bool,
     pub flush_every_submit: bool,
     pub defer_redundant_barriers: bool,
     /// Barriers submit nothing; see `HazardTracker::defer_barrier`.
@@ -114,6 +115,7 @@ impl Settings {
             cache_draw_mappings: unless_zero("A5VK_CACHE_DRAW_MAPPINGS"),
             reuse_ubo_mappings: only_one("A5VK_REUSE_UBO_MAPPINGS"),
             gpu_uniforms: unless_zero("A5VK_GPU_UNIFORMS"),
+            gpu_buffer_copies: unless_zero("A5VK_GPU_BUFFER_COPIES"),
             flush_every_submit: unless_zero("A5VK_FLUSH_EVERY_SUBMIT"),
             defer_redundant_barriers: only_one("A5VK_DEFER_REDUNDANT_BARRIERS"),
             pending_barriers: unless_zero("A5VK_PENDING_BARRIERS"),
@@ -175,6 +177,7 @@ mod tests {
             cache_draw_mappings: true,
             reuse_ubo_mappings: false,
             gpu_uniforms: true,
+            gpu_buffer_copies: true,
             flush_every_submit: true,
             defer_redundant_barriers: false,
             pending_barriers: true,
