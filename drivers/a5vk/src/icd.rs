@@ -799,7 +799,8 @@ impl CommandBuffer {
 
     /// Select the attachments of the next subpass.
     fn start_subpass(&mut self) {
-        let Some(targets) = self.pending_subpasses.pop_front() else { return };
+        let Some(mut targets) = self.pending_subpasses.pop_front() else { return };
+        self.ops.append(&mut targets.clears);
         self.render_color_views = targets.color_views;
         self.render_depth_view = targets.depth_view;
         self.render_view_mask = targets.view_mask;
@@ -1010,8 +1011,6 @@ struct RenderPass {
     stencil_load_ops: Vec<vk::AttachmentLoadOp>,
     attachment_samples: Vec<u32>,
     subpasses: Vec<Subpass>,
-    /// The views that use each attachment.
-    attachment_views: Vec<u32>,
 }
 
 /// The attachments of one subpass, as indices into the framebuffer.
@@ -1023,11 +1022,17 @@ struct Subpass {
     color_attachments: Vec<u32>,
     /// One bit for each view, or 0 without multiview.
     view_mask: u32,
+    /// The attachments that this subpass uses before all others do, in the
+    /// order of their indices, each with the views for which it is the first.
+    /// Their load operations are at its start.
+    first_uses: Vec<(u32, u32)>,
 }
 
 /// The images that one subpass draws to.
 #[derive(Default)]
 struct SubpassTargets {
+    /// The clears at the start.
+    clears: Vec<CommandOp>,
     color_views: Arc<[Option<u64>]>,
     depth_view: Option<u64>,
     image: Option<u64>,
@@ -4845,6 +4850,7 @@ fn subpass_targets(
     framebuffer: &[u64],
     views: &HashMap<u64, ImageView>,
     images: &HashMap<u64, Image>,
+    area: vk::Rect2D,
 ) -> SubpassTargets {
     let view_of = |index: u32| framebuffer.get(index as usize).copied();
     let image_of = |view: u64| views.get(&view).map(|view| view.image);
@@ -4852,6 +4858,7 @@ fn subpass_targets(
     let image = first_color_view(&subpass.color_attachments, framebuffer).and_then(image_of);
     let source = image.and_then(|id| images.get(&id));
     SubpassTargets {
+        clears: Vec::new(),
         color_views: subpass.color_attachments.iter().map(|&index| view_of(index)).collect(),
         depth_view,
         image,
@@ -4863,7 +4870,8 @@ fn subpass_targets(
         }).filter_map(|((color, resolve), view)| {
             let src = views.get(&view_of(color)?)?;
             let dst = views.get(&view_of(resolve)?)?;
-            let mut region = resolve_region(src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent);
+            let mut region = resolve_region(
+                src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent, area)?;
             if subpass.view_mask != 0 {
                 region.src_base_array_layer += view;
                 region.dst_base_array_layer += view;
@@ -4875,27 +4883,37 @@ fn subpass_targets(
 }
 
 /// The resolve of one attachment into another, for the level and the layers of
-/// their views.
-fn resolve_region(src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, dst_extent: vk::Extent3D) -> ImageImageCopy {
+/// their views. It covers the part of the render area that both levels have, or
+/// is `None` if they have no such part.
+fn resolve_region(
+    src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, dst_extent: vk::Extent3D, area: vk::Rect2D,
+) -> Option<ImageImageCopy> {
     let size = |extent: u32, view: &ImageView| (extent >> view.base_mip_level).max(1);
+    // One axis. The sum of any offset and length of an area fits in `i64`.
+    let clip = |offset: i32, length: u32, src_size: u32, dst_size: u32| {
+        let start = i64::from(offset).max(0);
+        let end = (i64::from(offset) + i64::from(length)).min(i64::from(src_size.min(dst_size)));
+        (end > start).then(|| (start as i32, (end - start) as u32))
+    };
+    let (x, width) = clip(area.offset.x, area.extent.width,
+        size(src_extent.width, src), size(dst_extent.width, dst))?;
+    let (y, height) = clip(area.offset.y, area.extent.height,
+        size(src_extent.height, src), size(dst_extent.height, dst))?;
     let layers = src.layer_count.min(dst.layer_count);
-    ImageImageCopy {
+    let offset = vk::Offset3D { x, y, z: 0 };
+    Some(ImageImageCopy {
         src_aspect_mask: vk::ImageAspectFlags::COLOR,
         src_mip_level: src.base_mip_level,
         src_base_array_layer: src.base_array_layer,
         src_layer_count: layers,
-        src_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
+        src_offset: offset,
         dst_aspect_mask: vk::ImageAspectFlags::COLOR,
         dst_mip_level: dst.base_mip_level,
         dst_base_array_layer: dst.base_array_layer,
         dst_layer_count: layers,
-        dst_offset: vk::Offset3D { x: 0, y: 0, z: 0 },
-        extent: vk::Extent3D {
-            width: size(src_extent.width, src).min(size(dst_extent.width, dst)),
-            height: size(src_extent.height, src).min(size(dst_extent.height, dst)),
-            depth: 1,
-        },
-    }
+        dst_offset: offset,
+        extent: vk::Extent3D { width, height, depth: 1 },
+    })
 }
 
 /// The part that both create commands share.
@@ -5068,10 +5086,36 @@ unsafe fn begin_render_pass(
     }
     let area = render_area(info);
     cb.render_extent = Some((area.extent.width.max(1), area.extent.height.max(1)));
-    // Every attachment is cleared here and not in its first subpass. No command
-    // can use an attachment before that subpass, so the result is the same.
+    // The clear values are not valid after this command, so the clears of all
+    // subpasses are made here. Each is recorded when its subpass starts.
+    let clear_of = |attachment: u32, views: u32| {
+        let i = attachment as usize;
+        let view_id = *fb.attachments.get(i)?;
+        let view = state.image_views.get(&view_id)?;
+        let mut aspect = vk::ImageAspectFlags::empty();
+        if rp.attachments.get(i) == Some(&vk::AttachmentLoadOp::CLEAR) {
+            aspect |= attachment_aspects(view.format) & !vk::ImageAspectFlags::STENCIL;
+        }
+        if rp.stencil_load_ops.get(i) == Some(&vk::AttachmentLoadOp::CLEAR) {
+            aspect |= attachment_aspects(view.format) & vk::ImageAspectFlags::STENCIL;
+        }
+        if aspect.is_empty() {
+            return None;
+        }
+        let value = if i < info.clear_value_count as usize && !info.p_clear_values.is_null() {
+            clear_value_words(*info.p_clear_values.add(i), aspect)
+        } else { [0; 4] };
+        Some(CommandOp::ClearAttachmentRects {
+            view: Some(view_id), attachment: 0, aspect, value,
+            rects: view_rects(&[vk::ClearRect { rect: area, base_array_layer: 0,
+                layer_count: fb.layers }], views),
+        })
+    };
     cb.pending_subpasses = rp.subpasses.iter()
-        .map(|subpass| subpass_targets(subpass, &fb.attachments, &state.image_views, &state.images))
+        .map(|subpass| SubpassTargets {
+            clears: subpass.first_uses.iter().filter_map(|&(index, views)| clear_of(index, views)).collect(),
+            ..subpass_targets(subpass, &fb.attachments, &state.image_views, &state.images, area)
+        })
         .collect();
     trace::count("passes", 1);
     if trace::enabled() {
@@ -5094,32 +5138,6 @@ unsafe fn begin_render_pass(
             first.map_or(0, |subpass| subpass.color_attachments.len()),
         );
         diagnostics::op_note_once(line.clone(), || line);
-    }
-    for (i, view_id) in fb.attachments.iter().enumerate() {
-        let Some(load_op) = rp.attachments.get(i) else {
-            continue;
-        };
-        let Some(view) = state.image_views.get(view_id) else {
-            continue;
-        };
-        let mut aspect = vk::ImageAspectFlags::empty();
-        if *load_op == vk::AttachmentLoadOp::CLEAR {
-            aspect |= attachment_aspects(view.format) & !vk::ImageAspectFlags::STENCIL;
-        }
-        if rp.stencil_load_ops.get(i) == Some(&vk::AttachmentLoadOp::CLEAR) {
-            aspect |= attachment_aspects(view.format) & vk::ImageAspectFlags::STENCIL;
-        }
-        if aspect.is_empty() {
-            continue;
-        }
-        let value = if i < info.clear_value_count as usize && !info.p_clear_values.is_null() {
-            clear_value_words(*info.p_clear_values.add(i), aspect)
-        } else { [0; 4] };
-        cb.ops.push(CommandOp::ClearAttachmentRects {
-            view: Some(*view_id), attachment: 0, aspect, value,
-            rects: view_rects(&[vk::ClearRect { rect: area, base_array_layer: 0,
-                layer_count: fb.layers }], rp.attachment_views.get(i).copied().unwrap_or(0)),
-        });
     }
     drop(state);
     cb.start_subpass();
@@ -14626,7 +14644,10 @@ mod tests {
         };
         let pass = create(&[0b0101, 0b1000]).unwrap();
         assert_eq!(pass.subpasses.iter().map(|subpass| subpass.view_mask).collect::<Vec<_>>(), [0b0101, 0b1000]);
-        assert_eq!(pass.attachment_views, [0b1101, 0b1000, 0]);
+        // The second subpass is the first for view 3 of attachment 0. Attachment
+        // 2 has no subpass.
+        let first_uses: Vec<&[(u32, u32)]> = pass.subpasses.iter().map(|subpass| &subpass.first_uses[..]).collect();
+        assert_eq!(first_uses, [&[(0, 0b0101)][..], &[(0, 0b1000), (1, 0b1000)]]);
         assert_eq!(create(&[1 << MAX_VIEWS, 1]).unwrap_err(), vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
 
@@ -14651,9 +14672,12 @@ mod tests {
     #[test]
     fn every_subpass_of_a_render_pass_is_kept() {
         assert_eq!(test_subpasses(), [
-            Subpass { color_attachments: vec![0], resolves: vec![(0, 1)], depth_attachment: None, view_mask: 0 },
-            Subpass { color_attachments: vec![], resolves: vec![], depth_attachment: Some(2), view_mask: 0 },
-            Subpass { color_attachments: vec![3], resolves: vec![], depth_attachment: Some(2), view_mask: 0 },
+            Subpass { color_attachments: vec![0], resolves: vec![(0, 1)], depth_attachment: None, view_mask: 0,
+                first_uses: vec![(0, 0), (1, 0)] },
+            Subpass { color_attachments: vec![], resolves: vec![], depth_attachment: Some(2), view_mask: 0,
+                first_uses: vec![(2, 0)] },
+            Subpass { color_attachments: vec![3], resolves: vec![], depth_attachment: Some(2), view_mask: 0,
+                first_uses: vec![(3, 0)] },
         ]);
     }
 
@@ -14688,12 +14712,20 @@ mod tests {
     #[test]
     fn a_resolve_uses_the_level_and_layer_of_its_views() {
         let extent = |width, height| vk::Extent3D { width, height, depth: 1 };
-        let region = resolve_region(
-            &test_attachment_view(1, 0, 2), extent(32, 16), &test_attachment_view(2, 3, 5), extent(256, 128));
+        let whole = vk::Rect2D { offset: Default::default(), extent: vk::Extent2D { width: 256, height: 128 } };
+        let (src, dst) = (test_attachment_view(1, 0, 2), test_attachment_view(2, 3, 5));
+        let region = resolve_region(&src, extent(32, 16), &dst, extent(256, 128), whole).unwrap();
         assert_eq!((region.src_mip_level, region.src_base_array_layer), (0, 2));
         assert_eq!((region.dst_mip_level, region.dst_base_array_layer), (3, 5));
         assert_eq!((region.src_layer_count, region.dst_layer_count), (1, 1));
         assert!(region.extent == extent(32, 16));
+        // The area is in the coordinates of the level: level 3 is 32x16 here.
+        let area = vk::Rect2D {
+            offset: vk::Offset2D { x: 24, y: 8 }, extent: vk::Extent2D { width: 100, height: 100 },
+        };
+        let region = resolve_region(&src, extent(64, 64), &dst, extent(256, 128), area).unwrap();
+        assert!(region.src_offset == vk::Offset3D { x: 24, y: 8, z: 0 } && region.dst_offset == region.src_offset);
+        assert!(region.extent == extent(8, 8));
     }
 
     #[test]
@@ -14703,7 +14735,6 @@ mod tests {
             stencil_load_ops: vec![vk::AttachmentLoadOp::DONT_CARE; samples.len()],
             attachment_samples: samples.to_vec(),
             subpasses: vec![Subpass { resolves, ..Default::default() }],
-            attachment_views: Vec::new(),
         };
         let framebuffer = Framebuffer { attachments: vec![1, 2], attachment_samples: vec![4, 1], layers: 1 };
         assert!(framebuffer.fits(&pass(&[4, 1], vec![])));
@@ -14755,7 +14786,9 @@ mod tests {
     #[test]
     fn next_subpass_resolves_and_selects_the_next_attachments() {
         let extent = vk::Extent3D { width: 64, height: 32, depth: 1 };
-        let region = resolve_region(&test_attachment_view(11, 0, 0), extent, &test_attachment_view(12, 0, 0), extent);
+        let area = vk::Rect2D { offset: Default::default(), extent: vk::Extent2D { width: 64, height: 32 } };
+        let region = resolve_region(
+            &test_attachment_view(11, 0, 0), extent, &test_attachment_view(12, 0, 0), extent, area).unwrap();
         let mut cb = test_command_buffer(vk::CommandBufferLevel::PRIMARY);
         let handle = vk::CommandBuffer::from_raw(&mut *cb as *mut CommandBuffer as u64);
         // View N is of image N + 10.
