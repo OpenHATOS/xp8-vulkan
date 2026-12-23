@@ -1,4 +1,4 @@
-//! Zero-dependency runtime loader for `liba5vk_compiler.so` (ABI v6).
+//! Zero-dependency runtime loader for `liba5vk_compiler.so` (ABI v7).
 //!
 //! Runs strictly inside the isolated worker process so any fatal Mesa NIR/ir3
 //! assertion or fault is contained to this process.
@@ -122,6 +122,8 @@ struct RawCompiledShader {
     outputs: [RawShaderOutput; MAX_SHADER_OUTPUTS],
     images: StorageImageState,
     ubo_extents: [u32; MAX_UBO_EXTENTS],
+    texture_slots_used: u32,
+    sampler_slots_used: u32,
 }
 
 impl Default for RawCompiledShader {
@@ -207,7 +209,7 @@ impl CompilerShim {
             }
             return Err(format!("missing a5vk_free_compiled_shader: {err}"));
         }
-        // SAFETY: Symbols match `a5vk_compiler.h` ABI v6 signatures.
+        // SAFETY: Symbols match `a5vk_compiler.h` ABI v7 signatures.
         let compile_fn: CompileFn = unsafe { std::mem::transmute(compile_ptr) };
         let free_fn: FreeFn = unsafe { std::mem::transmute(free_ptr) };
         Ok(Self {
@@ -428,6 +430,8 @@ impl CompilerShim {
             outputs,
             images: raw.images,
             ubo_extents: raw.ubo_extents,
+            texture_slots_used: raw.texture_slots_used,
+            sampler_slots_used: raw.sampler_slots_used,
         };
 
         if let Err(err) = blob.validate(req.stage) {

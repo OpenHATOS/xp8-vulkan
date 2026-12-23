@@ -1,11 +1,11 @@
-//! Bounded binary framing and ABI-v6 metadata validation for the isolated a5vk
+//! Bounded binary framing and ABI-v7 metadata validation for the isolated a5vk
 //! compiler worker (#71).
 
 use std::io::{self, Read, Write};
 
 pub const MAGIC: [u8; 4] = *b"A5WK";
-pub const PROTOCOL_VERSION: u32 = 4;
-pub const EXPECTED_ABI_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 5;
+pub const EXPECTED_ABI_VERSION: u32 = 7;
 
 pub const STAGE_VERTEX: u32 = 0;
 pub const STAGE_FRAGMENT: u32 = 1;
@@ -136,6 +136,10 @@ pub struct CompiledShaderBlob {
     pub images: StorageImageState,
     /// The end of the bytes that a robust shader reads from each UBO.
     pub ubo_extents: [u32; MAX_UBO_EXTENTS],
+    /// One bit for each texture slot that the shader uses. A slot without its
+    /// bit can have no descriptor.
+    pub texture_slots_used: u32,
+    pub sampler_slots_used: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,6 +438,8 @@ impl CompileResponse {
                 for extent in blob.ubo_extents {
                     push_u32(&mut out, extent);
                 }
+                push_u32(&mut out, blob.texture_slots_used);
+                push_u32(&mut out, blob.sampler_slots_used);
 
                 push_u32(&mut out, blob.code.len() as u32);
                 for &word in &blob.code {
@@ -550,6 +556,8 @@ impl CompileResponse {
                 for extent in &mut ubo_extents {
                     *extent = read_u32(&mut bytes)?;
                 }
+                let texture_slots_used = read_u32(&mut bytes)?;
+                let sampler_slots_used = read_u32(&mut bytes)?;
 
                 let code_len = read_u32(&mut bytes)? as usize;
                 if code_len > MAX_CODE_DWORDS {
@@ -663,6 +671,8 @@ impl CompileResponse {
                     outputs,
                     images,
                     ubo_extents,
+                    texture_slots_used,
+                    sampler_slots_used,
                 }))
             }
             1 => {

@@ -978,6 +978,8 @@ fn a_descriptor_array_uses_consecutive_slots() {
     let expected = compile_spirv(include_bytes!("fixtures/descriptor-arrays-expected.frag.spv"), Stage::Fragment, &single).unwrap();
     assert_eq!(array.code, expected.code);
     assert_eq!((array.num_textures, array.num_samplers), (9, 8));
+    // The gaps between the arrays are not used.
+    assert_eq!((array.texture_slots_used, array.sampler_slots_used), (0b1_1100_0100, 0b1000_1011));
     assert_eq!((expected.num_textures, expected.num_samplers), (9, 8));
     // The second uniform buffer.
     assert_eq!(array.ubo_ranges.iter().map(|range| range.block).collect::<Vec<_>>(), [1]);

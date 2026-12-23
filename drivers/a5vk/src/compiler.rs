@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 #[path = "compiler_worker.rs"]
 mod worker;
 
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 /// Reserved synthetic descriptor set and binding for push constants.
 pub const PUSH_CONSTANT_SET: u32 = u32::MAX;
 pub const PUSH_CONSTANT_BINDING: u32 = u32::MAX;
@@ -126,6 +126,8 @@ pub struct RawCompiledShader {
     pub outputs: [RawShaderOutput; 32],
     pub images: StorageImageState,
     pub ubo_extents: [u32; MAX_UBO_EXTENTS],
+    pub texture_slots_used: u32,
+    pub sampler_slots_used: u32,
 }
 
 impl Default for RawCompiledShader {
@@ -212,6 +214,10 @@ pub struct CompiledShader {
     /// With robust buffer access, the end of the bytes that the shader can read
     /// from each application UBO. A smaller descriptor needs a larger copy.
     pub ubo_extents: [u32; MAX_UBO_EXTENTS],
+    /// One bit for each texture slot that the shader uses. A slot without its
+    /// bit can have no descriptor.
+    pub texture_slots_used: u32,
+    pub sampler_slots_used: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,6 +514,8 @@ pub fn compile_spirv_specialized(
             .collect(),
         images: raw.images,
         ubo_extents: raw.ubo_extents,
+        texture_slots_used: raw.texture_slots_used,
+        sampler_slots_used: raw.sampler_slots_used,
     };
     unsafe { (compiler.free)(&mut raw) };
     Ok(compiled)

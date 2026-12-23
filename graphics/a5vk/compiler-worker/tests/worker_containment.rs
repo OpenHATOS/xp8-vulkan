@@ -263,6 +263,8 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *req,
     out->outputs[0].slot = 1;
     out->outputs[0].regid = 2;
     out->ubo_extents[16] = req->robust_buffer_access ? 4096 : 0;
+    out->texture_slots_used = 5;
+    out->sampler_slots_used = 2;
     return 0;
 }
 
@@ -286,7 +288,7 @@ const char *a5vk_compiler_version(void) { return "mock-abi-v6"; }
         .arg("-o")
         .arg(&so_path)
         .status()
-        .expect("invoke host cc for mock ABI v6 shim");
+        .expect("invoke host cc for mock ABI v7 shim");
     assert!(status.success(), "cc failed to build mock shim");
 
     let so_str = so_path.to_str().unwrap();
@@ -296,11 +298,12 @@ const char *a5vk_compiler_version(void) { return "mock-abi-v6"; }
         &sample_request(),
         Duration::from_secs(2),
     )
-    .expect("dlopen C ABI v6 shim compile should succeed");
+    .expect("dlopen C ABI v7 shim compile should succeed");
     assert_eq!(blob.abi_version, EXPECTED_ABI_VERSION);
     assert_eq!(blob.code, vec![0x1122_3344, 1, 8, 8]);
     assert_eq!(blob.workgroup_size, [8, 4, 1]);
     assert_eq!(blob.ubo_extents[15..], [0, 4096]);
+    assert_eq!((blob.texture_slots_used, blob.sampler_slots_used), (5, 2));
     assert_eq!(blob.const_values, vec![0xdead_beef, 0xcafe_babe]);
     assert_eq!(blob.pvtmem_size, 1024);
     assert_eq!(blob.shared_size, 512);

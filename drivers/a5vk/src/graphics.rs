@@ -2351,6 +2351,8 @@ mod tests {
             outputs,
             images: Default::default(),
             ubo_extents: Default::default(),
+            texture_slots_used: 0,
+            sampler_slots_used: 0,
         }
     }
 
