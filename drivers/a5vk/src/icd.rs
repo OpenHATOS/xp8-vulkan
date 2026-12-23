@@ -7273,6 +7273,14 @@ fn compute_binding_maps(
     Ok((bindings, descriptor_bindings))
 }
 
+/// A compute shader gets the size of a storage image, and some of its data,
+/// from a texture. These textures come after the sampled images. A shader that
+/// used slots 16 to 19 caused GPU read faults on an A508.
+fn image_textures_fit(images: &compiler::StorageImageState) -> bool {
+    images.texture_slots.iter().enumerate()
+        .all(|(image, slot)| images.texture_mask & (1 << image) == 0 || *slot < STAGE_TEXTURES)
+}
+
 unsafe fn create_single_compute_pipeline(
     device: &Device,
     info: &vk::ComputePipelineCreateInfo<'_>,
@@ -7303,6 +7311,10 @@ unsafe fn create_single_compute_pipeline(
         &spirv, Stage::Compute, &bindings, &entry_name, &spec, state.robust_buffer_access,
     )
     .map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
+    if !image_textures_fit(&compiled.images) {
+        eprintln!("a5vk: a compute shader needs more than {STAGE_TEXTURES} textures for its sampled and storage images");
+        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+    }
     let id = state.next_handle();
     state.pipelines.insert(id, ComputePipeline {
         shader: PipelineShader::new(compiled),
@@ -14324,6 +14336,18 @@ mod tests {
             binding: 32, ty: vk::DescriptorType::SAMPLER, count: 1, stages: vertex,
         });
         assert!(graphics_binding_maps(&layout, vertex, true, false).is_err());
+    }
+
+    #[test]
+    fn the_textures_of_compute_storage_images_are_bounded() {
+        let mut images = compiler::StorageImageState { texture_mask: 0b11, ..Default::default() };
+        images.texture_slots[..2].copy_from_slice(&[14, 15]);
+        assert!(image_textures_fit(&images));
+        images.texture_slots[1] = 16;
+        assert!(!image_textures_fit(&images));
+        // Only the images in the mask use a texture.
+        images.texture_mask = 0b01;
+        assert!(image_textures_fit(&images));
     }
 
     #[test]
