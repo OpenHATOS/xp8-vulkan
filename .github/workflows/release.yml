@@ -123,6 +123,13 @@ jobs:
       - name: Host tests
         run: cargo test --locked --manifest-path drivers/a5vk/Cargo.toml --lib --test trace_output
 
+      - name: Panic boundaries in the release profile
+        # Cargo builds every test with unwinding, whatever the profile says.
+        # This program fails if the release profile aborts on a panic.
+        run: |
+          cargo run --release --locked --manifest-path drivers/a5vk/Cargo.toml \
+            --features panic-injection --example panic_unwind
+
       - name: Fetch crates and audit
         run: |
           cargo fetch --locked --manifest-path drivers/a5vk/Cargo.toml

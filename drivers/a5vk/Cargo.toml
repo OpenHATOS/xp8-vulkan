@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 # For the panic test only. Do not build a driver with it.
 panic-injection = []
 
+[[example]]
+name = "panic_unwind"
+required-features = ["panic-injection"]
+
 [dependencies]
 ash = { version = "0.38.0", default-features = false }
 libc = "0.2.191"
@@ -24,4 +28,4 @@ ash = { version = "0.38.0", default-features = false, features = ["debug"] }
 opt-level = "s"
 debug = "line-tables-only"
 strip = "none"
-panic = "abort"
+panic = "unwind"
