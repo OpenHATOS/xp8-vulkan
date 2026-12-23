@@ -20,10 +20,7 @@ use Bound::{AtLeast, AtMost, HasBits};
 
 /// Requirements that are not met, with the issue.
 const KNOWN_GAPS: &[(&str, &str)] = &[
-    ("feature multiview", "#30"),
     ("limit framebuffer_no_attachments_sample_counts", "#30"),
-    ("limit maxMultiviewInstanceIndex", "#30"),
-    ("limit maxMultiviewViewCount", "#30"),
 ];
 
 enum Bound {

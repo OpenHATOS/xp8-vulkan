@@ -617,6 +617,11 @@ fn mark_var(varmask: &mut [u32; 4], loc: u32, bits: u32) {
     }
 }
 
+/// Whether a vertex shader writes `gl_Position`.
+pub fn writes_position(vs: &CompiledShader) -> bool {
+    vs.pos_regid != INVALID_REG && vs.pos_regid != 0x3f00
+}
+
 fn build_linkage(vs: &CompiledShader, fs: &CompiledShader) -> Result<Linkage, Pm4Error> {
     let mut vars = Vec::new();
     let mut varmask = [0u32; 4];
@@ -645,7 +650,7 @@ fn build_linkage(vs: &CompiledShader, fs: &CompiledShader) -> Result<Linkage, Pm
         max_loc = max_loc.max(loc.saturating_add(bits));
     }
 
-    if vs.pos_regid == INVALID_REG || vs.pos_regid == 0x3f00 {
+    if !writes_position(vs) {
         return Err(Pm4Error("vertex shader does not write a position".into()));
     }
     let pos_loc = max_loc;

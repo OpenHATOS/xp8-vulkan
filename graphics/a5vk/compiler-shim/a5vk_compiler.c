@@ -355,6 +355,26 @@ static bool lower_graphics_ssbo_size(nir_builder *b, nir_intrinsic_instr *intr, 
     return true;
 }
 
+/* The driver draws each view of a multiview subpass on its own, and puts the
+ * view into the push-constant UBO. Without multiview the index is 0. */
+static bool lower_view_index(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+    if (intr->intrinsic != nir_intrinsic_load_view_index)
+        return false;
+    b->cursor = nir_before_instr(&intr->instr);
+    uint32_t slot = 0, kind = 0;
+    nir_def *view;
+    if (find_slot(data, A5VK_PUSH_CONSTANT_SET, A5VK_VIEW_INDEX_BINDING, &slot, &kind, NULL)) {
+        view = nir_load_ubo(b, 1, 32, nir_imm_int(b, slot), nir_imm_int(b, A5VK_VIEW_INDEX_OFFSET),
+                            .align_mul = 4, .range_base = A5VK_VIEW_INDEX_OFFSET, .range = 4);
+        b->shader->info.num_ubos = MAX2(b->shader->info.num_ubos, slot + 1);
+    } else {
+        view = nir_imm_int(b, 0);
+    }
+    nir_def_replace(&intr->def, view);
+    return true;
+}
+
 struct robust_ctx {
     const struct lower_ctx *slots;
     uint32_t *ubo_extents;
@@ -759,11 +779,13 @@ static bool lower_basic_subgroups(nir_builder *b, nir_intrinsic_instr *intr,
 }
 
 /* An input attachment is a texture that a fragment reads at its own position.
- * The driver draws to one layer, so the fetch has no layer coordinate. */
+ * The driver draws to one layer, so the fetch has a layer coordinate only in a
+ * multiview subpass, where each view reads its own layer. */
 static bool lower_input_attachment(nir_builder *b, nir_intrinsic_instr *intr,
                                    void *data)
 {
-    (void)data;
+    uint32_t slot = 0, kind = 0;
+    bool layered = find_slot(data, A5VK_PUSH_CONSTANT_SET, A5VK_VIEW_INDEX_BINDING, &slot, &kind, NULL);
     if (intr->intrinsic != nir_intrinsic_image_deref_load)
         return false;
     enum glsl_sampler_dim dim = nir_intrinsic_image_dim(intr);
@@ -773,11 +795,14 @@ static bool lower_input_attachment(nir_builder *b, nir_intrinsic_instr *intr,
     b->cursor = nir_before_instr(&intr->instr);
     nir_def *position = nir_f2i32(b, nir_build_frag_coord(b, 2));
     nir_def *coord = nir_iadd(b, position, nir_trim_vector(b, intr->src[1].ssa, 2));
+    if (layered)
+        coord = nir_vec3(b, nir_channel(b, coord, 0), nir_channel(b, coord, 1), nir_load_view_index(b));
     nir_tex_instr *tex = nir_tex_instr_create(b->shader, 3);
     tex->op = multisampled ? nir_texop_txf_ms : nir_texop_txf;
     tex->sampler_dim = multisampled ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D;
     tex->dest_type = nir_intrinsic_dest_type(intr);
-    tex->coord_components = 2;
+    tex->is_array = layered;
+    tex->coord_components = layered ? 3 : 2;
     tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_texture_deref, intr->src[0].ssa);
     tex->src[1] = nir_tex_src_for_ssa(nir_tex_src_coord, coord);
     tex->src[2] = multisampled ?
@@ -969,20 +994,6 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     NIR_PASS(progress, nir, nir_opt_deref);
 
-    /* This must come before the texture derefs get their table slots. */
-    if (stage == MESA_SHADER_FRAGMENT)
-        nir_shader_intrinsics_pass(nir, lower_input_attachment,
-                                   nir_metadata_control_flow, NULL);
-    if (stage != MESA_SHADER_COMPUTE)
-        nir_shader_intrinsics_pass(nir, lower_graphics_image_read,
-                                   nir_metadata_control_flow, NULL);
-
-    /* SPIR-V translation alone does not populate fragment helper-lane
-     * requirements. Gather them while resource and varying variables still
-     * have their original locations, before flattening descriptor slots. */
-    if (stage == MESA_SHADER_FRAGMENT)
-        nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
-
     struct compile_slot stack_slots[64];
     uint32_t slot_count = request->binding_count;
     if (slot_count > ARRAY_SIZE(stack_slots) || (slot_count && !request->bindings)) {
@@ -997,6 +1008,21 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
         stack_slots[i].sampler_slot = request->bindings[i].sampler_slot;
     }
     struct lower_ctx lower_ctx = { stack_slots, slot_count };
+
+    /* This must come before the texture derefs get their table slots. */
+    if (stage == MESA_SHADER_FRAGMENT)
+        nir_shader_intrinsics_pass(nir, lower_input_attachment,
+                                   nir_metadata_control_flow, &lower_ctx);
+    if (stage != MESA_SHADER_COMPUTE)
+        nir_shader_intrinsics_pass(nir, lower_graphics_image_read,
+                                   nir_metadata_control_flow, NULL);
+
+    /* SPIR-V translation alone does not populate fragment helper-lane
+     * requirements. Gather them while resource and varying variables still
+     * have their original locations, before flattening descriptor slots. */
+    if (stage == MESA_SHADER_FRAGMENT)
+        nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+
     struct tex_lower_ctx tex_ctx = { .bindings = &lower_ctx };
     nir_shader_instructions_pass(nir, lower_tex_derefs,
                                  nir_metadata_control_flow, &tex_ctx);
@@ -1043,6 +1069,8 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     }
     if (stage != MESA_SHADER_COMPUTE) {
         NIR_PASS(progress, nir, nir_opt_constant_folding);
+        nir_shader_intrinsics_pass(nir, lower_view_index,
+                                   nir_metadata_control_flow, &lower_ctx);
         nir_shader_intrinsics_pass(nir, lower_graphics_ssbo_size,
                                    nir_metadata_control_flow, &lower_ctx);
         nir_shader_instructions_pass(nir, lower_graphics_ssbo_read,

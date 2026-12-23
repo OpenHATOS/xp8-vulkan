@@ -12,10 +12,12 @@ use std::sync::{Mutex, OnceLock};
 #[path = "compiler_worker.rs"]
 mod worker;
 
-pub const ABI_VERSION: u32 = 7;
+pub const ABI_VERSION: u32 = 8;
 /// Reserved synthetic descriptor set and binding for push constants.
 pub const PUSH_CONSTANT_SET: u32 = u32::MAX;
 pub const PUSH_CONSTANT_BINDING: u32 = u32::MAX;
+/// In the set of the push constants: the pipeline is for a multiview subpass.
+pub const VIEW_INDEX_BINDING: u32 = u32::MAX - 1;
 pub use worker::{StorageImageState, MAX_UBO_EXTENTS};
 
 #[repr(C)]

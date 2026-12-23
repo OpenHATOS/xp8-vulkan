@@ -98,11 +98,12 @@ pub unsafe fn robust_buffer_access_enabled(info: &vk::DeviceCreateInfo<'_>) -> b
     false
 }
 
+// The names after `+` are supported and report true.
 // This table is shared by query and enable validation. All listed feature
-// blocks report false until their implementation is qualified. Set only the
+// fields report false until their implementation is qualified. Set only the
 // feature fields, leaving s_type, p_next and unrelated chain nodes untouched.
 macro_rules! feature_nodes {
-    ($( $ty:ident { $($field:ident),+ $(,)? } ),+ $(,)?) => {
+    ($( $ty:ident $(+ $on:ident)* { $($field:ident),* $(,)? } ),+ $(,)?) => {
         /// Initialize known unsupported output blocks in a Features2 chain.
         ///
         /// # Safety
@@ -123,7 +124,8 @@ macro_rules! feature_nodes {
                     }
                     $(<vk::$ty<'_> as TaggedStructure>::STRUCTURE_TYPE => {
                         let node = &mut *next.cast::<vk::$ty<'_>>();
-                        $(node.$field = vk::FALSE;)+
+                        $(node.$field = vk::FALSE;)*
+                        $(node.$on = vk::TRUE;)*
                     },)+
                     _ => {}
                 }
@@ -161,7 +163,8 @@ macro_rules! feature_nodes {
                     }
                     $(<vk::$ty<'_> as TaggedStructure>::STRUCTURE_TYPE => {
                         let node = &*next.cast::<vk::$ty<'_>>();
-                        true $(&& node.$field == vk::FALSE)+
+                        let _ = node;
+                        true $(&& node.$field == vk::FALSE)*
                     },)+
                     _ => true,
                 };
@@ -176,12 +179,11 @@ macro_rules! feature_nodes {
 }
 
 feature_nodes! {
-    PhysicalDeviceVulkan11Features {
+    PhysicalDeviceVulkan11Features + multiview {
         storage_buffer16_bit_access,
         uniform_and_storage_buffer16_bit_access,
         storage_push_constant16,
         storage_input_output16,
-        multiview,
         multiview_geometry_shader,
         multiview_tessellation_shader,
         variable_pointers_storage_buffer,
@@ -262,8 +264,7 @@ feature_nodes! {
         storage_push_constant16,
         storage_input_output16,
     },
-    PhysicalDeviceMultiviewFeatures {
-        multiview,
+    PhysicalDeviceMultiviewFeatures + multiview {
         multiview_geometry_shader,
         multiview_tessellation_shader,
     },
@@ -442,7 +443,7 @@ mod tests {
         let mut timeline =
             vk::PhysicalDeviceTimelineSemaphoreFeatures::default().timeline_semaphore(true);
         let mut features11 = vk::PhysicalDeviceVulkan11Features::default()
-            .multiview(true)
+            .multiview(false)
             .shader_draw_parameters(true);
         let timeline_ptr =
             (&mut timeline as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>).cast();
@@ -452,7 +453,7 @@ mod tests {
         unsafe { clear_unsupported_features(features11_ptr) };
         assert!(features11.s_type == vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_1_FEATURES);
         assert_eq!(features11.p_next, timeline_ptr);
-        assert_eq!(features11.multiview, vk::FALSE);
+        assert_eq!(features11.multiview, vk::TRUE);
         assert_eq!(features11.shader_draw_parameters, vk::FALSE);
         assert_eq!(timeline.timeline_semaphore, vk::FALSE);
     }

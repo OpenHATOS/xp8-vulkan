@@ -161,7 +161,11 @@ struct PipelineLayout {
 const PUSH_CONSTANT_BYTES: usize = 128;
 /// The UBO with the push constants of a stage. In graphics stages the sizes of
 /// the storage buffers follow, because the shader has no other way to get them.
-const PUSH_UBO_BYTES: usize = PUSH_CONSTANT_BYTES + 4 * STAGE_SSBOS as usize;
+const PUSH_UBO_BYTES: usize = VIEW_INDEX_OFFSET + 4;
+/// The view of a multiview draw follows the buffer sizes.
+const VIEW_INDEX_OFFSET: usize = PUSH_CONSTANT_BYTES + 4 * STAGE_SSBOS as usize;
+/// The views of a multiview subpass. Vulkan asks for 6 or more.
+const MAX_VIEWS: u32 = 6;
 /// Graphics stages read storage buffers through the UBO slots from this one.
 const GRAPHICS_SSBO_BASE: u32 = 17;
 const ZERO_PUSH_CONSTANTS: [u8; PUSH_CONSTANT_BYTES] = [0; PUSH_CONSTANT_BYTES];
@@ -197,6 +201,29 @@ fn push_binding(slot: u32) -> RawBindingMap {
         set: compiler::PUSH_CONSTANT_SET, binding: compiler::PUSH_CONSTANT_BINDING,
         flat_slot: slot, kind: BindingKind::Ubo as u32, sampler_slot: 0,
     }
+}
+
+/// Tells the compiler that a pipeline is for a multiview subpass, and the UBO
+/// that has the view.
+fn view_index_binding(slot: u32) -> RawBindingMap {
+    RawBindingMap { binding: compiler::VIEW_INDEX_BINDING, ..push_binding(slot) }
+}
+
+/// The views in a view mask. Without multiview the mask is 0, and there is one
+/// view with index 0.
+fn views_of(mask: u32) -> impl Iterator<Item = u32> {
+    let mask = mask.max(1);
+    (0..32).filter(move |view| mask >> view & 1 != 0)
+}
+
+/// The rects of a clear in a subpass. With multiview they apply to each view.
+fn view_rects(rects: &[vk::ClearRect], view_mask: u32) -> Vec<vk::ClearRect> {
+    if view_mask == 0 {
+        return rects.to_vec();
+    }
+    views_of(view_mask).flat_map(|view| rects.iter().map(move |rect| vk::ClearRect {
+        rect: rect.rect, base_array_layer: view, layer_count: 1,
+    })).collect()
 }
 
 fn is_push_binding(map: &RawBindingMap) -> bool {
@@ -371,7 +398,9 @@ struct GraphicsPipeline {
     dynamic_viewport: bool,
     dynamic_scissor: bool,
     dynamic_blend_constants: bool,
-    /// `rasterizerDiscardEnable`: draws produce no fragments, so they are skipped.
+    /// Draws have no effect, so they are skipped: with `rasterizerDiscardEnable`,
+    /// or when the vertex shader writes no position. The primitives are then
+    /// undefined, and a vertex shader has no stores.
     discard: bool,
 }
 
@@ -533,6 +562,8 @@ enum CommandOp {
         color_views: Arc<[Option<u64>]>,
         depth_image: Option<u64>,
         depth_view: Option<u64>,
+        /// The views of the subpass, or 0 without multiview.
+        view_mask: u32,
         viewport: Viewport,
         scissor: Scissor,
         viewport_set: bool,
@@ -628,6 +659,7 @@ struct CommandBuffer {
     render_samples: u32,
     render_color_views: Arc<[Option<u64>]>,
     render_depth_view: Option<u64>,
+    render_view_mask: u32,
     bound_graphics_sets: HashMap<u32, BoundDescriptorSet>,
     bound_compute_sets: HashMap<u32, BoundDescriptorSet>,
     push_constants: Option<Arc<PushConstants>>,
@@ -667,6 +699,7 @@ impl CommandBuffer {
         let Some(targets) = self.pending_subpasses.pop_front() else { return };
         self.render_color_views = targets.color_views;
         self.render_depth_view = targets.depth_view;
+        self.render_view_mask = targets.view_mask;
         self.render_image = targets.image;
         self.render_depth = targets.depth;
         self.render_samples = targets.samples;
@@ -677,6 +710,7 @@ impl CommandBuffer {
     fn finish_subpass(&mut self) {
         self.render_color_views = Arc::default();
         self.render_depth_view = None;
+        self.render_view_mask = 0;
         self.render_depth = None;
         self.render_image = None;
         let resolves = std::mem::take(&mut self.render_resolves);
@@ -703,6 +737,7 @@ impl CommandBuffer {
         self.render_samples = 1;
         self.render_color_views = Arc::default();
         self.render_depth_view = None;
+        self.render_view_mask = 0;
         self.bound_graphics_sets.clear();
         self.bound_compute_sets.clear();
         self.push_constants = None;
@@ -863,6 +898,8 @@ struct RenderPass {
     stencil_load_ops: Vec<vk::AttachmentLoadOp>,
     attachment_samples: Vec<u32>,
     subpasses: Vec<Subpass>,
+    /// The views that use each attachment.
+    attachment_views: Vec<u32>,
 }
 
 /// The attachments of one subpass, as indices into the framebuffer.
@@ -872,6 +909,8 @@ struct Subpass {
     resolves: Vec<(u32, u32)>,
     depth_attachment: Option<u32>,
     color_attachments: Vec<u32>,
+    /// One bit for each view, or 0 without multiview.
+    view_mask: u32,
 }
 
 /// The images that one subpass draws to.
@@ -882,6 +921,7 @@ struct SubpassTargets {
     image: Option<u64>,
     depth: Option<u64>,
     samples: u32,
+    view_mask: u32,
     /// The resolves at the end.
     resolves: Vec<ResolveTarget>,
 }
@@ -1618,8 +1658,8 @@ pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size:
             vk::StructureType::PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES => {
                 let props = base as *mut vk::PhysicalDeviceMultiviewProperties<'_>;
                 unsafe {
-                    (*props).max_multiview_view_count = 0;
-                    (*props).max_multiview_instance_index = 0;
+                    (*props).max_multiview_view_count = MAX_VIEWS;
+                    (*props).max_multiview_instance_index = (1 << 27) - 1;
                 }
             }
             vk::StructureType::PHYSICAL_DEVICE_PROTECTED_MEMORY_PROPERTIES => {
@@ -4226,7 +4266,8 @@ unsafe extern "system" fn vkCmdClearAttachments(
         } else { cb.render_depth_view };
         cb.ops.push(CommandOp::ClearAttachmentRects {
             view, attachment: attachment.color_attachment, aspect: attachment.aspect_mask,
-            value: clear_value_words(attachment.clear_value, attachment.aspect_mask), rects: rects.to_vec(),
+            value: clear_value_words(attachment.clear_value, attachment.aspect_mask),
+            rects: view_rects(rects, cb.render_view_mask),
         });
     }
 }
@@ -4387,12 +4428,31 @@ unsafe extern "system" fn vkCmdBlitImage(
 
 /// # Safety
 /// `info` must be a valid `VkRenderPassCreateInfo`.
+/// The view mask of each subpass, or `None` without multiview.
+unsafe fn read_view_masks<'a>(info: &'a vk::RenderPassCreateInfo<'_>) -> Option<&'a [u32]> {
+    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    while let Some(base) = next.as_ref() {
+        if base.s_type == vk::StructureType::RENDER_PASS_MULTIVIEW_CREATE_INFO {
+            let multiview = &*next.cast::<vk::RenderPassMultiviewCreateInfo<'_>>();
+            return (multiview.subpass_count != 0 && !multiview.p_view_masks.is_null())
+                .then(|| std::slice::from_raw_parts(multiview.p_view_masks, multiview.subpass_count as usize));
+        }
+        next = base.p_next;
+    }
+    None
+}
+
 unsafe fn read_subpasses(info: &vk::RenderPassCreateInfo<'_>) -> Result<Vec<Subpass>, vk::Result> {
     let mut subpasses = Vec::with_capacity(info.subpass_count as usize);
     if info.p_subpasses.is_null() {
         return Ok(subpasses);
     }
-    for subpass in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize) {
+    let view_masks = read_view_masks(info).unwrap_or_default();
+    for (index, subpass) in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize).iter().enumerate() {
+        let view_mask = view_masks.get(index).copied().unwrap_or(0);
+        if view_mask >> MAX_VIEWS != 0 {
+            return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
+        }
         let mut resolves = Vec::new();
         let mut depth_attachment = None;
         let mut color_attachments = Vec::new();
@@ -4424,7 +4484,7 @@ unsafe fn read_subpasses(info: &vk::RenderPassCreateInfo<'_>) -> Result<Vec<Subp
                 }
             }
         }
-        subpasses.push(Subpass { resolves, depth_attachment, color_attachments });
+        subpasses.push(Subpass { resolves, depth_attachment, color_attachments, view_mask });
     }
     Ok(subpasses)
 }
@@ -4447,14 +4507,19 @@ fn subpass_targets(
         image,
         depth: depth_view.and_then(image_of),
         samples: source.map_or(1, |image| image.samples),
-        resolves: subpass.resolves.iter().filter_map(|&(color, resolve)| {
+        view_mask: subpass.view_mask,
+        resolves: subpass.resolves.iter().flat_map(|&pair| {
+            views_of(subpass.view_mask).map(move |view| (pair, view))
+        }).filter_map(|((color, resolve), view)| {
             let src = views.get(&view_of(color)?)?;
             let dst = views.get(&view_of(resolve)?)?;
-            Some(ResolveTarget {
-                src: src.image,
-                dst: dst.image,
-                region: resolve_region(src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent),
-            })
+            let mut region = resolve_region(src, images.get(&src.image)?.extent, dst, images.get(&dst.image)?.extent);
+            if subpass.view_mask != 0 {
+                region.src_base_array_layer += view;
+                region.dst_base_array_layer += view;
+                (region.src_layer_count, region.dst_layer_count) = (1, 1);
+            }
+            Some(ResolveTarget { src: src.image, dst: dst.image, region })
         }).collect(),
     }
 }
@@ -4485,12 +4550,14 @@ fn resolve_region(src: &ImageView, src_extent: vk::Extent3D, dst: &ImageView, ds
 
 /// Which attachments a subpass uses. The others keep their contents, whatever
 /// their load operation is.
-unsafe fn used_attachments(info: &vk::RenderPassCreateInfo<'_>) -> Vec<bool> {
-    let mut used = vec![false; info.attachment_count as usize];
+unsafe fn used_attachments(info: &vk::RenderPassCreateInfo<'_>) -> Vec<Option<u32>> {
+    let mut used = vec![None; info.attachment_count as usize];
     if info.p_subpasses.is_null() {
         return used;
     }
-    for subpass in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize) {
+    let view_masks = read_view_masks(info).unwrap_or_default();
+    for (index, subpass) in std::slice::from_raw_parts(info.p_subpasses, info.subpass_count as usize).iter().enumerate() {
+        let view_mask = view_masks.get(index).copied().unwrap_or(0);
         for (references, count) in [
             (subpass.p_input_attachments, subpass.input_attachment_count),
             (subpass.p_color_attachments, subpass.color_attachment_count),
@@ -4502,7 +4569,7 @@ unsafe fn used_attachments(info: &vk::RenderPassCreateInfo<'_>) -> Vec<bool> {
             }
             for reference in std::slice::from_raw_parts(references, count as usize) {
                 if let Some(entry) = used.get_mut(reference.attachment as usize) {
-                    *entry = true; // VK_ATTACHMENT_UNUSED has no entry.
+                    *entry = Some(entry.unwrap_or(0) | view_mask); // VK_ATTACHMENT_UNUSED has no entry.
                 }
             }
         }
@@ -4538,7 +4605,7 @@ unsafe extern "system" fn vkCreateRenderPass(
             vk::SampleCountFlags::TYPE_4 => 4,
             _ => return vk::Result::ERROR_FEATURE_NOT_PRESENT,
         };
-        let load = |op| if used[i] { op } else { vk::AttachmentLoadOp::LOAD };
+        let load = |op| if used[i].is_some() { op } else { vk::AttachmentLoadOp::LOAD };
         attachments.push(load(desc.load_op));
         stencil_load_ops.push(load(desc.stencil_load_op));
         attachment_samples.push(samples);
@@ -4551,7 +4618,10 @@ unsafe extern "system" fn vkCreateRenderPass(
     let id = state.next_handle();
     state.render_passes.insert(
         id,
-        RenderPass { attachments, stencil_load_ops, attachment_samples, subpasses },
+        RenderPass {
+            attachments, stencil_load_ops, attachment_samples, subpasses,
+            attachment_views: used.into_iter().map(Option::unwrap_or_default).collect(),
+        },
     );
     *p_render_pass = vk::RenderPass::from_raw(id);
     vk::Result::SUCCESS
@@ -4704,8 +4774,8 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
         } else { [0; 4] };
         cb.ops.push(CommandOp::ClearAttachmentRects {
             view: Some(*view_id), attachment: 0, aspect, value,
-            rects: vec![vk::ClearRect { rect: info.render_area, base_array_layer: 0,
-                layer_count: fb.layers }],
+            rects: view_rects(&[vk::ClearRect { rect: info.render_area, base_array_layer: 0,
+                layer_count: fb.layers }], rp.attachment_views.get(i).copied().unwrap_or(0)),
         });
     }
     drop(state);
@@ -5264,6 +5334,7 @@ fn graphics_binding_maps(
     layout: &PipelineLayout,
     stage: vk::ShaderStageFlags,
     stage_local: bool,
+    multiview: bool,
 ) -> Result<(Vec<RawBindingMap>, Vec<DescriptorBinding>), vk::Result> {
     let mut bindings = Vec::new();
     let mut descriptors = Vec::new();
@@ -5308,12 +5379,15 @@ fn graphics_binding_maps(
     }
     let push_stages = if stage_local { stage } else { vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT };
     // The sizes of the storage buffers are behind the push constants.
-    if ssbo_next > 0 || layout.push_ranges.iter().any(|range| range.stage_flags.intersects(push_stages))
+    if multiview || ssbo_next > 0 || layout.push_ranges.iter().any(|range| range.stage_flags.intersects(push_stages))
     {
         if ubo_next > 16 {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
         add_binding(push_binding(ubo_next), 1, &mut bindings, &mut descriptors);
+        if multiview {
+            bindings.push(view_index_binding(ubo_next));
+        }
     }
     Ok((bindings, descriptors))
 }
@@ -5458,14 +5532,14 @@ unsafe fn coverage_from_vk(ms: &vk::PipelineMultisampleStateCreateInfo<'_>) -> C
 
 static EMPTY_FRAGMENT_SHADER: &[u8] = include_bytes!("shaders/empty.frag.spv");
 
-/// Whether the subpass of a pipeline has color and depth attachments. An
-/// unknown render pass counts as one that has both.
-unsafe fn subpass_has_color_and_depth(device: &Device, info: &vk::GraphicsPipelineCreateInfo<'_>) -> (bool, bool) {
+/// Whether the subpass of a pipeline has color and depth attachments, and its
+/// view mask. An unknown render pass counts as one that has both.
+unsafe fn pipeline_subpass(device: &Device, info: &vk::GraphicsPipelineCreateInfo<'_>) -> (bool, bool, u32) {
     let state = device.state.lock().unwrap();
     state.render_passes.get(&info.render_pass.as_raw())
         .and_then(|render_pass| render_pass.subpasses.get(info.subpass as usize))
-        .map_or((true, true), |subpass| {
-            (!subpass.color_attachments.is_empty(), subpass.depth_attachment.is_some())
+        .map_or((true, true, 0), |subpass| {
+            (!subpass.color_attachments.is_empty(), subpass.depth_attachment.is_some(), subpass.view_mask)
         })
 }
 
@@ -5500,7 +5574,7 @@ unsafe fn create_single_graphics_pipeline(
     let discard = !info.p_rasterization_state.is_null()
         && (*info.p_rasterization_state).rasterizer_discard_enable != vk::FALSE;
     // Vulkan ignores these pointers, and they can be invalid.
-    let (has_color, has_depth) = subpass_has_color_and_depth(device, info);
+    let (has_color, has_depth, view_mask) = pipeline_subpass(device, info);
     let viewport_state = if !discard { info.p_viewport_state.as_ref() } else { None };
     let multisample_state = if !discard { info.p_multisample_state.as_ref() } else { None };
     let depth_stencil_state = if !discard && has_depth { info.p_depth_stencil_state.as_ref() } else { None };
@@ -5693,8 +5767,8 @@ unsafe fn create_single_graphics_pipeline(
         return Err(vk::Result::ERROR_UNKNOWN);
     };
     let stage_local = stage_descriptor_maps_enabled();
-    let (vs_maps, vs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, stage_local)?;
-    let (fs_maps, fs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, stage_local)?;
+    let (vs_maps, vs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, stage_local, view_mask != 0)?;
+    let (fs_maps, fs_bindings) = graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, stage_local, view_mask != 0)?;
     if settings::get().debug {
         eprintln!("a5vk: graphics VS mappings {vs_maps:?}");
         eprintln!("a5vk: graphics FS mappings {fs_maps:?}");
@@ -5733,6 +5807,7 @@ unsafe fn create_single_graphics_pipeline(
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
     };
+    let writes_position = crate::graphics::writes_position(&vs);
     // Never submit native graphics IBO loads on A508. A stale shim or a
     // shader operation that was not lowered must fail before GPU submission.
     if vs.num_ssbos != 0 || fs.num_ssbos != 0 || vs.has_ssbo || fs.has_ssbo {
@@ -5767,7 +5842,7 @@ unsafe fn create_single_graphics_pipeline(
             dynamic_viewport,
             dynamic_scissor,
             dynamic_blend_constants,
-            discard,
+            discard: discard || !writes_position,
         },
     );
     Ok(vk::Pipeline::from_raw(id))
@@ -5885,6 +5960,7 @@ fn push_graphics_draw(
         color_views: cb.render_color_views.clone(),
         depth_image: cb.render_depth,
         depth_view: cb.render_depth_view,
+        view_mask: cb.render_view_mask,
         viewport,
         scissor,
         viewport_set: cb_viewport || default_vp.is_some(),
@@ -7145,6 +7221,7 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
             render_samples: 1,
             render_color_views: Arc::default(),
             render_depth_view: None,
+            render_view_mask: 0,
             bound_graphics_sets: HashMap::new(),
             bound_compute_sets: HashMap::new(),
             push_constants: None,
@@ -7221,6 +7298,14 @@ unsafe extern "system" fn vkBeginCommandBuffer(
     cb.reset();
     if cb.level == vk::CommandBufferLevel::SECONDARY && !begin.p_inheritance_info.is_null() {
         let inheritance = &*begin.p_inheritance_info;
+        if begin.flags.contains(vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE) {
+            if let Some(device) = cb.device.as_ref() {
+                cb.render_view_mask = device.state.lock().unwrap()
+                    .render_passes.get(&inheritance.render_pass.as_raw())
+                    .and_then(|pass| pass.subpasses.get(inheritance.subpass as usize))
+                    .map_or(0, |subpass| subpass.view_mask);
+            }
+        }
         if !inheritance.framebuffer.is_null() {
             if let Some(device) = cb.device.as_ref() {
                 let state = device.state.lock().unwrap();
@@ -8101,7 +8186,7 @@ fn execute_dispatch(
         .ok_or(vk::Result::ERROR_UNKNOWN)?;
     let shader = &pipeline.shader.compiled;
     let msm = state.msm.clone();
-    let push = prepare_push_ubo(state, shader, &pipeline.bindings, bound_sets, push_constants, Stage::Compute)?;
+    let push = prepare_push_ubo(state, shader, &pipeline.bindings, bound_sets, push_constants, Stage::Compute, 0)?;
 
     let mut ssbo_bindings = Vec::new();
     let mut ssbo_handles = Vec::new();
@@ -8713,7 +8798,12 @@ fn redirect_outside_attributes(
     Some(redirected)
 }
 
-fn push_ubo_bytes(constants: Option<&PushConstants>, stage: Stage, buffer_sizes: &[u32]) -> [u8; PUSH_UBO_BYTES] {
+fn push_ubo_bytes(
+    constants: Option<&PushConstants>,
+    stage: Stage,
+    buffer_sizes: &[u32],
+    view_index: u32,
+) -> [u8; PUSH_UBO_BYTES] {
     let mut bytes = [0; PUSH_UBO_BYTES];
     let (push, sizes) = bytes.split_at_mut(PUSH_CONSTANT_BYTES);
     if let Some(constants) = constants {
@@ -8722,6 +8812,7 @@ fn push_ubo_bytes(constants: Option<&PushConstants>, stage: Stage, buffer_sizes:
     for (word, size) in sizes.chunks_exact_mut(4).zip(buffer_sizes) {
         word.copy_from_slice(&size.to_le_bytes());
     }
+    bytes[VIEW_INDEX_OFFSET..].copy_from_slice(&view_index.to_le_bytes());
     bytes
 }
 
@@ -8750,6 +8841,7 @@ fn prepare_push_ubo(
     bound_sets: &[(u32, BoundDescriptorSet)],
     constants: Option<&PushConstants>,
     stage: Stage,
+    view_index: u32,
 ) -> Result<Option<PushUbo>, vk::Result> {
     let Some(slot) = bindings.iter().find(|binding| is_push_binding(&binding.map))
         .map(|binding| binding.map.flat_slot)
@@ -8771,7 +8863,7 @@ fn prepare_push_ubo(
     } else {
         Default::default()
     };
-    let bytes = push_ubo_bytes(constants, stage, &sizes);
+    let bytes = push_ubo_bytes(constants, stage, &sizes, view_index);
     let backing = if pointer_needed {
         let (gem, addr) = alloc_bo(&state.msm, &state.iova, PUSH_UBO_BYTES as u64, MSM_BO_WC)
             .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
@@ -9145,7 +9237,25 @@ fn attachment_subresource(
     Ok((addr, width, height, pitch, slice_pitch))
 }
 
+/// The part of an attachment view that one view of a multiview draw uses.
+fn view_layer(view: &ImageView, index: u32) -> Result<ImageView, vk::Result> {
+    if index >= view.layer_count {
+        return Err(vk::Result::ERROR_UNKNOWN);
+    }
+    Ok(ImageView { base_array_layer: view.base_array_layer + index, layer_count: view.layer_count - index, ..*view })
+}
+
+/// Run a draw, once for each view of a multiview subpass.
 fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Result> {
+    let CommandOp::Draw { view_mask, .. } = op else { return Ok(()) };
+    if matches!(op, CommandOp::Draw { draw_kind: DrawKind::Indirect { .. }, .. }) {
+        // Its draws come back here one by one.
+        return execute_draw_view(state, op, 0);
+    }
+    views_of(*view_mask).try_for_each(|view| execute_draw_view(state, op, view))
+}
+
+fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -> Result<(), vk::Result> {
     if settings::get().debug {
         eprintln!("a5vk: execute_draw");
     }
@@ -9207,7 +9317,9 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
                 continue; // VK_ATTACHMENT_UNUSED
             }
             let slot = color_targets.get_mut(location).ok_or(vk::Result::ERROR_FEATURE_NOT_PRESENT)?;
-            let view = view_id.map(|id| state.image_views.get(&id).ok_or(vk::Result::ERROR_UNKNOWN)).transpose()?;
+            let view = view_id.map(|id| state.image_views.get(&id).ok_or(vk::Result::ERROR_UNKNOWN))
+                .transpose()?.map(|view| view_layer(view, view_index)).transpose()?;
+            let view = view.as_ref();
             let image_obj = state.images.get(&view.map_or(*image, |view| view.image))
                 .ok_or(vk::Result::ERROR_UNKNOWN)?;
             let bound = image_obj.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -9230,8 +9342,9 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
         if depth_obj.image_type != vk::ImageType::TYPE_2D {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
-        let view = depth_view.and_then(|id| state.image_views.get(&id));
-        let (_, width, height, _, _) = attachment_subresource(depth_obj, 0, view)?;
+        let view = depth_view.and_then(|id| state.image_views.get(&id))
+                .map(|view| view_layer(view, view_index)).transpose()?;
+        let (_, width, height, _, _) = attachment_subresource(depth_obj, 0, view.as_ref())?;
         (width, height, depth_obj.samples)
     } else {
         // Zero-attachment draws (no color and no depth target) currently
@@ -9253,9 +9366,10 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
                 vk::Format::D32_SFLOAT => DepthFormat::D32Sfloat,
                 _ => return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED),
             };
-            let view = depth_view.and_then(|id| state.image_views.get(&id));
+            let view = depth_view.and_then(|id| state.image_views.get(&id))
+                .map(|view| view_layer(view, view_index)).transpose()?;
             let (addr, dw, dh, pitch, array_pitch) =
-                attachment_subresource(depth_obj, depth_bound.gpu_addr, view)?;
+                attachment_subresource(depth_obj, depth_bound.gpu_addr, view.as_ref())?;
             if depth_obj.samples != image_samples
                 || dw < image_width
                 || dh < image_height
@@ -9371,8 +9485,8 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     if state.hazards.cache_dirty() {
         flush_hazards_for_cpu(state, false)?;
     }
-    let vs_push = prepare_push_ubo(state, vs, &pipeline.vs_bindings, sets, push_constants.as_deref(), Stage::Vertex)?;
-    let fs_push = prepare_push_ubo(state, fs, &pipeline.fs_bindings, sets, push_constants.as_deref(), Stage::Fragment)?;
+    let vs_push = prepare_push_ubo(state, vs, &pipeline.vs_bindings, sets, push_constants.as_deref(), Stage::Vertex, view_index)?;
+    let fs_push = prepare_push_ubo(state, fs, &pipeline.fs_bindings, sets, push_constants.as_deref(), Stage::Fragment, view_index)?;
     let uniforms_span = trace::span("draw:uniforms");
     let (vs_ubos, vs_ubo_ptrs, vs_mem_ids, mut short_copies) =
         resolve_stage_ubos(state, &pipeline.vs_bindings, sets, vs, vs_iova, vs_push.as_ref())?;
@@ -11013,6 +11127,7 @@ fn try_gpu_clear_attachment_rects(
             color_views: if is_color { [Some(view_id)].into() } else { Arc::default() },
             depth_image: (!is_color).then_some(image_id),
             depth_view: (!is_color).then_some(view_id),
+            view_mask: 0,
             viewport,
             scissor,
             viewport_set: true,
@@ -12351,8 +12466,8 @@ fn execute_copy_query_pool_results(
 }
 
 // Basic OCCLUSION queries use hardware ZPASS_DONE snapshots accumulated per
-// draw; TIMESTAMP (timestampValidBits == 0) and PIPELINE_STATISTICS remain
-// unsupported and are rejected rather than fabricated.
+// draw. An application can create a TIMESTAMP pool, but not write to it, because
+// timestampValidBits is 0. PIPELINE_STATISTICS is not supported.
 unsafe extern "system" fn vkCreateQueryPool(
     device: vk::Device,
     p_info: *const vk::QueryPoolCreateInfo<'_>,
@@ -12369,10 +12484,7 @@ unsafe extern "system" fn vkCreateQueryPool(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_info;
-    if info.query_type != vk::QueryType::OCCLUSION {
-        return vk::Result::ERROR_FEATURE_NOT_PRESENT;
-    }
-    let qp = match crate::query_pool::QueryPool::new(vk::QueryType::OCCLUSION, info.query_count) {
+    let qp = match crate::query_pool::QueryPool::new(info.query_type, info.query_count) {
         Ok(qp) => qp,
         Err(result) => return result,
     };
@@ -12504,10 +12616,14 @@ unsafe extern "system" fn vkCmdEndQuery(
     if cb.state != CommandBufferState::Recording {
         return;
     }
-    cb.ops.push(CommandOp::EndQuery {
-        pool: pool.as_raw(),
-        query,
-    });
+    let pool = pool.as_raw();
+    cb.ops.push(CommandOp::EndQuery { pool, query });
+    // With multiview a query uses one index for each view. The first one has
+    // the total, which Vulkan allows, and the others are 0.
+    for query in (query + 1..).take(views_of(cb.render_view_mask).count() - 1) {
+        cb.ops.push(CommandOp::BeginQuery { pool, query, _flags: vk::QueryControlFlags::empty() });
+        cb.ops.push(CommandOp::EndQuery { pool, query });
+    }
 }
 unsafe extern "system" fn vkCmdWriteTimestamp(
     _cb: vk::CommandBuffer,
@@ -12964,7 +13080,7 @@ mod tests {
             ]))],
             push_ranges: Vec::new(),
         };
-        let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false).unwrap().0;
+        let maps = graphics_binding_maps(&layout, vk::ShaderStageFlags::VERTEX, false, false).unwrap().0;
         assert_eq!(maps.iter().map(|m| (m.binding, m.flat_slot, m.kind)).collect::<Vec<_>>(),
             [(0, 17, 0), (1, 18, 0), (2, 0, 0), (compiler::PUSH_CONSTANT_BINDING, 1, 0)]);
         if settings::get().compiler_lib.is_some() {
@@ -12995,8 +13111,8 @@ mod tests {
             set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: vec![vk::PushConstantRange { stage_flags: fragment, offset: 0, size: 16 }],
         };
-        let vs = graphics_binding_maps(&layout, vertex, true).unwrap().0;
-        let fs = graphics_binding_maps(&layout, fragment, true).unwrap().0;
+        let vs = graphics_binding_maps(&layout, vertex, true, false).unwrap().0;
+        let fs = graphics_binding_maps(&layout, fragment, true, false).unwrap().0;
         assert_eq!(vs[0].binding, 0);
         assert_eq!(vs[15].flat_slot, 15);
         assert_eq!(fs[0].binding, 16);
@@ -13012,17 +13128,17 @@ mod tests {
         assert!(is_push_binding(&vs[20]));
         assert_eq!(vs[20].flat_slot, 16);
         assert_eq!(vs.len(), 21);
-        assert!(graphics_binding_maps(&layout, vertex, false).is_err());
+        assert!(graphics_binding_maps(&layout, vertex, false, false).is_err());
         let mut excessive = layout.clone();
         Arc::make_mut(&mut excessive.set_layouts[0]).bindings.push(LayoutBinding {
             binding: 40, ty: vk::DescriptorType::UNIFORM_BUFFER, count: 1, stages: fragment,
         });
-        assert!(graphics_binding_maps(&excessive, fragment, true).is_err());
+        assert!(graphics_binding_maps(&excessive, fragment, true, false).is_err());
         let mut excessive = layout.clone();
         Arc::make_mut(&mut excessive.set_layouts[0]).bindings.extend((40..45).map(|binding| LayoutBinding {
             binding, ty: vk::DescriptorType::STORAGE_BUFFER, count: 1, stages: fragment,
         }));
-        assert!(graphics_binding_maps(&excessive, fragment, true).is_err());
+        assert!(graphics_binding_maps(&excessive, fragment, true, false).is_err());
     }
 
     /// One set with `count` descriptors of a type for each of the three stages.
@@ -13048,7 +13164,7 @@ mod tests {
             push_ranges: vec![vk::PushConstantRange { stage_flags: all, offset: 0, size: 16 }],
         };
         for (maps, descriptors) in [
-            graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, true).unwrap(),
+            graphics_binding_maps(&layout, vk::ShaderStageFlags::FRAGMENT, true, false).unwrap(),
             compute_binding_maps(&layout, true).unwrap(),
         ] {
             assert_eq!(maps.iter().map(|m| (m.flat_slot, m.sampler_slot)).collect::<Vec<_>>(),
@@ -13073,11 +13189,11 @@ mod tests {
             let full = layout_with_each_stage(ty, per_stage);
             let over = layout_with_each_stage(ty, per_stage + 1);
             for stage in [vk::ShaderStageFlags::VERTEX, vk::ShaderStageFlags::FRAGMENT] {
-                let maps = graphics_binding_maps(&full, stage, true).unwrap().0;
+                let maps = graphics_binding_maps(&full, stage, true, false).unwrap().0;
                 assert_eq!(maps.iter().filter(|map| !is_push_binding(map)).count() as u32, per_stage);
                 // The push constant UBO also has the sizes of storage buffers.
                 assert_eq!(maps.iter().any(is_push_binding), ty == vk::DescriptorType::STORAGE_BUFFER);
-                assert!(graphics_binding_maps(&over, stage, true).is_err());
+                assert!(graphics_binding_maps(&over, stage, true, false).is_err());
             }
             assert_eq!(compute_binding_maps(&full, true).unwrap().0.len() as u32, per_stage);
             assert!(compute_binding_maps(&over, true).is_err());
@@ -13089,7 +13205,7 @@ mod tests {
         assert!(compute_binding_maps(&layout_with_each_stage(storage, images + 1), true).is_err());
         // Graphics stages read them, and also storage texel buffers, as textures.
         for ty in [storage, vk::DescriptorType::STORAGE_TEXEL_BUFFER] {
-            let (maps, _) = graphics_binding_maps(&layout_with_each_stage(ty, images), vk::ShaderStageFlags::FRAGMENT, true).unwrap();
+            let (maps, _) = graphics_binding_maps(&layout_with_each_stage(ty, images), vk::ShaderStageFlags::FRAGMENT, true, false).unwrap();
             assert_eq!(maps.len() as u32, images);
             assert!(maps.iter().all(|map| map.kind == BindingKind::StorageImage as u32));
         }
@@ -13104,9 +13220,9 @@ mod tests {
             ]))],
             push_ranges: Vec::new(),
         };
-        let (maps, _) = graphics_binding_maps(&layout(8), fragment, true).unwrap();
+        let (maps, _) = graphics_binding_maps(&layout(8), fragment, true, false).unwrap();
         assert_eq!(maps.iter().map(|map| map.flat_slot).collect::<Vec<_>>(), [0, 8, 12]);
-        assert!(graphics_binding_maps(&layout(9), fragment, true).is_err());
+        assert!(graphics_binding_maps(&layout(9), fragment, true, false).is_err());
     }
 
     #[test]
@@ -13135,15 +13251,15 @@ mod tests {
             set_layouts: vec![Arc::new(DescriptorLayout::from(bindings))],
             push_ranges: Vec::new(),
         };
-        let vs = graphics_binding_maps(&layout, vertex, true).unwrap().0;
-        let fs = graphics_binding_maps(&layout, fragment, true).unwrap().0;
+        let vs = graphics_binding_maps(&layout, vertex, true, false).unwrap().0;
+        let fs = graphics_binding_maps(&layout, fragment, true, false).unwrap().0;
         assert_eq!(vs[15].flat_slot, 15);
         assert_eq!(fs[0].flat_slot, 0);
         assert_eq!(fs[15].sampler_slot, 15);
         Arc::make_mut(&mut layout.set_layouts[0]).bindings.push(LayoutBinding {
             binding: 32, ty: vk::DescriptorType::SAMPLER, count: 1, stages: vertex,
         });
-        assert!(graphics_binding_maps(&layout, vertex, true).is_err());
+        assert!(graphics_binding_maps(&layout, vertex, true, false).is_err());
     }
 
     #[test]
@@ -13159,6 +13275,18 @@ mod tests {
     }
 
     #[test]
+    fn the_compiler_reads_the_push_ubo_with_the_same_layout() {
+        let header = include_str!("../../../graphics/a5vk/compiler-shim/a5vk_compiler.h");
+        let value = |name: &str| header.lines()
+            .find_map(|line| line.strip_prefix("#define ")?.strip_prefix(name)?.strip_prefix(' '))
+            .unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(value("A5VK_PUSH_CONSTANT_BYTES"), PUSH_CONSTANT_BYTES.to_string());
+        assert_eq!(value("A5VK_GRAPHICS_SSBO_COUNT"), STAGE_SSBOS.to_string());
+        assert_eq!(value("A5VK_VIEW_INDEX_OFFSET"), "(A5VK_PUSH_CONSTANT_BYTES + 4 * A5VK_GRAPHICS_SSBO_COUNT)");
+        assert_eq!(VIEW_INDEX_OFFSET, 160);
+    }
+
+    #[test]
     fn push_constants_snapshot_per_stage_and_pad_ubo_uploads() {
         let mut constants = Arc::new(PushConstants::default());
         Arc::make_mut(&mut constants).write(vk::ShaderStageFlags::VERTEX, 4, &[1, 2, 3, 4]);
@@ -13168,7 +13296,7 @@ mod tests {
         assert_eq!(&first_draw.bytes[Stage::Vertex as usize][4..8], &[1, 2, 3, 4]);
         assert_eq!(&constants.bytes[Stage::Vertex as usize][4..8], &[5, 6, 7, 8]);
         assert_eq!(&constants.bytes[Stage::Fragment as usize][4..8], &[9, 10, 11, 12]);
-        let push = PushUbo { slot: 0, bytes: push_ubo_bytes(Some(&constants), Stage::Fragment, &[7, 64]), backing: None };
+        let push = PushUbo { slot: 0, bytes: push_ubo_bytes(Some(&constants), Stage::Fragment, &[7, 64], 5), backing: None };
         let upload = push.upload(&compiler::UboRange {
             block: 0, start_bytes: 4, size_bytes: 16, offset_bytes: 32,
         });
@@ -13296,6 +13424,7 @@ mod tests {
             render_samples: 1,
             render_color_views: Arc::default(),
             render_depth_view: None,
+            render_view_mask: 0,
             viewport: Viewport { x: 0.0, y: 0.0, width: 0.0, height: 0.0, min_depth: 0.0, max_depth: 1.0 },
             viewport_set: false,
             scissor: Scissor { x: 0, y: 0, width: 0, height: 0 },
@@ -13326,11 +13455,51 @@ mod tests {
     }
 
     #[test]
+    fn a_multiview_render_pass_keeps_its_views() {
+        let reference = |attachment| vk::AttachmentReference { attachment, layout: vk::ImageLayout::GENERAL };
+        let attachments = [vk::AttachmentDescription::default()
+            .format(vk::Format::R8G8B8A8_UNORM).samples(vk::SampleCountFlags::TYPE_1); 3];
+        let (first, second) = ([reference(0)], [reference(1)]);
+        let subpasses = [
+            vk::SubpassDescription::default().color_attachments(&first),
+            vk::SubpassDescription::default().input_attachments(&first).color_attachments(&second),
+        ];
+        let create = |masks: &[u32]| {
+            let mut multiview = vk::RenderPassMultiviewCreateInfo::default().view_masks(masks);
+            let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses)
+                .push_next(&mut multiview);
+            unsafe { (read_subpasses(&info), used_attachments(&info)) }
+        };
+        let (subpasses, used) = create(&[0b0101, 0b1000]);
+        assert_eq!(subpasses.unwrap().iter().map(|subpass| subpass.view_mask).collect::<Vec<_>>(), [0b0101, 0b1000]);
+        assert_eq!(used, [Some(0b1101), Some(0b1000), None]);
+        assert_eq!(create(&[1 << MAX_VIEWS, 1]).0.unwrap_err(), vk::Result::ERROR_FEATURE_NOT_PRESENT);
+    }
+
+    #[test]
+    fn multiview_clears_and_queries_apply_to_each_view() {
+        let mut cb = test_command_buffer(vk::CommandBufferLevel::PRIMARY);
+        let handle = vk::CommandBuffer::from_raw(&mut *cb as *mut CommandBuffer as u64);
+        cb.render_view_mask = 0b1010;
+        let attachment = vk::ClearAttachment { aspect_mask: vk::ImageAspectFlags::COLOR, ..Default::default() };
+        let rect = vk::ClearRect { layer_count: 1, ..Default::default() };
+        unsafe { vkCmdClearAttachments(handle, 1, &attachment, 1, &rect) };
+        assert!(matches!(&cb.ops[..], [CommandOp::ClearAttachmentRects { rects, .. }]
+            if rects.iter().map(|r| (r.base_array_layer, r.layer_count)).eq([(1, 1), (3, 1)])));
+        cb.ops.clear();
+        unsafe { vkCmdEndQuery(handle, vk::QueryPool::from_raw(9), 4) };
+        assert!(matches!(cb.ops[..], [CommandOp::EndQuery { query: 4, .. },
+            CommandOp::BeginQuery { query: 5, .. }, CommandOp::EndQuery { query: 5, .. }]));
+        assert_eq!(views_of(0).collect::<Vec<_>>(), [0]);
+        assert_eq!(views_of(0b1010).collect::<Vec<_>>(), [1, 3]);
+    }
+
+    #[test]
     fn every_subpass_of_a_render_pass_is_kept() {
         assert_eq!(test_subpasses(), [
-            Subpass { color_attachments: vec![0], resolves: vec![(0, 1)], depth_attachment: None },
-            Subpass { color_attachments: vec![], resolves: vec![], depth_attachment: Some(2) },
-            Subpass { color_attachments: vec![3], resolves: vec![], depth_attachment: Some(2) },
+            Subpass { color_attachments: vec![0], resolves: vec![(0, 1)], depth_attachment: None, view_mask: 0 },
+            Subpass { color_attachments: vec![], resolves: vec![], depth_attachment: Some(2), view_mask: 0 },
+            Subpass { color_attachments: vec![3], resolves: vec![], depth_attachment: Some(2), view_mask: 0 },
         ]);
     }
 
@@ -13364,6 +13533,7 @@ mod tests {
             stencil_load_ops: vec![vk::AttachmentLoadOp::DONT_CARE; samples.len()],
             attachment_samples: samples.to_vec(),
             subpasses: vec![Subpass { resolves, ..Default::default() }],
+            attachment_views: Vec::new(),
         };
         let framebuffer = Framebuffer { attachments: vec![1, 2], attachment_samples: vec![4, 1], layers: 1 };
         assert!(framebuffer.fits(&pass(&[4, 1], vec![])));
@@ -13383,7 +13553,8 @@ mod tests {
             vk::SubpassDescription::default().input_attachments(&input).depth_stencil_attachment(&depth),
         ];
         let info = vk::RenderPassCreateInfo::default().attachments(&attachments).subpasses(&subpasses);
-        assert_eq!(unsafe { used_attachments(&info) }, [false, true, true, true, false, true, false]);
+        let used: Vec<bool> = unsafe { used_attachments(&info) }.iter().map(Option::is_some).collect();
+        assert_eq!(used, [false, true, true, true, false, true, false]);
     }
 
     #[test]
@@ -14180,6 +14351,7 @@ mod tests {
             color_views: Arc::default(),
             depth_image: None,
             depth_view: None,
+            view_mask: 0,
             viewport: Viewport {
                 x: 1.0,
                 y: 2.0,

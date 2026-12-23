@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define A5VK_COMPILER_ABI_VERSION 7
+#define A5VK_COMPILER_ABI_VERSION 8
 /* Reserved synthetic binding for the per-command push-constant UBO. */
 #define A5VK_PUSH_CONSTANT_SET UINT32_MAX
 #define A5VK_PUSH_CONSTANT_BINDING UINT32_MAX
@@ -15,6 +15,10 @@
 /* Graphics stages read storage buffers through these UBO slots. */
 #define A5VK_GRAPHICS_SSBO_BASE 17
 #define A5VK_GRAPHICS_SSBO_COUNT 8
+/* This binding has the slot of the push-constant UBO. It is present when the
+ * pipeline is for a multiview subpass. The view index is behind the sizes. */
+#define A5VK_VIEW_INDEX_BINDING (UINT32_MAX - 1)
+#define A5VK_VIEW_INDEX_OFFSET (A5VK_PUSH_CONSTANT_BYTES + 4 * A5VK_GRAPHICS_SSBO_COUNT)
 
 enum a5vk_stage {
     A5VK_STAGE_VERTEX = 0,
