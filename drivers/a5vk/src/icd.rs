@@ -8331,10 +8331,9 @@ const BATCH_COMMAND_SIZE: u64 = 1 << 20;
 /// the GPU when one submit runs for more than about 500 ms: an a5xx has no
 /// progress check. Freedreno has the same limit for merged submits.
 const MAX_PENDING_BATCH_DRAWS: usize = 128;
-/// More submits than this wait for the GPU.
-const MAX_RUNNING_BATCHES: usize = 8;
-/// Each of these keeps its command buffer of `BATCH_COMMAND_SIZE`.
-const MAX_IDLE_BATCHES: usize = 3;
+/// Submits that the GPU has not completed. Each has its own command buffer of
+/// `BATCH_COMMAND_SIZE`, which the driver keeps for later batches.
+const MAX_RUNNING_BATCHES: usize = 16;
 const FENCE_TIMEOUT_MS: u64 = 5000;
 /// The kernel resets the GPU if a submit takes too long.
 const MAX_BATCH_COPY_BYTES: u64 = 16 << 20;
@@ -8426,9 +8425,6 @@ fn submit_without_wait(
     state_lock: &Arc<Mutex<DeviceState>>,
     state: &mut DeviceState,
 ) -> Result<(), vk::Result> {
-    if state.running_batches >= MAX_RUNNING_BATCHES {
-        return flush_draw_batch(state);
-    }
     let Some(flush) = submit_draw_batch(state)? else { return Ok(()) };
     let fence = flush.submit.fence;
     let next = state.idle_batches.pop().unwrap_or_default();
@@ -8444,19 +8440,31 @@ fn submit_without_wait(
         let result = finish_draw_batch(&mut state, flush, waited);
         let done = std::mem::replace(&mut state.draw_batch, next);
         state.running_batches -= 1;
-        if result.is_ok() && state.idle_batches.len() < MAX_IDLE_BATCHES {
+        if result.is_ok() && state.idle_batches.len() < MAX_RUNNING_BATCHES {
             state.idle_batches.push(done);
         }
     })
 }
 
-/// Submit the batch at a point where the CPU does not need its results.
+/// Submit the batch at a point where the CPU does not need its results. If too
+/// many submits run, first wait until the GPU completes one.
 fn end_draw_batch<'a>(
     lock: &'a Arc<Mutex<DeviceState>>,
     mut state: MutexGuard<'a, DeviceState>,
 ) -> Result<MutexGuard<'a, DeviceState>, vk::Result> {
     if !settings::get().overlaps_submits() {
         return flush_draw_batch_unlocked(lock, state);
+    }
+    while state.running_batches >= MAX_RUNNING_BATCHES {
+        if state.is_device_lost() {
+            return Err(vk::Result::ERROR_DEVICE_LOST);
+        }
+        // A completion changes the count under the lock, then the generation.
+        let executor = state.executor.clone();
+        let generation = executor.generation();
+        drop(state);
+        executor.wait_for_progress(generation);
+        state = lock.lock().unwrap();
     }
     submit_without_wait(lock, &mut state)?;
     Ok(state)
@@ -10321,7 +10329,10 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     };
     if settings::get().pending_barriers {
         let target = (color_writes.first().map(|&(address, _)| address), depth_mem_id);
-        if state.draw_batch.ends_before(target) {
+        // `append_draw_to_batch` also finds a full batch, but only after the
+        // work for this draw, so it must wait for the GPU.
+        let full = state.draw_batch.cmds.len() >= MAX_PENDING_BATCH_DRAWS;
+        if full || state.draw_batch.ends_before(target) {
             if state.draw_can_yield {
                 state.draw_yielded = true;
                 return Ok(());
