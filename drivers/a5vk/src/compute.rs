@@ -696,6 +696,7 @@ mod tests {
             ubo_extents: Default::default(),
             texture_slots_used: 0,
             sampler_slots_used: 0,
+            ssbo_slots_used: 0,
         }
     }
 

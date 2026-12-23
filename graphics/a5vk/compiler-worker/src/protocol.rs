@@ -4,8 +4,8 @@
 use std::io::{self, Read, Write};
 
 pub const MAGIC: [u8; 4] = *b"A5WK";
-pub const PROTOCOL_VERSION: u32 = 5;
-pub const EXPECTED_ABI_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 6;
+pub const EXPECTED_ABI_VERSION: u32 = 9;
 
 pub const STAGE_VERTEX: u32 = 0;
 pub const STAGE_FRAGMENT: u32 = 1;
@@ -140,6 +140,7 @@ pub struct CompiledShaderBlob {
     /// bit can have no descriptor.
     pub texture_slots_used: u32,
     pub sampler_slots_used: u32,
+    pub ssbo_slots_used: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -440,6 +441,7 @@ impl CompileResponse {
                 }
                 push_u32(&mut out, blob.texture_slots_used);
                 push_u32(&mut out, blob.sampler_slots_used);
+                push_u32(&mut out, blob.ssbo_slots_used);
 
                 push_u32(&mut out, blob.code.len() as u32);
                 for &word in &blob.code {
@@ -558,6 +560,7 @@ impl CompileResponse {
                 }
                 let texture_slots_used = read_u32(&mut bytes)?;
                 let sampler_slots_used = read_u32(&mut bytes)?;
+                let ssbo_slots_used = read_u32(&mut bytes)?;
 
                 let code_len = read_u32(&mut bytes)? as usize;
                 if code_len > MAX_CODE_DWORDS {
@@ -673,6 +676,7 @@ impl CompileResponse {
                     ubo_extents,
                     texture_slots_used,
                     sampler_slots_used,
+                    ssbo_slots_used,
                 }))
             }
             1 => {

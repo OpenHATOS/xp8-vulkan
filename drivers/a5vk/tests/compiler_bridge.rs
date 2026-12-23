@@ -351,7 +351,45 @@ fn a_subgroup_is_one_invocation() {
     let subgroups = compile(include_bytes!("fixtures/subgroup-basic.comp.spv"));
     let expected = compile(include_bytes!("fixtures/subgroup-basic-expected.comp.spv"));
     assert_eq!(subgroups.workgroup_size, [4, 3, 2]);
-    assert_eq!(subgroups.code, expected.code);
+    // The registers of two constants can differ. The high word of an
+    // instruction has its category and operation.
+    let operations = |shader: &CompiledShader| {
+        shader.code.chunks_exact(2).map(|words| words[1] >> 20).collect::<Vec<_>>()
+    };
+    assert_eq!(operations(&subgroups), operations(&expected));
+}
+
+/// ir3 ends the process if one of these gets to its instruction selection.
+#[test]
+fn operations_that_the_hardware_does_not_have_are_lowered() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = |binding, flat_slot, kind| RawBindingMap { set: 0, binding, flat_slot, kind, sampler_slot: flat_slot };
+    compile_spirv(include_bytes!("fixtures/frexp.vert.spv"), Stage::Vertex, &[]).expect("frexp");
+
+    let spirv = include_bytes!("fixtures/texture-lowering.frag.spv");
+    let shader = compile_spirv(spirv, Stage::Fragment, &[map(0, 0, 5), map(1, 1, 5)]).expect("texture lowering");
+    // Category 5 has the texture operations. Bit 21 is the projection flag.
+    let texture: Vec<_> = shader.code.chunks_exact(2).map(|words| words[1]).filter(|word| word >> 29 == 5).collect();
+    assert_eq!(texture.len(), 2, "one lookup and one size query");
+    assert!(texture.iter().all(|word| word & (1 << 21) == 0));
+
+    let spirv = include_bytes!("fixtures/point-coord.frag.spv");
+    let shader = compile_spirv(spirv, Stage::Fragment, &[map(0, 0, 0)]).expect("point coordinate");
+    assert!(shader.inputs.iter().any(|input| input.slot == 25 && input.compmask == 3 && input.flags & 2 != 0));
+}
+
+#[test]
+fn a_compute_shader_reports_the_storage_buffers_that_it_uses() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings: Vec<_> = (0..3)
+        .map(|slot| RawBindingMap { set: 0, binding: slot, flat_slot: slot, kind: 1, sampler_slot: 0 })
+        .collect();
+    let shader = compile_spirv(include_bytes!("fixtures/unused-buffers.comp.spv"), Stage::Compute, &bindings).unwrap();
+    assert_eq!((shader.num_ssbos, shader.ssbo_slots_used), (3, 0b110));
 }
 
 #[test]

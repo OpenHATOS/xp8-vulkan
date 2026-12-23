@@ -8219,6 +8219,11 @@ fn execute_dispatch(
         if map.kind != BindingKind::Ssbo as u32 {
             continue;
         }
+        // A slot that the shader does not use can have no descriptor.
+        if map.flat_slot < 32 && shader.ssbo_slots_used & (1 << map.flat_slot) == 0 {
+            ssbo_bindings.push(SsboBinding { addr: 0, size: 0 });
+            continue;
+        }
         let resolved = match resolve_texel_view(
             state, bound_sets, map, binding.array_element, vk::BufferUsageFlags::STORAGE_TEXEL_BUFFER,
         )? {
