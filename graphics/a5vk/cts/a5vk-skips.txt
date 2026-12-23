@@ -13,6 +13,10 @@ dEQP-VK\.pipeline\..*\.bind_point\.graphics_compute\..*
 # vertexPipelineStoresAndAtomics, but not fragmentStoresAndAtomics.
 dEQP-VK\.binding_model\.descriptorset_random\..*\.frag\..*
 
+# The fragment shader writes the result to a storage image, but the test does
+# not check fragmentStoresAndAtomics.
+dEQP-VK\.pipeline\..*\.push_constant\.graphics_pipeline\.overwrite
+
 # The shader declares an rgb10_a2 storage image, but the test does not check
 # shaderStorageImageExtendedFormats. The driver reports that feature as false.
 dEQP-VK\.image\.mismatched_formats\..*_with_rgb10a2(ui)?
