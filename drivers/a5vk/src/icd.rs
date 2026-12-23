@@ -3502,6 +3502,7 @@ unsafe extern "system" fn vkCreateDevice(
         Ok((gem, iova)) => Control { gem, iova, seqno: 0 },
         Err(_) => return vk::Result::ERROR_INITIALIZATION_FAILED,
     };
+    crate::compiler::preload();
     let sync = Arc::new(SyncState::default());
     let executor = QueueExecutor::default();
     let border_words = standard_border_color_table();

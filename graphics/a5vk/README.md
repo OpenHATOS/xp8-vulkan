@@ -173,8 +173,17 @@ sh /tmp/a5vk-runtime-VERSION-aarch64-musl/install-phone.sh --shell   # and the I
 The installer checks the package, copies it beside the installed runtime,
 checks the copy, and replaces `/usr/local/lib/xp8-vulkan` by two renames.
 It prints the name of the preserved previous directory and never deletes
-one. It does not restart the session; a running program keeps the old
-driver until it restarts.
+one. It does not restart the session.
+
+After an install or rollback, restart each application that uses the driver,
+also the shell session. A running application keeps the old driver. That driver
+loads its compiler when the application creates a Vulkan device, so most
+applications continue to work. An application can fail to make new pipelines if:
+
+- it creates its device after the install, but loaded the driver before
+- it uses the compiler worker, which starts again for each compilation
+
+The driver refuses a compiler with another ABI, so there is no incorrect code.
 
 ```sh
 sh install-phone.sh --rollback xp8-vulkan.previous.ID
