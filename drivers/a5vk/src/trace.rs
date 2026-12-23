@@ -9,6 +9,7 @@
 //! for each frame to a file or a local datagram socket; another program can
 //! read and send them. `docs/a5vk-debugging.md` describes the record.
 
+use crate::gpu_time::Pass;
 use crate::settings;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -31,6 +32,9 @@ const BUCKETS: usize = 24;
 /// A trace file does not grow past this size. On the phone it is usually in
 /// memory (`/tmp`).
 const MAX_FILE_BYTES: u64 = 64 << 20;
+
+/// Render passes in one record. The rest of a frame has no pass times.
+const MAX_PASSES: usize = 256;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Stats {
@@ -84,6 +88,8 @@ impl Stats {
 struct Totals {
     spans: BTreeMap<&'static str, Stats>,
     counters: BTreeMap<&'static str, u64>,
+    /// The GPU time of each render pass, in the order in which they ran.
+    passes: Vec<(Pass, u64)>,
 }
 
 impl Totals {
@@ -93,6 +99,19 @@ impl Totals {
         }
         for (name, amount) in &other.counters {
             *self.counters.entry(name).or_insert(0) += amount;
+        }
+        self.passes.extend(&other.passes);
+        self.passes.truncate(MAX_PASSES);
+    }
+
+    fn add_gpu(&mut self, name: &'static str, pass: Option<Pass>, nanos: u64) {
+        self.spans.entry(name).or_default().add(nanos, nanos);
+        let Some(pass) = pass else { return; };
+        // A pass can run in more than one submit.
+        if let Some((_, total)) = self.passes.last_mut().filter(|(last, _)| *last == pass) {
+            *total += nanos;
+        } else if self.passes.len() < MAX_PASSES {
+            self.passes.push((pass, nanos));
         }
     }
 }
@@ -236,6 +255,14 @@ pub fn count(name: &'static str, amount: u64) {
     }
 }
 
+/// Add GPU time that the command stream measured. `pass` is `None` for work
+/// that is not in a render pass.
+pub(crate) fn gpu(name: &'static str, pass: Option<Pass>, nanos: u64) {
+    if enabled() {
+        with_thread(|trace| trace.totals.add_gpu(name, pass, nanos));
+    }
+}
+
 /// One JSON object on one line. Names are literals of this crate and need no
 /// escape.
 fn record_line(pid: u32, frame: u64, end_unix_us: u64, duration_us: u64, totals: &Totals) -> String {
@@ -257,7 +284,12 @@ fn record_line(pid: u32, frame: u64, end_unix_us: u64, duration_us: u64, totals:
         let comma = if index == 0 { "" } else { "," };
         let _ = write!(out, "{comma}\"{name}\":{amount}");
     }
-    out.push_str("}}\n");
+    out.push_str("},\"gpu_passes\":[");
+    for (index, (pass, nanos)) in totals.passes.iter().enumerate() {
+        let comma = if index == 0 { "" } else { "," };
+        let _ = write!(out, "{comma}[{},{},{nanos}]", pass.width, pass.height);
+    }
+    out.push_str("]}\n");
     out
 }
 
@@ -478,7 +510,12 @@ mod tests {
         totals.spans.entry("op:Draw").or_default().add(3000, 1000);
         totals.spans.entry("op:Draw").or_default().add(500, 500);
         totals.spans.entry("vk:QueueSubmit").or_default().add(9000, 5500);
-        totals.counters.insert("passes", 4);
+        totals.counters.insert("passes", 2);
+        let pass = |serial, width, height| Some(Pass { serial, width, height });
+        totals.add_gpu("gpu:graphics", pass(1, 2048, 2048), 1500);
+        totals.add_gpu("gpu:graphics", pass(2, 720, 1280), 4000);
+        totals.add_gpu("gpu:graphics", pass(2, 720, 1280), 1000);
+        totals.add_gpu("gpu:graphics", None, 0);
         totals
     }
 
@@ -495,7 +532,7 @@ mod tests {
         let text = report(&sample(), 2, 32_000_000);
         assert!(text.starts_with("a5vk: opprofile frames=2 wall_ms_per_frame=16.00\n"));
         assert!(text.contains("span op:Draw n_per_frame=1.00 ms_per_frame=0.002 us_each=1.8 self_ms_per_frame=0.001 p95_us=3.0 max_us=3.0\n"), "{text}");
-        assert!(text.ends_with("a5vk: opprofile count passes per_frame=2.0\n"));
+        assert!(text.ends_with("a5vk: opprofile count passes per_frame=1.0\n"));
     }
 
     #[test]

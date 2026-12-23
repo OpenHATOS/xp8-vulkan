@@ -183,7 +183,7 @@ impl Window {
 
 /// The record in the document, so a change of the format fails a test here.
 #[cfg(test)]
-pub const RECORD: &str = r#"{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":4}}"#;
+pub const RECORD: &str = r#"{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"gpu:graphics":[4,6500,6500,4000,{"0":1,"1":2,"3":1}],"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":2},"gpu_passes":[[2048,2048,1500],[720,1280,5000]]}"#;
 
 #[cfg(test)]
 mod tests {
@@ -205,14 +205,14 @@ mod tests {
         assert_eq!((frame["count"].as_str(), frame["sum"].as_f64()), (Some("2"), Some(32000.0)));
         assert_eq!(frame["startTimeUnixNano"], "984000000");
         assert_eq!(frame["timeUnixNano"], "1016000000");
-        let draw = &metrics[1]["histogram"]["dataPoints"][0];
+        let draw = &metrics[1]["histogram"]["dataPoints"][1];
         assert_eq!(draw["attributes"][1]["value"]["stringValue"], "op:Draw");
         assert_eq!((draw["count"].as_str(), draw["sum"].as_f64(), draw["max"].as_f64()), (Some("4"), Some(7.0), Some(3.0)));
         // OTLP needs one more count than bounds.
         assert_eq!(draw["bucketCounts"].as_array().unwrap().len(), draw["explicitBounds"].as_array().unwrap().len() + 1);
         assert_eq!(draw["bucketCounts"][2], "2");
-        assert_eq!(metrics[2]["sum"]["dataPoints"][0]["asDouble"], 3.0);
-        assert_eq!(metrics[3]["sum"]["dataPoints"][0]["asInt"], "8");
+        assert_eq!(metrics[2]["sum"]["dataPoints"][1]["asDouble"], 3.0);
+        assert_eq!(metrics[3]["sum"]["dataPoints"][0]["asInt"], "4");
     }
 
     #[test]
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn bad_records_are_not_used() {
         let mut window = Window::default();
-        for (from, to) in [("\"v\":1", "\"v\":2"), ("\"4\":1", "\"24\":1"), ("\"4\":1", "\"4\":2"), ("\"pid\":7", "\"pid\":-7"), ("}}", "}")] {
+        for (from, to) in [("\"v\":1", "\"v\":2"), ("\"4\":1", "\"24\":1"), ("\"4\":1", "\"4\":2"), ("\"pid\":7", "\"pid\":-7"), ("]]}", "]]")] {
             assert!(RECORD.contains(from));
             window.add(RECORD.replace(from, to).as_bytes());
         }
@@ -241,8 +241,8 @@ mod tests {
         for pid in 0..2000 {
             window.add(RECORD.replace("\"pid\":7", &format!("\"pid\":{pid}")).as_bytes());
         }
-        // Each process has itself, two spans and one counter.
-        assert_eq!(window.processes.len(), MAX_SERIES / 4);
-        assert_eq!(window.rejected, 2000 - MAX_SERIES as u64 / 4);
+        // Each process has itself, three spans and one counter.
+        assert_eq!(window.processes.len(), MAX_SERIES / 5);
+        assert_eq!(window.rejected, 2000 - MAX_SERIES as u64 / 5);
     }
 }
