@@ -10,6 +10,11 @@
 //! Part 2: queue order. A second, empty submission with its own fence is made
 //! after a waiting submission; it must not complete before the first.
 //!
+//! Part 3: fence waits across threads. One thread waits without a timeout. In
+//! the first case the fence is not submitted yet when the wait starts, and
+//! another thread submits it. In the second case the submission waits on the
+//! event, and another thread sets the event.
+//!
 //! A watchdog exits with status 2 if `vkQueueSubmit` has not returned after
 //! 8 s. A second, process-wide watchdog covers the whole run including failure
 //! cleanup (and the caller's `vkQueueWaitIdle`): after 30 s it exits with
@@ -123,6 +128,38 @@ fn expect_timeout(ctx: &Ctx, fence: vk::Fence, what: &str) -> Result<(), String>
     }
 }
 
+/// Wait for `fence` in a second thread, without a timeout, and call `release`
+/// in this thread while that wait is blocked. Returns the time from the end of
+/// `release` to the end of the wait. If the wait never ends, the watchdog of
+/// the process reports it.
+fn wait_in_thread(
+    ctx: &Ctx,
+    fence: vk::Fence,
+    what: &str,
+    release: impl FnOnce() -> Result<(), String>,
+) -> Result<Duration, String> {
+    let device = &ctx.device;
+    let (started, on_start) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let waiter = scope.spawn(move || {
+            let _ = started.send(());
+            let result = unsafe { device.wait_for_fences(&[fence], true, u64::MAX) };
+            (result, Instant::now())
+        });
+        on_start.recv().map_err(|e| format!("{what}: waiting thread: {e}"))?;
+        std::thread::sleep(Duration::from_millis(50));
+        let early = waiter.is_finished();
+        release()?;
+        let released = Instant::now();
+        let (result, ended) = waiter.join().map_err(|_| format!("{what}: the waiting thread panicked"))?;
+        result.map_err(|e| format!("{what}: wait_for_fences returned {e:?}"))?;
+        if early {
+            return Err(format!("{what}: the wait ended before the fence could signal"));
+        }
+        Ok(ended.saturating_duration_since(released))
+    })
+}
+
 pub fn run(ctx: &mut Ctx) -> Result<(), String> {
     // Never disarmed: if the process is still alive 30 s after this point (a hung
     // idle wait or cleanup after a failure), fail instead of hanging forever.
@@ -224,6 +261,27 @@ fn run_inner(ctx: &mut Ctx) -> Result<(), String> {
         .map_err(|e| format!("part 2: fences after vkSetEvent: {e:?}"))?;
     check(MARKER, MARKER, "after whole-size fill")?;
     println!("queue_event: part 2 OK (empty submission ordered after the waiting one)");
+
+    // ---- Part 3: fence waits across threads ----
+    unsafe {
+        ctx.device
+            .reset_fences(&[fence, fence2])
+            .map_err(|e| format!("reset fences: {e:?}"))?;
+        ctx.device.reset_event(event).map_err(|e| format!("reset event: {e:?}"))?;
+        std::ptr::write_bytes(mapped, 0, BUFFER_BYTES as usize);
+    }
+    let took = wait_in_thread(ctx, fence2, "part 3 submit", || {
+        submit(ctx, cb_empty, fence2, "part 3 empty submit").map(|_| ())
+    })?;
+    println!("queue_event: a fence submitted by another thread ended the wait after {took:?}");
+    submit(ctx, cb, fence, "part 3 waiting submit")?;
+    let took = wait_in_thread(ctx, fence, "part 3 event", || {
+        check(0, 0, "part 3 before event")?;
+        unsafe { ctx.device.set_event(event) }.map_err(|e| format!("set event: {e:?}"))
+    })?;
+    println!("queue_event: an event set by another thread ended the wait after {took:?}");
+    check(MARKER, MARKER, "part 3 after fill")?;
+    println!("queue_event: part 3 OK (fence waits across threads)");
 
     unsafe {
         let _ = ctx.device.queue_wait_idle(ctx.queue);
