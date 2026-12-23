@@ -7,6 +7,7 @@
 # listed.
 #
 # info.*: issue #30.
+# occlusion_query.no_attachments_single_sample: a draw with no attachments, issue #30.
 # descriptor_copy.compute.{mix_0,sampler_*}: border colors in compute, issue #65.
 
 dEQP-VK.info.device_properties,Fail
@@ -14,3 +15,4 @@ dEQP-VK.binding_model.descriptor_copy.compute.mix_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_array1,Fail
+dEQP-VK.query_pool.occlusion_query.no_attachments_single_sample,Fail

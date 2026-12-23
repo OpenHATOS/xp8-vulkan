@@ -100,7 +100,7 @@ impl Settings {
             d24s8: unless_zero("A5VK_D24S8"),
             cube_array: unless_zero("A5VK_CUBE_ARRAY"),
             sampled_msaa: unless_zero("A5VK_SAMPLED_MSAA"),
-            occlusion_precise: only_one("A5VK_OCCLUSION_PRECISE"),
+            occlusion_precise: unless_zero("A5VK_OCCLUSION_PRECISE"),
             stage_descriptor_maps: unless_zero("A5VK_STAGE_DESCRIPTOR_MAPS"),
             cache_shader_code: unless_zero("A5VK_CACHE_SHADER_CODE"),
             cache_draw_bos: unless_zero("A5VK_CACHE_DRAW_BOS"),
@@ -158,7 +158,7 @@ mod tests {
             d24s8: true,
             cube_array: true,
             sampled_msaa: true,
-            occlusion_precise: false,
+            occlusion_precise: true,
             stage_descriptor_maps: true,
             cache_shader_code: true,
             cache_draw_bos: true,
@@ -183,8 +183,7 @@ mod tests {
         assert!(with(&[("A5VK_DEBUG", "0")]).debug);
         assert!(!with(&[("A5VK_BC", "0")]).bc);
         assert!(with(&[("A5VK_BC", "")]).bc);
-        assert!(with(&[("A5VK_OCCLUSION_PRECISE", "1")]).occlusion_precise);
-        assert!(!with(&[("A5VK_OCCLUSION_PRECISE", "yes")]).occlusion_precise);
+        assert!(!with(&[("A5VK_OCCLUSION_PRECISE", "0")]).occlusion_precise);
         assert!(with(&[("A5VK_CPU_DEPTH_COPY", "0")]).shader_depth_copy);
         assert!(!with(&[("A5VK_CPU_DEPTH_COPY", "1")]).shader_depth_copy);
         for (value, draws, barriers) in [("0", false, false), ("1", true, true), ("x", true, false)] {
