@@ -284,13 +284,19 @@ mod tests {
             sync.signal_timeline(gate.as_raw(), 1).unwrap();
         })).unwrap();
         f.submit(&[(gate, 1)], &[], vk::Fence::null());
+        let (check, checks) = std::sync::mpsc::channel();
         let present = std::thread::spawn(move || {
-            drop(wait_for_present_turn(device_from_handle(f.device).unwrap(), |_| true));
+            drop(wait_for_present_turn(device_from_handle(f.device).unwrap(), |_| check.send(()).is_ok()));
         });
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!present.is_finished());
+        // Each new check is a wait that ended without a decision to return.
+        for _ in 0..5 {
+            checks.recv_timeout(std::time::Duration::from_secs(10)).expect("the present still waits");
+        }
         device.sync.set_event(u64::MAX).unwrap();
-        bounded(move || present.join().unwrap());
+        bounded(move || {
+            present.join().unwrap();
+            drop(checks);
+        });
         f.destroy();
     }
 
