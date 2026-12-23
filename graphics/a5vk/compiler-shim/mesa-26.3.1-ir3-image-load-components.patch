@@ -1,0 +1,15 @@
+--- a/src/freedreno/ir3/ir3_a4xx.c
++++ b/src/freedreno/ir3/ir3_a4xx.c
+@@ -293,7 +293,11 @@
+          break;
+       }
+    }
+-   ldib->dsts[0]->wrmask = MASK(intr->num_components);
++   /* A5xx writes four components, also if the instruction asks for fewer.
++    * Reserve all of them, or the load overwrites other values.
++    */
++   ldib->dsts[0]->wrmask =
++      MASK(ctx->compiler->gen > 4 ? 4 : intr->num_components);
+    ldib->cat6.iim_val = ncomp;
+    ldib->cat6.d = ncoords;
+    ldib->cat6.type = ir3_get_type_for_image_intrinsic(intr);

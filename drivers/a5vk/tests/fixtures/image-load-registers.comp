@@ -1,0 +1,20 @@
+#version 450
+#extension GL_KHR_memory_scope_semantics : enable
+// An atomic load becomes an image load with one component. The value of the
+// first load stays in a register across it.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, r32ui) uniform coherent uimage2D first;
+layout(set = 0, binding = 1, r32ui) uniform coherent uimage2D second;
+layout(set = 0, binding = 2) buffer Result { uint result[]; };
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 other = ivec2(127) - at;
+    uint index = at.y * 128 + at.x;
+    uint a = imageLoad(first, other).x;
+    memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsImage, gl_SemanticsRelease);
+    imageAtomicStore(second, at, 1u, gl_ScopeDevice, 0, 0);
+    uint b = imageAtomicLoad(second, other, gl_ScopeDevice, 0, 0);
+    memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsImage, gl_SemanticsAcquire);
+    if (b != 0) imageStore(first, at, uvec4(index));
+    if (a != 0) result[index] = 1;
+}
