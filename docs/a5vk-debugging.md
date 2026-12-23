@@ -308,22 +308,11 @@ Host-side implementation before the phone CTS pass:
   the same target has dirty CCU lines; UCHE invalidation remains in every
   graphics/compute stream because clients can write mapped memory directly.
 
-The phone pass runs the targeted `dEQP-VK` subsets only after the installed
-Iced soak ends and the operator approves a phone window:
-
-```sh
-dEQP-VK.api.*
-dEQP-VK.compute.*
-dEQP-VK.draw.*
-dEQP-VK.renderpass.*
-dEQP-VK.texture.*
-dEQP-VK.synchronization.*
-```
-
-Record per-subsystem pass/fail counts and every crash in `docs/worklog.md`;
-for a hang, capture `/sys/class/devcoredump` before releasing it and attach the
-`crashdec` report to the issue. Do not run the conformance pass during an
-active Iced soak or restart the shell session.
+The full must-pass list has run on the phone, over several driver builds; see
+[#9](https://github.com/OpenHATOS/xp8-vulkan/issues/9). Each new phone run still
+needs the operator's approval, and it must not interrupt a running soak or
+restart the shell session. Runs use the script below. For a hang, keep the core
+dump (see above) and attach the `crashdec` report to the issue.
 
 ### Conformance runs with expectation files
 
