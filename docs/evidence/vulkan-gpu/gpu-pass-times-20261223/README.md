@@ -45,3 +45,11 @@ GPU time of each pass, median in ms:
   wait time.
 - A barrier submit takes almost no GPU time, but the CPU waits about 5 ms
   for these submits in each frame of `unlit` and `terrain`.
+
+## Span trees of slow frames
+
+A second build adds `A5VK_TRACE_SLOW_MS`. With a limit of 65 ms, 100 of 221
+frames of `unlit` and all 146 frames of `lit` had a tree, and no frame below the
+limit had one. The total time of each span name in the trees was the same as in
+the span list of its record. The largest record had less than 8 KB. There was no
+GPU fault.

@@ -1,4 +1,5 @@
-//! Adds frame records and writes them as OTLP metrics in JSON.
+//! Adds frame records and writes them as OTLP metrics in JSON. The slowest
+//! frame that has a span tree also becomes an OTLP trace.
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -51,6 +52,44 @@ struct Record {
     duration_us: u64,
     spans: Vec<Span>,
     counts: Vec<(String, u64)>,
+    slow: Option<SlowFrame>,
+}
+
+struct Node {
+    parent: Option<usize>,
+    name: String,
+    /// Relative to the start of the frame. Negative: it started earlier.
+    start_us: i64,
+    end_us: i64,
+    count: u64,
+    total: u64,
+    max: u64,
+}
+
+struct SlowFrame {
+    pid: u64,
+    number: u64,
+    end_us: u64,
+    duration_us: u64,
+    /// Width, height and nanoseconds.
+    passes: Vec<[u64; 3]>,
+    tree: Vec<Node>,
+}
+
+fn parse_node(index: usize, value: &Value) -> Option<Node> {
+    let [parent, name, start, end, count, total, max] = value.as_array()?.as_slice() else { return None };
+    let parent = match parent.as_i64()? {
+        -1 => None,
+        // A parent is always before its nodes.
+        parent => Some(usize::try_from(parent).ok().filter(|parent| *parent < index)?),
+    };
+    Some(Node { parent, name: name.as_str()?.to_owned(), start_us: start.as_i64()?, end_us: end.as_i64()?,
+        count: count.as_u64()?, total: total.as_u64()?, max: max.as_u64()? })
+}
+
+fn parse_pass(value: &Value) -> Option<[u64; 3]> {
+    let [width, height, nanos] = value.as_array()?.as_slice() else { return None };
+    Some([width.as_u64()?, height.as_u64()?, nanos.as_u64()?])
 }
 
 fn parse(data: &[u8]) -> Option<Record> {
@@ -75,13 +114,25 @@ fn parse(data: &[u8]) -> Option<Record> {
     }
     let counts = object("counts")?.iter()
         .map(|(name, amount)| Some((name.clone(), amount.as_u64()?))).collect::<Option<_>>()?;
-    Some(Record { pid: number("pid")?, end_us: number("end_unix_us")?, duration_us: number("dur_us")?, spans, counts })
+    let (pid, end_us, duration_us) = (number("pid")?, number("end_unix_us")?, number("dur_us")?);
+    let slow = match value.get("tree") {
+        None => None,
+        Some(tree) => Some(SlowFrame {
+            pid, number: number("frame")?, end_us, duration_us,
+            passes: value.get("gpu_passes")?.as_array()?.iter().map(parse_pass).collect::<Option<_>>()?,
+            tree: tree.as_array()?.iter().enumerate()
+                .map(|(index, node)| parse_node(index, node)).collect::<Option<_>>()?,
+        }),
+    };
+    Some(Record { pid, end_us, duration_us, spans, counts, slow })
 }
 
 #[derive(Default)]
 pub struct Window {
     processes: BTreeMap<u64, Process>,
     series: usize,
+    /// The slowest frame that has a span tree.
+    slowest: Option<SlowFrame>,
     pub rejected: u64,
 }
 
@@ -101,6 +152,11 @@ impl Window {
             return;
         }
         self.series += new;
+        if let Some(slow) = record.slow {
+            if self.slowest.as_ref().is_none_or(|slowest| slow.duration_us > slowest.duration_us) {
+                self.slowest = Some(slow);
+            }
+        }
         let process = self.processes.entry(record.pid).or_default();
         let start = record.end_us.saturating_sub(record.duration_us);
         process.start_us = if process.frames.count == 0 { start } else { process.start_us.min(start) };
@@ -179,19 +235,110 @@ impl Window {
             "scopeMetrics": [{"scope": {"name": "a5vk-trace-export"}, "metrics": metrics}],
         }]}))
     }
+
+    /// The body of an OTLP trace request for the slowest frame.
+    pub fn to_otlp_trace(&self) -> Option<Value> {
+        let frame = self.slowest.as_ref()?;
+        let start_us = frame.end_us.saturating_sub(frame.duration_us);
+        // Different for each frame of each process.
+        let trace_id = format!("{:08x}{:08x}{:016x}", frame.pid as u32, frame.number as u32, frame.end_us.max(1));
+        let id = |index: usize| format!("{:016x}", index + 1);
+        let nanos = |micros: u64| micros.saturating_mul(1000).to_string();
+        let int = |key: &str, value: u64| json!({"key": key, "value": {"intValue": value.to_string()}});
+        let micros = |key: &str, nanos: u64| json!({"key": key, "value": {"doubleValue": nanos as f64 / 1e3}});
+        let passes: Vec<Value> = frame.passes.iter().map(|[width, height, nanos]| {
+            json!({"stringValue": format!("{width}x{height} {:.3} ms", *nanos as f64 / 1e6)})
+        }).collect();
+        let mut spans = vec![json!({
+            "traceId": trace_id, "spanId": id(0), "name": "frame", "kind": 1,
+            "startTimeUnixNano": nanos(start_us), "endTimeUnixNano": nanos(frame.end_us),
+            "attributes": [int("process.pid", frame.pid), int("a5vk.frame", frame.number),
+                {"key": "a5vk.gpu_passes", "value": {"arrayValue": {"values": passes}}}],
+        })];
+        for (index, node) in frame.tree.iter().enumerate() {
+            let start = start_us.saturating_add_signed(node.start_us);
+            spans.push(json!({
+                "traceId": trace_id, "spanId": id(index + 1), "name": node.name, "kind": 1,
+                "parentSpanId": id(node.parent.map_or(0, |parent| parent + 1)),
+                "startTimeUnixNano": nanos(start),
+                "endTimeUnixNano": nanos(start_us.saturating_add_signed(node.end_us).max(start)),
+                "attributes": [int("a5vk.count", node.count), micros("a5vk.total_us", node.total),
+                    micros("a5vk.max_us", node.max)],
+            }));
+        }
+        Some(json!({"resourceSpans": [{
+            "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "a5vk"}}]},
+            "scopeSpans": [{"scope": {"name": "a5vk-trace-export"}, "spans": spans}],
+        }]}))
+    }
 }
 
 /// The record in the document, so a change of the format fails a test here.
 #[cfg(test)]
 pub const RECORD: &str = r#"{"v":1,"pid":7,"frame":2,"end_unix_us":1000000,"dur_us":16000,"spans":{"gpu:graphics":[4,6500,6500,4000,{"0":1,"1":2,"3":1}],"op:Draw":[2,3500,1500,3000,{"0":1,"2":1}],"vk:QueueSubmit":[1,9000,5500,9000,{"4":1}]},"counts":{"passes":2},"gpu_passes":[[2048,2048,1500],[720,1280,5000]]}"#;
 
+/// The span tree in the document.
+#[cfg(test)]
+pub const TREE: &str = r#""tree":[[-1,"vk:QueueSubmit",1,10,1,9000,9000],[0,"op:Draw",2,9,2,6000,3000],[-1,"vk:QueuePresent",12,15,0,0,0],[2,"msm_wait:other",13,15,1,2000,2000],[-1,"vk:QueueSubmit",1,10,1,9000,9000],[4,"op:Draw",2,9,2,6000,3000],[-1,"vk:QueuePresent",12,15,0,0,0],[6,"msm_wait:other",13,15,1,2000,2000]]"#;
+
+/// The record of a slow frame.
+#[cfg(test)]
+pub fn slow_record() -> String {
+    format!("{},{TREE}}}", RECORD.strip_suffix('}').unwrap())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn the_slowest_frame_becomes_a_trace() {
+        let mut window = Window::default();
+        window.add(RECORD.as_bytes());
+        assert!(window.to_otlp_trace().is_none());
+        window.add(slow_record().as_bytes());
+        window.add(slow_record().replace("16000", "18000").replace("\"frame\":2", "\"frame\":3").as_bytes());
+        window.add(slow_record().replace("16000", "17000").as_bytes());
+        assert_eq!(window.rejected, 0);
+        let body = window.to_otlp_trace().unwrap();
+        let spans = body["resourceSpans"][0]["scopeSpans"][0]["spans"].as_array().unwrap();
+        assert_eq!(spans.len(), 9);
+        assert_eq!((&spans[0]["name"], &spans[0]["startTimeUnixNano"], &spans[0]["endTimeUnixNano"]),
+            (&json!("frame"), &json!("982000000"), &json!("1000000000")));
+        assert_eq!(spans[0]["attributes"][1]["value"]["intValue"], "3");
+        assert_eq!(spans[0]["attributes"][2]["value"]["arrayValue"]["values"][1]["stringValue"], "720x1280 0.005 ms");
+        // The draws are in the submit, which is in the frame.
+        assert_eq!((&spans[2]["name"], &spans[2]["parentSpanId"]), (&json!("op:Draw"), &spans[1]["spanId"]));
+        assert_eq!(spans[1]["parentSpanId"], spans[0]["spanId"]);
+        assert_eq!((&spans[2]["startTimeUnixNano"], &spans[2]["endTimeUnixNano"]), (&json!("982002000"), &json!("982009000")));
+        assert_eq!(spans[2]["attributes"][0]["value"]["intValue"], "2");
+        // The second thread has its own nodes.
+        assert_eq!(spans[6]["parentSpanId"], spans[5]["spanId"]);
+        for span in spans {
+            assert_eq!((span["traceId"].as_str().unwrap().len(), span["spanId"].as_str().unwrap().len()), (32, 16));
+        }
+    }
+
+    #[test]
+    fn bad_trees_are_not_used() {
+        let mut window = Window::default();
+        for (from, to) in [("[0,\"op:Draw\"", "[1,\"op:Draw\""), ("[0,\"op:Draw\"", "[-2,\"op:Draw\""),
+            (",1,2000,2000]", ",1,2000]"), ("\"tree\":[", "\"tree\":[7,")] {
+            assert!(slow_record().contains(from));
+            window.add(slow_record().replace(from, to).as_bytes());
+        }
+        assert_eq!(window.rejected, 4);
+        // A span from the frame before starts before the frame. No overflow.
+        window.add(slow_record().replace("\"op:Draw\",2,", "\"op:Draw\",-9223372036854775808,").as_bytes());
+        assert_eq!(window.rejected, 4);
+        let body = window.to_otlp_trace().unwrap();
+        assert_eq!(body["resourceSpans"][0]["scopeSpans"][0]["spans"][2]["startTimeUnixNano"], "0");
+    }
+
+    #[test]
     fn the_test_record_is_the_documented_one() {
         assert!(include_str!("../../../docs/a5vk-debugging.md").contains(RECORD));
+        assert!(include_str!("../../../docs/a5vk-debugging.md").contains(TREE));
     }
 
     #[test]

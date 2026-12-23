@@ -19,6 +19,7 @@ pub struct Settings {
     pub op_profile: bool,
     pub op_profile_frames: u64,
     pub trace: Option<PathBuf>,
+    pub trace_slow_ms: Option<u64>,
     pub dump_dir: Option<PathBuf>,
     pub devcoredump_root: PathBuf,
     pub frame_log: Option<PathBuf>,
@@ -87,6 +88,7 @@ impl Settings {
                 .filter(|frames| *frames > 0)
                 .unwrap_or(30),
             trace: path("A5VK_TRACE").filter(|path| !path.as_os_str().is_empty()),
+            trace_slow_ms: text("A5VK_TRACE_SLOW_MS").and_then(|value| value.trim().parse().ok()),
             dump_dir: path("A5VK_DUMP_DIR"),
             devcoredump_root: path("A5VK_DEVCOREDUMP_ROOT")
                 .unwrap_or_else(|| "/sys/class/devcoredump".into()),
@@ -147,6 +149,7 @@ mod tests {
             op_profile: false,
             op_profile_frames: 30,
             trace: None,
+            trace_slow_ms: None,
             dump_dir: None,
             devcoredump_root: "/sys/class/devcoredump".into(),
             frame_log: None,
@@ -199,6 +202,8 @@ mod tests {
         assert_eq!(with(&[("A5VK_OP_PROFILE_FRAMES", "0")]).op_profile_frames, 30);
         assert_eq!(with(&[("A5VK_OP_PROFILE_FRAMES", "5")]).op_profile_frames, 5);
         assert_eq!(with(&[("A5VK_COMPILER_WORKER", "")]).compiler_worker, None);
+        assert_eq!(with(&[("A5VK_TRACE_SLOW_MS", "33")]).trace_slow_ms, Some(33));
+        assert_eq!(with(&[("A5VK_TRACE_SLOW_MS", "-1")]).trace_slow_ms, None);
         for (value, ms) in [("bad", 10_000), (" 2500 ", 2500), ("1", 100), ("999999999", 300_000)] {
             assert_eq!(with(&[("A5VK_COMPILER_TIMEOUT_MS", value)]).compiler_timeout, Duration::from_millis(ms));
         }
