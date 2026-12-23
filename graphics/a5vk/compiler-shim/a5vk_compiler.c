@@ -1047,7 +1047,9 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
      * private globals, otherwise their derefs still count as separate uses.
      * Initialize globals once at entry to the shader, after inlining. */
     nir_remove_non_entrypoints(nir);
-    NIR_PASS(progress, nir, nir_lower_variable_initializers, nir_var_shader_temp);
+    /* Outputs can also have an initial value. */
+    NIR_PASS(progress, nir, nir_lower_variable_initializers,
+             nir_var_shader_temp | nir_var_shader_out);
     NIR_PASS(progress, nir, nir_opt_copy_prop);
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     NIR_PASS(progress, nir, nir_opt_deref);

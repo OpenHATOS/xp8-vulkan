@@ -17,9 +17,11 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, TryLockError};
 use ash::vk;
 use ash::vk::Handle as _;
 
+use crate::buffer_copy;
 use crate::clear;
 use crate::compiler::{self, compile_spirv_specialized, BindingKind, RawBindingMap, Stage};
 use crate::compute::{
+    self,
     UboData,
     emit_compute_with_descriptors, emit_compute_with_descriptors_and_border, ComputeJob,
     SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload,
@@ -137,6 +139,7 @@ struct DeviceState {
     depth_upload_vs: Option<Arc<PipelineShader>>,
     depth_upload_fs: Option<Arc<PipelineShader>>,
     depth_readback_cs: Option<Arc<PipelineShader>>,
+    buffer_copy_cs: Option<Arc<PipelineShader>>,
     command_pools: HashMap<u64, CommandPool>,
     swapchains: HashMap<u64, Swapchain>,
     control: Option<Control>,
@@ -628,11 +631,14 @@ fn op_span_name(op: &CommandOp) -> &'static str {
 }
 
 /// Whether draws that wait in the batch can stay there while `op` runs. A
-/// pending barrier only changes state that the next draw reads on the CPU.
-fn stays_in_draw_batch(op: &CommandOp, pending_barriers: bool) -> bool {
+/// pending barrier only changes state that the next draw reads on the CPU. A
+/// copy on the GPU goes into the batch, and so does a clear, which is a draw.
+fn stays_in_draw_batch(op: &CommandOp, settings: &settings::Settings) -> bool {
     match op {
+        CommandOp::CopyBuffer { regions, .. } => settings.gpu_buffer_copies && is_gpu_copy(regions),
+        CommandOp::ClearAttachmentRects { .. } => !settings.cpu_clear,
         CommandOp::Draw { .. } | CommandOp::TracePass { .. } => true,
-        CommandOp::Barrier { .. } => pending_barriers,
+        CommandOp::Barrier { .. } => settings.pending_barriers,
         _ => false,
     }
 }
@@ -3224,6 +3230,12 @@ struct DrawBatch {
     /// The target of the last draw, and the pixels of all targets so far.
     target: Option<DrawTarget>,
     target_pixels: u64,
+    /// Bytes that copies in this batch write. The CPU cannot read them before
+    /// the batch is complete.
+    copied_bytes: u64,
+    /// Code that the driver does not keep, because `A5VK_CACHE_SHADER_CODE`
+    /// is off.
+    code: Vec<Arc<ShaderCode>>,
 }
 
 /// The address of the first color target and the depth memory of a draw.
@@ -3488,6 +3500,7 @@ unsafe extern "system" fn vkCreateDevice(
         depth_upload_vs: None,
         depth_upload_fs: None,
         depth_readback_cs: None,
+        buffer_copy_cs: None,
         command_pools: HashMap::new(),
         swapchains: HashMap::new(),
         control: Some(control),
@@ -5688,14 +5701,19 @@ unsafe fn specialization_words(
     if info.map_entry_count == 0 {
         return Ok(Vec::new());
     }
-    if info.p_map_entries.is_null() || info.p_data.is_null() {
+    if info.p_map_entries.is_null() {
         return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
     }
     let entries = std::slice::from_raw_parts(info.p_map_entries, info.map_entry_count as usize);
     let mut words = Vec::new();
     for entry in entries {
+        // Vulkan sets the size only for constants that the shader has. An
+        // entry with another size, for example 0, is for no constant.
+        if !matches!(entry.size, 1 | 2 | 4 | 8) {
+            continue;
+        }
         let offset = entry.offset as usize;
-        if !matches!(entry.size, 1 | 2 | 4 | 8)
+        if info.p_data.is_null()
             || offset.checked_add(entry.size).is_none_or(|end| end > info.data_size)
         {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
@@ -8262,6 +8280,8 @@ const BATCH_COMMAND_SIZE: u64 = 1 << 20;
 /// the GPU when one submit runs for more than about 500 ms: an a5xx has no
 /// progress check. Freedreno has the same limit for merged submits.
 const MAX_PENDING_BATCH_DRAWS: usize = 128;
+/// The kernel resets the GPU if a submit takes too long.
+const MAX_BATCH_COPY_BYTES: u64 = 16 << 20;
 
 /// The same limit for the work of the draws: a batch with this many pixels
 /// does not continue in another target. Two large passes are never in one
@@ -8357,6 +8377,7 @@ fn flush_draw_batch_unlocked<'a>(
 /// A submitted draw batch, and what to do after the wait.
 struct DrawFlush {
     submit: InFlight,
+    _code: Vec<Arc<ShaderCode>>,
     post: Vec<PostDraw>,
     batch: DrawBatch,
 }
@@ -8376,9 +8397,11 @@ fn submit_draw_batch(state: &mut DeviceState) -> Result<Option<DrawFlush>, vk::R
     let post = std::mem::take(&mut batch.post);
     let marks = std::mem::take(&mut batch.marks);
     batch.offset = 0;
+    batch.copied_bytes = 0;
     batch.forget_targets();
     let submit = submit_marked(state, "graphics", &msm, &bos, &cmds, &marks)?;
-    Ok(Some(DrawFlush { submit, post, batch }))
+    let code = std::mem::take(&mut batch.code);
+    Ok(Some(DrawFlush { submit, _code: code, post, batch }))
 }
 
 fn finish_draw_batch(
@@ -8386,7 +8409,7 @@ fn finish_draw_batch(
     flush: DrawFlush,
     waited: std::io::Result<()>,
 ) -> Result<(), vk::Result> {
-    let DrawFlush { submit, post, batch } = flush;
+    let DrawFlush { submit, _code, post, batch } = flush;
     finish_submit(state, &submit, waited)?;
     for p in post {
         if p.occlusion_active {
@@ -8410,12 +8433,21 @@ fn finish_draw_batch(
     Ok(())
 }
 
+/// Complete the copies in the batch before the CPU reads a buffer.
+fn finish_buffer_copies(state: &mut DeviceState) -> Result<(), vk::Result> {
+    if state.draw_batch.copied_bytes == 0 {
+        return Ok(());
+    }
+    flush_draw_batch(state)
+}
+
 fn read_buffer_bytes(
-    state: &DeviceState,
+    state: &mut DeviceState,
     buffer_id: u64,
     offset: u64,
     size: u64,
 ) -> Result<Vec<u8>, vk::Result> {
+    finish_buffer_copies(state)?;
     let buffer = state.buffers.get(&buffer_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
     let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
     let end = offset
@@ -8850,12 +8882,114 @@ fn execute_update_buffer(
     .map_err(|_| vk::Result::ERROR_UNKNOWN)
 }
 
+fn is_gpu_copy(regions: &[CopyRegion]) -> bool {
+    regions.iter().all(|r| buffer_copy::is_word_copy(r.src_offset, r.dst_offset, r.size))
+}
+
+fn ensure_buffer_copy_shader(state: &mut DeviceState) -> Result<Arc<PipelineShader>, vk::Result> {
+    if let Some(shader) = &state.buffer_copy_cs {
+        return Ok(shader.clone());
+    }
+    let binding = |binding, kind: BindingKind, flat_slot| RawBindingMap {
+        set: 0, binding, flat_slot, kind: kind as u32, sampler_slot: 0,
+    };
+    let bindings = [
+        binding(0, BindingKind::Ubo, 0), binding(1, BindingKind::Ssbo, 0), binding(2, BindingKind::Ssbo, 1),
+    ];
+    let compiled = compiler::compile_spirv_entry(
+        include_bytes!("shaders/buffer_copy.comp.spv"), Stage::Compute, &bindings, "main",
+    ).map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
+    let shader = PipelineShader::new(compiled);
+    state.buffer_copy_cs = Some(shader.clone());
+    Ok(shader)
+}
+
+/// Add one part of a buffer copy to the batch. `src` and `dst` are the handles
+/// of the memory.
+fn append_buffer_copy(
+    state: &mut DeviceState,
+    step: &buffer_copy::Step,
+    src: u32,
+    dst: u32,
+) -> Result<(), vk::Result> {
+    let action = state.hazards.before_cpu_access(true);
+    let control = state.control.as_mut().ok_or(vk::Result::ERROR_INITIALIZATION_FAILED)?;
+    control.seqno = control.seqno.wrapping_add(1).max(1);
+    let (control_handle, control_addr, seqno) = (control.gem.handle(), control.iova, control.seqno);
+    let mut b = Pm4Builder::new();
+    b.append_stream(&transfer::emit_cache_barrier(action, control_addr, seqno)
+        .map_err(|_| vk::Result::ERROR_UNKNOWN)?);
+    let mut bos = vec![
+        (control_handle, MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE),
+        (src, MSM_SUBMIT_BO_READ),
+        (dst, MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE),
+    ];
+    let mut code = None;
+    match *step {
+        buffer_copy::Step::CommandProcessor { src, dst, words } => {
+            buffer_copy::emit_command_processor_copy(&mut b, src, dst, words)
+                .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
+        }
+        buffer_copy::Step::Dispatch(copy) => {
+            let shader = ensure_buffer_copy_shader(state)?;
+            let gpu_code = shader.gpu_code(state)?;
+            let params: Vec<u8> = copy.params.iter().flat_map(|word| word.to_le_bytes()).collect();
+            // The shader has its parameters in constants, so it needs no
+            // address of the uniform block.
+            let stream = compute::emit_compute(&ComputeJob {
+                shader: &shader.compiled,
+                code_addr: gpu_code.iova,
+                grid: [copy.groups, 1, 1],
+                ssbos: &[copy.src, copy.dst],
+                ubo_uploads: &build_inline_ubo_uploads(&shader.compiled, &params)?,
+                ubo_ptrs: &build_inline_ubo_ptrs(&shader.compiled, gpu_code.iova, 0),
+                control_addr,
+                seqno,
+                gpu_id: state._info.gpu_id as u32,
+            }).map_err(|_| vk::Result::ERROR_UNKNOWN)?;
+            b.append_stream(&stream.dwords);
+            bos.push((gpu_code.gem.handle(), MSM_SUBMIT_BO_READ));
+            code = Some(gpu_code);
+        }
+    }
+    let stream = b.into_dwords();
+    diagnostics::dump_command_stream("copy", &stream);
+    let msm = state.msm.clone();
+    let (offset, command_idx) = append_draw_to_batch(state, &msm, &stream, settings::get().cache_draw_bos)?;
+    let pass = state.current_pass;
+    let batch = &mut state.draw_batch;
+    for (handle, flags) in bos {
+        submit_bo_map(&mut batch.bos, handle, flags);
+    }
+    if trace::enabled() {
+        batch.mark(pass);
+    }
+    batch.cmds.push(DrmMsmGemSubmitCmd {
+        kind: MSM_SUBMIT_CMD_BUF,
+        submit_idx: command_idx,
+        submit_offset: offset as u32,
+        size: (stream.len() * 4) as u32,
+        pad: 0,
+        nr_relocs: 0,
+        relocs: 0,
+    });
+    batch.code.extend(code);
+    batch.copied_bytes += step.bytes();
+    if batch.copied_bytes >= MAX_BATCH_COPY_BYTES {
+        flush_draw_batch(state)?;
+    }
+    Ok(())
+}
+
 fn execute_copy_buffer(
     state: &mut DeviceState,
     src_id: u64,
     dst_id: u64,
     regions: &[CopyRegion],
 ) -> Result<(), vk::Result> {
+    if settings::get().gpu_buffer_copies && is_gpu_copy(regions) {
+        return copy_buffer_on_gpu(state, src_id, dst_id, regions);
+    }
     {
         let _span = trace::span("flush:copy_buffer_hazard");
         flush_hazards_for_cpu(state, true)?;
@@ -8895,6 +9029,37 @@ fn execute_copy_buffer(
             .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
         write_gem_range(&dst_mem.gem, dst_range, &bytes)
             .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
+    }
+    Ok(())
+}
+
+fn copy_buffer_on_gpu(
+    state: &mut DeviceState,
+    src_id: u64,
+    dst_id: u64,
+    regions: &[CopyRegion],
+) -> Result<(), vk::Result> {
+    let bound = |id: u64| {
+        let buffer = state.buffers.get(&id).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let bound = buffer.memory.ok_or(vk::Result::ERROR_UNKNOWN)?;
+        let memory = state.memories.get(&bound.memory).ok_or(vk::Result::ERROR_UNKNOWN)?;
+        Ok((memory.gem.handle(), memory.iova, bound.offset, memory.size))
+    };
+    let (src, dst) = (bound(src_id)?, bound(dst_id)?);
+    let address = |(_, base, bound, memory_size): (u32, u64, u64, u64), offset: u64, size: u64| {
+        bound.checked_add(offset)
+            .filter(|start| start.checked_add(size).is_some_and(|end| end <= memory_size))
+            .map(|start| base + start)
+            .ok_or(vk::Result::ERROR_UNKNOWN)
+    };
+    for region in regions {
+        let src_address = address(src, region.src_offset, region.size)?;
+        let dst_address = address(dst, region.dst_offset, region.size)?;
+        trace::count("copy_buffer_bytes", region.size);
+        trace::count("copy_buffer_regions", 1);
+        for step in buffer_copy::steps(src_address, dst_address, region.size) {
+            append_buffer_copy(state, &step, src.0, dst.0)?;
+        }
     }
     Ok(())
 }
@@ -9199,7 +9364,7 @@ fn gpu_ubo_data(descriptor: &ResolvedBuffer, range: &compiler::UboRange) -> Opti
 }
 
 fn buffer_ubo_upload(
-    state: &DeviceState,
+    state: &mut DeviceState,
     descriptor: &ResolvedBuffer,
     range: &compiler::UboRange,
 ) -> Result<UboUpload, vk::Result> {
@@ -9217,6 +9382,7 @@ fn buffer_ubo_upload(
             return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data });
         }
     }
+    finish_buffer_copies(state)?;
     let copy_len = u64::from(range.size_bytes).min(available);
     let memory = state.memories.get(&descriptor.memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
     let reuse_mapping = settings::get().reuse_ubo_mappings;
@@ -9359,7 +9525,7 @@ fn prepare_push_ubo(
 }
 
 fn resolve_stage_ubos(
-    state: &DeviceState,
+    state: &mut DeviceState,
     bindings: &[DescriptorBinding],
     bound_sets: &[(u32, BoundDescriptorSet)],
     shader: &compiler::CompiledShader,
@@ -9423,7 +9589,7 @@ fn resolve_stage_ubos(
 /// to its extent of each block. If the descriptor is smaller, point the shader
 /// to a copy that has zeros after the end of the descriptor.
 fn copy_short_ubos(
-    state: &DeviceState,
+    state: &mut DeviceState,
     shader: &compiler::CompiledShader,
     resolved: &mut [(u32, ResolvedBuffer)],
 ) -> Result<Vec<Gem>, vk::Result> {
@@ -11592,6 +11758,9 @@ fn try_gpu_clear_attachment_rects(
             if !result? {
                 return Ok(false);
             }
+            if state.draw_yielded {
+                break;
+            }
         }
         return Ok(true);
     }
@@ -11654,6 +11823,9 @@ fn try_gpu_clear_attachment_rects(
         let draw_res = execute_draw(state, &op);
         state.active_occlusion_query = saved_query;
         draw_res?;
+        if state.draw_yielded {
+            break; // The caller repeats the clear.
+        }
     }
     Ok(true)
 }
@@ -11676,6 +11848,7 @@ fn execute_clear_attachment_rects(
     }
     drop(gpu_clear_span);
     let _cpu_clear_span = trace::span("clear:cpu");
+    flush_draw_batch(state)?;
     flush_hazards_for_cpu(state, true).map_err(|e| {
         if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects flush failed: {}", e.as_raw());
@@ -12122,7 +12295,7 @@ fn execute_submissions(
         for ops in commands {
             state.active_occlusion_query = None;
             for op in ops {
-                if !stays_in_draw_batch(&op, settings::get().pending_barriers) {
+                if !stays_in_draw_batch(&op, settings::get()) {
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
                     }
@@ -12226,7 +12399,19 @@ fn execute_submissions(
                     }
                     CommandOp::ClearAttachmentRects { view, aspect, value, rects, .. } => {
                         let Some(view) = view else { continue; };
-                        if let Err(result) = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects) {
+                        // A clear has the same result when it runs again, so
+                        // it can stop at any of its draws.
+                        state.draw_can_yield = settings::get().async_submit;
+                        let mut cleared = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects);
+                        state.draw_can_yield = false;
+                        if std::mem::take(&mut state.draw_yielded) {
+                            state = match flush_draw_batch_unlocked(state_lock, state) {
+                                Ok(state) => state,
+                                Err(result) => return result,
+                            };
+                            cleared = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects);
+                        }
+                        if let Err(result) = cleared {
                             if settings::get().debug {
                                 eprintln!("a5vk: execute_clear_attachment_rects failed: {}", result.as_raw());
                             }
@@ -13566,14 +13751,40 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
 
 #[cfg(test)]
 mod tests {
+    /// The default settings with these variables.
+    fn settings_with(variables: &[(&str, &str)]) -> settings::Settings {
+        settings::Settings::read(|name| {
+            variables.iter().find(|(variable, _)| *variable == name).map(|(_, value)| value.into())
+        })
+    }
+
     #[test]
-    fn a_pending_barrier_stays_in_the_draw_batch() {
+    fn some_operations_stay_in_the_draw_batch() {
+        let on = settings_with(&[]);
         let barrier = CommandOp::Barrier { images: Vec::new(), cache: CacheAction::default() };
-        assert!(stays_in_draw_batch(&barrier, true));
-        assert!(!stays_in_draw_batch(&barrier, false));
+        assert!(stays_in_draw_batch(&barrier, &on));
+        assert!(!stays_in_draw_batch(&barrier, &settings_with(&[("A5VK_PENDING_BARRIERS", "0")])));
+        let clear = CommandOp::ClearAttachmentRects {
+            view: None, attachment: 0, aspect: vk::ImageAspectFlags::COLOR, value: [0; 4], rects: Vec::new(),
+        };
+        assert!(stays_in_draw_batch(&clear, &on));
+        assert!(!stays_in_draw_batch(&clear, &settings_with(&[("A5VK_CPU_CLEAR", "1")])));
         // Work on the CPU always ends the batch.
         let fill = CommandOp::FillBuffer { buffer: 1, offset: 0, size: 4, value: 0 };
-        assert!(!stays_in_draw_batch(&fill, true));
+        assert!(!stays_in_draw_batch(&fill, &on));
+    }
+
+    #[test]
+    fn a_copy_of_words_stays_in_the_draw_batch() {
+        let copy = |sizes: &[u64]| CommandOp::CopyBuffer {
+            src: 1, dst: 2,
+            regions: sizes.iter().map(|&size| CopyRegion { src_offset: 4, dst_offset: 8, size }).collect(),
+        };
+        let on = settings_with(&[]);
+        assert!(stays_in_draw_batch(&copy(&[4, 65536]), &on));
+        assert!(!stays_in_draw_batch(&copy(&[4, 65536]), &settings_with(&[("A5VK_GPU_BUFFER_COPIES", "0")])));
+        // The CPU copies all regions if one is not in words.
+        assert!(!stays_in_draw_batch(&copy(&[4, 5]), &on));
     }
 
     #[test]
@@ -14520,6 +14731,13 @@ mod tests {
         let truncated = vk::SpecializationInfo::default().map_entries(&entries).data(&data[..13]);
         assert!(unsafe { specialization_words(&truncated) }.is_err());
         assert!(unsafe { specialization_words(std::ptr::null()) }.unwrap().is_empty());
+        // Entries for constants that the shader does not have.
+        let unused = [vk::SpecializationMapEntry { constant_id: 5, offset: 0, size: 0 }];
+        let no_data = vk::SpecializationInfo::default().map_entries(&unused);
+        assert!(unsafe { specialization_words(&no_data) }.unwrap().is_empty());
+        let used = [vk::SpecializationMapEntry { constant_id: 5, offset: 0, size: 4 }];
+        let no_data = vk::SpecializationInfo::default().map_entries(&used);
+        assert!(unsafe { specialization_words(&no_data) }.is_err());
     }
 
     #[test]

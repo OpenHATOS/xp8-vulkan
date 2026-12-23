@@ -43,6 +43,7 @@ compares this list with the code.
 | `A5VK_CACHE_DRAW_MAPPINGS` | on | `0`: map draw buffers for each use |
 | `A5VK_REUSE_UBO_MAPPINGS` | off | `1`: read uniform data through the application's mapping |
 | `A5VK_GPU_UNIFORMS` | on | `0`: the CPU copies uniform data into the command stream. With the default, the GPU loads it from the buffer |
+| `A5VK_GPU_BUFFER_COPIES` | on | `0`: the CPU copies between buffers and waits for the GPU first. With the default, the GPU copies between two draws. The CPU still does copies that are not a multiple of 4 bytes |
 | `A5VK_FLUSH_EVERY_SUBMIT` | on | `0`: no full cache flush after each graphics submit |
 | `A5VK_DEFER_REDUNDANT_BARRIERS` | off | `1`: skip a barrier when no cache is dirty |
 | `A5VK_PENDING_BARRIERS` | on | `0`: each barrier is a submit and a wait. With the default, a barrier submits nothing, and the next draw does its cache work |
