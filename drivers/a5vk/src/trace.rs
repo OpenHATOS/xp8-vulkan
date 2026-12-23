@@ -36,6 +36,9 @@ const MAX_FILE_BYTES: u64 = 64 << 20;
 /// Render passes in one record. The rest of a frame has no pass times.
 const MAX_PASSES: usize = 256;
 
+/// Nodes in the span tree of one thread. Later nodes of the frame are lost.
+const MAX_NODES: usize = 256;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Stats {
     count: u64,
@@ -90,6 +93,64 @@ struct Totals {
     counters: BTreeMap<&'static str, u64>,
     /// The GPU time of each render pass, in the order in which they ran.
     passes: Vec<(Pass, u64)>,
+    /// Only with `A5VK_TRACE_SLOW_MS`: the span tree of each thread.
+    trees: Vec<Vec<Node>>,
+}
+
+/// All spans of a frame that have the same name and the same parent. A frame
+/// can have hundreds of equal draws, so they are one node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Node {
+    /// Index of the parent, which is always before this node.
+    parent: Option<usize>,
+    name: &'static str,
+    /// Start of the first span and end of the last one.
+    start: u64,
+    end: u64,
+    /// 0 if the span is still open and only spans inside it have ended.
+    count: u64,
+    total: u64,
+    max: u64,
+}
+
+#[derive(Default)]
+struct Tree {
+    nodes: Vec<Node>,
+    index: BTreeMap<(Option<usize>, &'static str), usize>,
+}
+
+impl Tree {
+    fn node(&mut self, parent: Option<usize>, name: &'static str, start: u64, end: u64) -> Option<usize> {
+        if let Some(&index) = self.index.get(&(parent, name)) {
+            self.nodes[index].end = end;
+            return Some(index);
+        }
+        if self.nodes.len() >= MAX_NODES {
+            return None;
+        }
+        let index = self.nodes.len();
+        self.nodes.push(Node { parent, name, start, end, count: 0, total: 0, max: 0 });
+        self.index.insert((parent, name), index);
+        Some(index)
+    }
+
+    /// Add a span that ended inside the `open` spans.
+    fn add(&mut self, open: &[Open], span: &Open, end: u64) {
+        let mut parent = None;
+        for outer in open {
+            parent = self.node(parent, outer.name, outer.start, end);
+            if parent.is_none() {
+                return;
+            }
+        }
+        if let Some(index) = self.node(parent, span.name, span.start, end) {
+            let node = &mut self.nodes[index];
+            let total = end.saturating_sub(span.start);
+            node.count += 1;
+            node.total += total;
+            node.max = node.max.max(total);
+        }
+    }
 }
 
 impl Totals {
@@ -102,6 +163,7 @@ impl Totals {
         }
         self.passes.extend(&other.passes);
         self.passes.truncate(MAX_PASSES);
+        self.trees.extend(other.trees.iter().cloned());
     }
 
     fn add_gpu(&mut self, name: &'static str, pass: Option<Pass>, nanos: u64) {
@@ -128,6 +190,8 @@ struct ThreadTrace {
     open: Vec<Open>,
     next_serial: u64,
     totals: Totals,
+    /// `None` when no span trees are wanted.
+    tree: Option<Tree>,
 }
 
 impl ThreadTrace {
@@ -148,6 +212,9 @@ impl ThreadTrace {
             let total = now.saturating_sub(span.start);
             let own = total.saturating_sub(span.nested);
             self.totals.spans.entry(span.name).or_default().add(total, own);
+            if let Some(tree) = &mut self.tree {
+                tree.add(&self.open, &span, now);
+            }
             if let Some(parent) = self.open.last_mut() {
                 parent.nested += total;
             }
@@ -171,7 +238,11 @@ fn with_thread<R>(f: impl FnOnce(&mut ThreadTrace) -> R) -> Option<R> {
     CURRENT.try_with(|current| {
         let mut current = current.try_borrow_mut().ok()?;
         let shared = current.get_or_insert_with(|| {
-            let shared = SharedTrace::default();
+            let settings = settings::get();
+            let wanted = settings.trace.is_some() && settings.trace_slow_ms.is_some();
+            let shared = SharedTrace::new(Mutex::new(ThreadTrace {
+                tree: wanted.then(Tree::default), ..Default::default()
+            }));
             if let Ok(mut threads) = THREADS.lock() {
                 threads.push(shared.clone());
             }
@@ -191,6 +262,8 @@ fn collect(threads: &mut Vec<SharedTrace>) -> Totals {
         let alive = Arc::strong_count(shared) > 1;
         if let Ok(mut trace) = shared.lock() {
             all.merge(&std::mem::take(&mut trace.totals));
+            let nodes = trace.tree.as_mut().map(|tree| std::mem::take(tree).nodes);
+            all.trees.extend(nodes.filter(|nodes| !nodes.is_empty()));
         }
         alive
     });
@@ -265,7 +338,9 @@ pub(crate) fn gpu(name: &'static str, pass: Option<Pass>, nanos: u64) {
 
 /// One JSON object on one line. Names are literals of this crate and need no
 /// escape.
-fn record_line(pid: u32, frame: u64, end_unix_us: u64, duration_us: u64, totals: &Totals) -> String {
+fn record_line(
+    pid: u32, frame: u64, end_unix_us: u64, frame_start: u64, duration_us: u64, totals: &Totals,
+) -> String {
     let mut out = format!(
         "{{\"v\":1,\"pid\":{pid},\"frame\":{frame},\"end_unix_us\":{end_unix_us},\"dur_us\":{duration_us},\"spans\":{{"
     );
@@ -289,8 +364,29 @@ fn record_line(pid: u32, frame: u64, end_unix_us: u64, duration_us: u64, totals:
         let comma = if index == 0 { "" } else { "," };
         let _ = write!(out, "{comma}[{},{},{nanos}]", pass.width, pass.height);
     }
-    out.push_str("]}\n");
+    out.push(']');
+    if !totals.trees.is_empty() {
+        write_trees(&mut out, &totals.trees, frame_start);
+    }
+    out.push_str("}\n");
     out
+}
+
+/// The trees of all threads in one list. Times are relative to the frame.
+fn write_trees(out: &mut String, trees: &[Vec<Node>], frame_start: u64) {
+    let micros = |time: u64| (time as i64 - frame_start as i64).div_euclid(1000);
+    out.push_str(",\"tree\":[");
+    let mut base = 0;
+    for nodes in trees {
+        for (index, node) in nodes.iter().enumerate() {
+            let comma = if base + index == 0 { "" } else { "," };
+            let parent = node.parent.map_or(-1, |parent| (base + parent) as i64);
+            let _ = write!(out, "{comma}[{parent},\"{}\",{},{},{},{},{}]", node.name,
+                micros(node.start), micros(node.end), node.count, node.total, node.max);
+        }
+        base += nodes.len();
+    }
+    out.push(']');
 }
 
 enum Sink {
@@ -377,7 +473,7 @@ pub fn end_frame() {
     }
     let settings = settings::get();
     let end = now();
-    let totals = match THREADS.lock() {
+    let mut totals = match THREADS.lock() {
         Ok(mut threads) => collect(&mut threads),
         Err(_) => return,
     };
@@ -394,11 +490,16 @@ pub fn end_frame() {
         window: Totals::default(),
     });
     frames.number += 1;
+    let duration_us = end.saturating_sub(frames.frame_start) / 1000;
+    if settings.trace_slow_ms.is_none_or(|limit| duration_us < limit.saturating_mul(1000)) {
+        totals.trees.clear();
+    }
     if let Some(sink) = &mut frames.sink {
         let unix_us = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |time| time.as_micros() as u64);
         let line = record_line(std::process::id(), frames.number, unix_us,
-            end.saturating_sub(frames.frame_start) / 1000, &totals);
+            frames.frame_start, duration_us, &totals);
+        totals.trees.clear();
         match sink.write(&line) {
             Ok(true) => {}
             Ok(false) => {
@@ -521,10 +622,68 @@ mod tests {
 
     #[test]
     fn documented_record_matches() {
-        let line = record_line(7, 2, 1_000_000, 16_000, &sample());
+        let mut totals = sample();
+        let line = record_line(7, 2, 1_000_000, 0, 16_000, &totals);
         assert_eq!(line.matches('\n').count(), 1);
         let document = include_str!("../../../docs/a5vk-debugging.md");
         assert!(document.contains(line.trim_end()), "docs/a5vk-debugging.md must show: {line}");
+        // The same record with a tree has only that field more.
+        totals.trees = vec![sample_tree(), sample_tree()];
+        let slow = record_line(7, 2, 1_000_000, 5_000_000, 16_000, &totals);
+        let tree = slow.strip_prefix(line.trim_end().strip_suffix('}').unwrap()).unwrap()
+            .trim_start_matches(',').trim_end().strip_suffix('}').unwrap();
+        assert!(document.contains(tree), "docs/a5vk-debugging.md must show: {tree}");
+    }
+
+    /// Two draws in a submit, then the present, which is still open.
+    fn sample_tree() -> Vec<Node> {
+        let mut trace = ThreadTrace { tree: Some(Tree::default()), ..Default::default() };
+        let submit = trace.enter("vk:QueueSubmit", 5_001_000);
+        for start in [5_002_000, 5_006_000] {
+            let draw = trace.enter("op:Draw", start);
+            trace.exit(draw, start + 3000);
+        }
+        trace.exit(submit, 5_010_000);
+        trace.enter("vk:QueuePresent", 5_012_000);
+        let wait = trace.enter("msm_wait:other", 5_013_000);
+        trace.exit(wait, 5_015_000);
+        trace.tree.unwrap().nodes
+    }
+
+    #[test]
+    fn a_tree_has_one_node_for_equal_spans() {
+        let nodes = sample_tree();
+        let short: Vec<_> = nodes.iter().map(|n| (n.parent, n.name, n.start, n.end, n.count, n.total)).collect();
+        assert_eq!(short, [
+            (None, "vk:QueueSubmit", 5_001_000, 5_010_000, 1, 9000),
+            (Some(0), "op:Draw", 5_002_000, 5_009_000, 2, 6000),
+            (None, "vk:QueuePresent", 5_012_000, 5_015_000, 0, 0),
+            (Some(2), "msm_wait:other", 5_013_000, 5_015_000, 1, 2000),
+        ]);
+    }
+
+    #[test]
+    fn a_tree_has_a_limit() {
+        let names: Vec<&'static str> = (0..MAX_NODES + 10).map(|i| &*format!("t:{i}").leak()).collect();
+        let mut trace = ThreadTrace { tree: Some(Tree::default()), ..Default::default() };
+        for name in &names {
+            let span = trace.enter(name, 0);
+            trace.exit(span, 1);
+        }
+        assert_eq!(trace.tree.unwrap().nodes.len(), MAX_NODES);
+        assert_eq!(trace.totals.spans.len(), names.len());
+    }
+
+    #[test]
+    fn a_new_frame_starts_a_new_tree() {
+        let shared = SharedTrace::new(Mutex::new(ThreadTrace { tree: Some(Tree::default()), ..Default::default() }));
+        let present = shared.lock().unwrap().enter("vk:QueuePresent", 0);
+        let mut threads = vec![shared.clone()];
+        assert!(collect(&mut threads).trees.is_empty());
+        shared.lock().unwrap().exit(present, 7000);
+        let trees = collect(&mut threads).trees;
+        assert_eq!((trees.len(), trees[0].len(), trees[0][0].total), (1, 1, 7000));
+        assert!(collect(&mut threads).trees.is_empty());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Reads the frame records of the a5vk driver (`A5VK_TRACE`) and sends them as
-//! OTLP metrics to a collector. `docs/a5vk-debugging.md` describes the record.
+//! OTLP metrics to a collector, and the slowest frame as an OTLP trace. `docs/a5vk-debugging.md` describes the record.
 
 mod metrics;
 
@@ -23,13 +23,13 @@ const DEFAULT_COLLECTOR: &str = "127.0.0.1:4318";
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Send one request and return an error if the status is not 2xx.
-fn post(collector: &str, body: &str) -> io::Result<()> {
+fn post(collector: &str, path: &str, body: &str) -> io::Result<()> {
     let address = collector.to_socket_addrs()?.next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no address"))?;
     let mut stream = TcpStream::connect_timeout(&address, NETWORK_TIMEOUT)?;
     stream.set_read_timeout(Some(NETWORK_TIMEOUT))?;
     stream.set_write_timeout(Some(NETWORK_TIMEOUT))?;
-    write!(stream, "POST /v1/metrics HTTP/1.1\r\nHost: {collector}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
+    write!(stream, "POST {path} HTTP/1.1\r\nHost: {collector}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
     let mut status = String::new();
     io::BufReader::new(stream.take(4096)).read_line(&mut status)?;
     match status.split_whitespace().nth(1) {
@@ -45,10 +45,13 @@ fn send(window: &mut Window, collector: &str) -> io::Result<()> {
     if window.rejected != 0 {
         eprintln!("a5vk-trace-export: {} records are not valid", window.rejected);
     }
-    match window.to_otlp() {
-        Some(body) => post(collector, &body.to_string()),
-        None => Ok(()),
+    let requests = [("/v1/metrics", window.to_otlp()), ("/v1/traces", window.to_otlp_trace())];
+    for (path, body) in requests {
+        if let Some(body) = body {
+            post(collector, path, &body.to_string())?;
+        }
     }
+    Ok(())
 }
 
 fn bind(path: &Path) -> io::Result<UnixDatagram> {
@@ -121,9 +124,14 @@ mod tests {
 
     /// A collector for one request. Returns its address and the request.
     fn collector(answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        collector_for(1, answer)
+    }
+
+    /// A collector for `count` requests.
+    fn collector_for(count: usize, answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let thread = std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || (0..count).map(|_| {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = io::BufReader::new(stream.try_clone().unwrap());
             let (mut request, mut length) = (String::new(), 0);
@@ -142,7 +150,7 @@ mod tests {
             reader.read_exact(&mut body).unwrap();
             stream.write_all(answer.as_bytes()).unwrap();
             request + &String::from_utf8(body).unwrap()
-        });
+        }).collect());
         (address, thread)
     }
 
@@ -165,6 +173,18 @@ mod tests {
         drop(socket);
         drop(bind(&path).unwrap());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_slow_frame_is_a_second_request() {
+        let (address, thread) = collector_for(2, "HTTP/1.1 200 OK\r\n\r\n{}");
+        let mut window = Window::default();
+        window.add(metrics::slow_record().as_bytes());
+        send(&mut window, &address).unwrap();
+        let requests = thread.join().unwrap();
+        let (metrics, trace) = requests.split_once("POST /v1/traces HTTP/1.1\r\n").unwrap();
+        assert!(metrics.starts_with("POST /v1/metrics HTTP/1.1\r\n"));
+        assert!(trace.contains("resourceSpans") && trace.contains("parentSpanId"));
     }
 
     #[test]

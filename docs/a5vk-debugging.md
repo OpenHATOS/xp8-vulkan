@@ -24,6 +24,7 @@ compares this list with the code.
 | `A5VK_OP_PROFILE` | not set | Set: print the time per named span |
 | `A5VK_OP_PROFILE_FRAMES` | 30 | Presents between two span reports |
 | `A5VK_TRACE` | not set | File, or `unix:` and the path of a datagram socket, for one record per frame |
+| `A5VK_TRACE_SLOW_MS` | not set | With `A5VK_TRACE`: add the span tree to the record of a frame that takes this many milliseconds or more |
 | `A5VK_DUMP_DIR` | not set | Directory for a copy of each submitted command stream |
 | `A5VK_DEVCOREDUMP_ROOT` | `/sys/class/devcoredump` | Where a device-lost report looks for core dumps |
 | `XP8_ICED_FRAME_LOG` | not set | File for present times (CSV) |
@@ -105,6 +106,23 @@ A record is one line of JSON:
 - A span that is open at the end of a frame is in the next record. This is
   always so for `vk:QueuePresent`.
 
+With `A5VK_TRACE_SLOW_MS`, the record of a slow frame has one more field:
+
+```json
+"tree":[[-1,"vk:QueueSubmit",1,10,1,9000,9000],[0,"op:Draw",2,9,2,6000,3000],[-1,"vk:QueuePresent",12,15,0,0,0],[2,"msm_wait:other",13,15,1,2000,2000],[-1,"vk:QueueSubmit",1,10,1,9000,9000],[4,"op:Draw",2,9,2,6000,3000],[-1,"vk:QueuePresent",12,15,0,0,0],[6,"msm_wait:other",13,15,1,2000,2000]]
+```
+
+Each entry is one node: the index of its parent (-1 for none), the name, the
+start and the end in microseconds from the start of the frame, the count, and
+the total and the maximum in nanoseconds. A parent is always before its nodes.
+
+- Spans with the same name and the same parent are one node. Its start is the
+  start of the first span, and its end is the end of the last one.
+- Nodes of different threads have different roots.
+- A count of 0 is a span that was open at the end of the frame. A negative
+  start is a span that was open at the end of the frame before.
+- A thread has at most 256 nodes in a frame.
+
 ### Send the records to a collector
 
 `apps/a5vk-trace-export` adds the records up and sends them as OTLP metrics
@@ -129,6 +147,12 @@ file.
 
 Spans in the `gpu` group are times that the GPU works. All others are CPU times:
 `msm_wait` is the time that the CPU waits.
+
+If the records have span trees, the exporter also sends the slowest frame of
+each summary as an OTLP trace. The root span `frame` has the process, the frame
+number and the GPU time of each render pass as attributes. The other spans have
+the count, the total and the maximum. A span with more than one call can have
+gaps between the calls.
 
 ## Device-lost reporting
 
