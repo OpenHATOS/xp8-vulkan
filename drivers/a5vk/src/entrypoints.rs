@@ -226,3 +226,20 @@ pub const ALIASES: &[(&str, &str)] = &[
     ("vkTrimCommandPoolKHR", "vkTrimCommandPool"),
     ("vkUpdateDescriptorSetWithTemplateKHR", "vkUpdateDescriptorSetWithTemplate"),
 ];
+
+/// Commands that may return VK_ERROR_DEVICE_LOST.
+pub const DEVICE_LOST_COMMANDS: &[&str] = &[
+    "vkAcquireNextImage2KHR",
+    "vkAcquireNextImageKHR",
+    "vkCreateDevice",
+    "vkCreateSwapchainKHR",
+    "vkDeviceWaitIdle",
+    "vkGetEventStatus",
+    "vkGetFenceStatus",
+    "vkGetQueryPoolResults",
+    "vkQueueBindSparse",
+    "vkQueuePresentKHR",
+    "vkQueueSubmit",
+    "vkQueueWaitIdle",
+    "vkWaitForFences",
+];

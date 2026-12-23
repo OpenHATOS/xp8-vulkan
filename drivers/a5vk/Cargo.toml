@@ -8,6 +8,10 @@ description = "Rust Vulkan ICD for the Qualcomm Adreno 508 (a5vk-rs)"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# For the panic test only. Do not build a driver with it.
+panic-injection = []
+
 [dependencies]
 ash = { version = "0.38.0", default-features = false }
 libc = "0.2.191"

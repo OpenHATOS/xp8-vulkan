@@ -289,7 +289,7 @@ unsafe fn symbol<T: Copy>(handle: *mut c_void, name: &[u8]) -> Result<T, String>
 }
 
 fn load_compiler() -> Result<(), String> {
-    let mut guard = COMPILER.lock().map_err(|_| "compiler lock poisoned".to_string())?;
+    let mut guard = crate::boundary::lock(&COMPILER);
     if guard.is_some() {
         return Ok(());
     }
@@ -320,7 +320,7 @@ pub fn preload() {
 
 pub fn compiler_version() -> Result<String, String> {
     load_compiler()?;
-    let guard = COMPILER.lock().map_err(|_| "compiler lock poisoned".to_string())?;
+    let guard = crate::boundary::lock(&COMPILER);
     let compiler = &guard.as_ref().unwrap().compiler;
     let ptr = unsafe { (compiler.version)() };
     if ptr.is_null() {
@@ -337,7 +337,7 @@ pub fn decode_bc_texel(format: u32, block: &[u8], x: u32, y: u32) -> Option<[f32
         Some(decode) => *decode,
         None => {
             load_compiler().ok()?;
-            let guard = COMPILER.lock().ok()?;
+            let guard = crate::boundary::lock(&COMPILER);
             let handle = guard.as_ref()?.compiler._handle;
             let decode = unsafe { symbol::<FnDecodeBc>(handle, b"a5vk_decode_bc_texel") }.ok()?;
             *DECODER.get_or_init(|| decode)
@@ -400,7 +400,7 @@ pub fn compile_spirv_specialized(
         );
     }
     load_compiler()?;
-    let guard = COMPILER.lock().map_err(|_| "compiler lock poisoned".to_string())?;
+    let guard = crate::boundary::lock(&COMPILER);
     let compiler = &guard.as_ref().unwrap().compiler;
 
     let entry = CString::new(entry_point)
