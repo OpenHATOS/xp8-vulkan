@@ -21,6 +21,7 @@ Device extensions:
     VK_KHR_relaxed_block_layout 1
     VK_EXT_pipeline_creation_cache_control 3
     VK_EXT_host_query_reset 1
+    VK_KHR_timeline_semaphore 2
 
 PhysicalDeviceFeatures {
     robust_buffer_access: 1,
@@ -212,6 +213,8 @@ PhysicalDeviceLimits {
 max_per_set_descriptors: 4096
 subgroup: size 1, stages COMPUTE, operations BASIC
 max_multiview_view_count: 6
+timeline_semaphore: 1
+max_timeline_semaphore_value_difference: 18446744073709551615
 
 Formats (linear, optimal, buffer):
     B4G4R4A4_UNORM_PACK16

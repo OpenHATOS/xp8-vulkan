@@ -34,6 +34,7 @@ DEVICE = (
     "VK_KHR_relaxed_block_layout",
     "VK_EXT_pipeline_creation_cache_control",
     "VK_EXT_host_query_reset",
+    "VK_KHR_timeline_semaphore",
 )
 
 

@@ -303,6 +303,15 @@ fn snapshot() -> String {
     )
     .unwrap();
     writeln!(out, "max_multiview_view_count: {}", multiview.max_multiview_view_count).unwrap();
+    let mut timeline_feature = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+    let mut timeline = vk::PhysicalDeviceTimelineSemaphoreProperties::default();
+    // SAFETY: each pointer is to one live structure with an empty chain.
+    unsafe {
+        clear_unsupported_features((&mut timeline_feature as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>).cast())
+    };
+    fill_properties2_chain((&mut timeline as *mut vk::PhysicalDeviceTimelineSemaphoreProperties<'_>).cast(), 0);
+    writeln!(out, "timeline_semaphore: {}", timeline_feature.timeline_semaphore).unwrap();
+    writeln!(out, "max_timeline_semaphore_value_difference: {}", timeline.max_timeline_semaphore_value_difference).unwrap();
     writeln!(out, "\nFormats (linear, optimal, buffer):").unwrap();
     // The core 1.0 formats have the numbers 1 to 184.
     for format in (1..=184).map(vk::Format::from_raw) {

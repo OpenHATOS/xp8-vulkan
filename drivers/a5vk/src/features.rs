@@ -1,6 +1,6 @@
 //! Conservative Vulkan feature queries and enable checks for a5vk.
 //!
-//! The driver currently advertises no optional extension feature bits. Known
+//! The table below marks the few extension features that are true. Known
 //! feature blocks must be initialized even when the caller's output storage
 //! contains nonzero old values. Unknown pNext structures are ignored; the ICD
 //! separately checks the enabled extension list and API version.
@@ -92,6 +92,21 @@ pub unsafe fn robust_buffer_access_enabled(info: &vk::DeviceCreateInfo<'_>) -> b
     while let Some(base) = next.as_ref() {
         if base.s_type == vk::StructureType::PHYSICAL_DEVICE_FEATURES_2 {
             return (*next.cast::<vk::PhysicalDeviceFeatures2<'_>>()).features.robust_buffer_access != vk::FALSE;
+        }
+        next = base.p_next;
+    }
+    false
+}
+
+/// Whether a device asks for timeline semaphores.
+///
+/// # Safety
+/// As for `enabled_features_supported`.
+pub unsafe fn timeline_semaphore_enabled(info: &vk::DeviceCreateInfo<'_>) -> bool {
+    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    while let Some(base) = next.as_ref() {
+        if base.s_type == vk::StructureType::PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES {
+            return (*next.cast::<vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>>()).timeline_semaphore != vk::FALSE;
         }
         next = base.p_next;
     }
@@ -280,7 +295,7 @@ feature_nodes! {
         uniform_and_storage_buffer8_bit_access,
         storage_push_constant8,
     },
-    PhysicalDeviceTimelineSemaphoreFeatures { timeline_semaphore },
+    PhysicalDeviceTimelineSemaphoreFeatures + timeline_semaphore {},
     PhysicalDeviceDescriptorIndexingFeatures {
         shader_input_attachment_array_dynamic_indexing,
         shader_uniform_texel_buffer_array_dynamic_indexing,
@@ -440,22 +455,22 @@ mod tests {
 
     #[test]
     fn clears_known_output_features_without_changing_links() {
-        let mut timeline =
-            vk::PhysicalDeviceTimelineSemaphoreFeatures::default().timeline_semaphore(true);
+        let mut unsupported =
+            vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
         let mut features11 = vk::PhysicalDeviceVulkan11Features::default()
             .multiview(false)
             .shader_draw_parameters(true);
-        let timeline_ptr =
-            (&mut timeline as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>).cast();
-        features11.p_next = timeline_ptr;
+        let unsupported_ptr =
+            (&mut unsupported as *mut vk::PhysicalDeviceSynchronization2Features<'_>).cast();
+        features11.p_next = unsupported_ptr;
         let features11_ptr =
             (&mut features11 as *mut vk::PhysicalDeviceVulkan11Features<'_>).cast();
         unsafe { clear_unsupported_features(features11_ptr) };
         assert!(features11.s_type == vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_1_FEATURES);
-        assert_eq!(features11.p_next, timeline_ptr);
+        assert_eq!(features11.p_next, unsupported_ptr);
         assert_eq!(features11.multiview, vk::TRUE);
         assert_eq!(features11.shader_draw_parameters, vk::FALSE);
-        assert_eq!(timeline.timeline_semaphore, vk::FALSE);
+        assert_eq!(unsupported.synchronization2, vk::FALSE);
     }
 
     #[test]
@@ -466,16 +481,16 @@ mod tests {
         assert!(!unsafe { enabled_features_supported(&legacy, &supported) });
         let legacy = vk::DeviceCreateInfo::default().enabled_features(&supported);
         assert!(unsafe { enabled_features_supported(&legacy, &supported) });
-        let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+        let mut unsupported = vk::PhysicalDeviceSynchronization2Features::default();
         let mut features2 = vk::PhysicalDeviceFeatures2::default().features(supported);
         features2.p_next =
-            (&mut timeline as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>).cast();
+            (&mut unsupported as *mut vk::PhysicalDeviceSynchronization2Features<'_>).cast();
         let info = vk::DeviceCreateInfo::default().push_next(&mut features2);
         assert!(unsafe { enabled_features_supported(&info, &supported) });
         let mixed = info.enabled_features(&supported);
         assert!(!unsafe { enabled_features_supported(&mixed, &supported) });
-        timeline.timeline_semaphore = vk::TRUE;
-        assert_eq!(timeline.timeline_semaphore, vk::TRUE);
+        unsupported.synchronization2 = vk::TRUE;
+        assert_eq!(unsupported.synchronization2, vk::TRUE);
         assert!(!unsafe { enabled_features_supported(&info, &supported) });
     }
 
@@ -506,12 +521,27 @@ mod tests {
         let info = vk::DeviceCreateInfo::default().push_next(&mut cc);
         assert!(unsafe { enabled_features_supported(&info, &supported) });
 
-        let mut timeline =
-            vk::PhysicalDeviceTimelineSemaphoreFeatures::default().timeline_semaphore(true);
+        let mut unsupported =
+            vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
         let info_bad = vk::DeviceCreateInfo::default()
             .push_next(&mut cc)
-            .push_next(&mut timeline);
+            .push_next(&mut unsupported);
         assert!(!unsafe { enabled_features_supported(&info_bad, &supported) });
+    }
+
+    #[test]
+    fn timeline_semaphore_feature_is_advertised_and_accepted() {
+        let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+        let ptr = (&mut timeline as *mut vk::PhysicalDeviceTimelineSemaphoreFeatures<'_>).cast();
+        unsafe { clear_unsupported_features(ptr) };
+        assert_eq!(timeline.timeline_semaphore, vk::TRUE);
+        let supported = vk::PhysicalDeviceFeatures::default();
+        let info = vk::DeviceCreateInfo::default().push_next(&mut timeline);
+        assert!(unsafe { enabled_features_supported(&info, &supported) });
+        assert!(unsafe { timeline_semaphore_enabled(&info) });
+        assert!(!unsafe { timeline_semaphore_enabled(&vk::DeviceCreateInfo::default()) });
+        let mut off = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+        assert!(!unsafe { timeline_semaphore_enabled(&vk::DeviceCreateInfo::default().push_next(&mut off)) });
     }
 
     #[test]
