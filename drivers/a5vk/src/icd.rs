@@ -3067,9 +3067,30 @@ struct DrawBatch {
     /// Only with tracing on: where each render pass starts in `cmds`.
     marks: Vec<gpu_time::Mark>,
     post: Vec<PostDraw>,
+    /// The target of the last draw, and the pixels of all targets so far.
+    target: Option<DrawTarget>,
+    target_pixels: u64,
 }
 
+/// The address of the first color target and the depth memory of a draw.
+type DrawTarget = (Option<u64>, Option<u64>);
+
 impl DrawBatch {
+    /// Whether a draw into `target` must start a new submit.
+    fn ends_before(&self, target: DrawTarget) -> bool {
+        self.target.is_some_and(|last| last != target) && self.target_pixels >= MAX_PENDING_BATCH_PIXELS
+    }
+
+    fn enter_target(&mut self, target: DrawTarget, pixels: u64) {
+        if self.target.replace(target) != Some(target) {
+            self.target_pixels += pixels;
+        }
+    }
+
+    fn forget_targets(&mut self) {
+        (self.target, self.target_pixels) = (None, 0);
+    }
+
     /// The next command belongs to `pass`.
     fn mark(&mut self, pass: Option<gpu_time::Pass>) {
         if self.marks.last().is_none_or(|mark| mark.pass != pass) {
@@ -7967,6 +7988,11 @@ const BATCH_COMMAND_SIZE: u64 = 1 << 20;
 /// progress check. Freedreno has the same limit for merged submits.
 const MAX_PENDING_BATCH_DRAWS: usize = 128;
 
+/// The same limit for the work of the draws: a batch with this many pixels
+/// does not continue in another target. Two large passes are never in one
+/// submit, but a pass that follows small ones can be.
+const MAX_PENDING_BATCH_PIXELS: u64 = 1920 * 1080;
+
 fn batch_is_full(offset: u64, stream_bytes: u64, capacity: u64, draws: usize, pending_barriers: bool) -> bool {
     offset + stream_bytes > capacity || (pending_barriers && draws >= MAX_PENDING_BATCH_DRAWS)
 }
@@ -8021,6 +8047,7 @@ fn clear_draw_batch(state: &mut DeviceState) {
     state.draw_batch.marks.clear();
     state.draw_batch.post.clear();
     state.draw_batch.offset = 0;
+    state.draw_batch.forget_targets();
 }
 
 /// Submit the accumulated draw batch with one fence wait, then run the
@@ -8041,6 +8068,7 @@ fn flush_draw_batch(state: &mut DeviceState) -> Result<(), vk::Result> {
     let post = std::mem::take(&mut batch.post);
     let marks = std::mem::take(&mut batch.marks);
     batch.offset = 0;
+    batch.forget_targets();
     submit_marked_and_wait(state, "graphics", &msm, &bos, &cmds, &marks)?;
     for p in post {
         if p.occlusion_active {
@@ -9708,6 +9736,13 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
         depth_bias: *depth_bias,
         draw,
     };
+    if settings::get().pending_barriers {
+        let target = (color_writes.first().map(|&(address, _)| address), depth_mem_id);
+        if state.draw_batch.ends_before(target) {
+            flush_draw_batch(state)?;
+        }
+        state.draw_batch.enter_target(target, u64::from(image_width) * u64::from(image_height));
+    }
     let hazards = state
         .hazards
         .before_draw(&color_writes, &read_mem_ids);
@@ -13241,6 +13276,23 @@ mod tests {
         // Work on the CPU always ends the batch.
         let fill = CommandOp::FillBuffer { buffer: 1, offset: 0, size: 4, value: 0 };
         assert!(!stays_in_draw_batch(&fill, true));
+    }
+
+    #[test]
+    fn a_batch_has_one_large_target() {
+        let (small, large, other) = ((Some(1), None), (Some(2), Some(9)), (None, Some(9)));
+        let mut batch = DrawBatch::default();
+        assert!(!batch.ends_before(large));
+        batch.enter_target(small, 1024 * 1024);
+        assert!(!batch.ends_before(large));
+        batch.enter_target(large, 1920 * 1080);
+        // More draws into the same target do not add pixels or end the batch.
+        batch.enter_target(large, 1920 * 1080);
+        assert_eq!(batch.target_pixels, 1024 * 1024 + 1920 * 1080);
+        assert!(!batch.ends_before(large));
+        assert!(batch.ends_before(small) && batch.ends_before(other));
+        batch.forget_targets();
+        assert!(!batch.ends_before(small));
     }
 
     #[test]
