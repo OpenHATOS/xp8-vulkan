@@ -1000,7 +1000,8 @@ fn map_wsi_error(error: WsiError) -> vk::Result {
     }
 }
 
-#[derive(Debug)]
+// `ash` has `Debug` for its types only in test builds.
+#[cfg_attr(test, derive(Debug))]
 struct RenderPass {
     attachments: Vec<vk::AttachmentLoadOp>,
     stencil_load_ops: Vec<vk::AttachmentLoadOp>,
