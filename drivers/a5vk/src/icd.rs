@@ -7263,7 +7263,7 @@ impl DescriptorObjects<'_> {
                 memory_id: bound.memory, memory_offset, gpu_addr,
                 range: Some(binding.range), available: binding.range,
             },
-            usage: buffer._usage,
+            usage: buffer._usage.as_raw(),
             words: pack_texel_buffer_descriptor(*format, binding.range, gpu_addr),
         })
     }
@@ -8255,7 +8255,7 @@ fn resolve_texel_view<'a>(
     usage: vk::BufferUsageFlags,
 ) -> Result<Option<&'a EncodedTexelView>, vk::Result> {
     match encoded_descriptor(state, bound_sets, binding)?.1 {
-        Encoded::TexelView(Ok(view)) if view.usage.contains(usage) => Ok(Some(view)),
+        Encoded::TexelView(Ok(view)) if view.usage & usage.as_raw() == usage.as_raw() => Ok(Some(view)),
         Encoded::TexelView(Ok(_)) => Err(vk::Result::ERROR_UNKNOWN),
         Encoded::TexelView(Err(error)) => Err(*error),
         _ => Ok(None),

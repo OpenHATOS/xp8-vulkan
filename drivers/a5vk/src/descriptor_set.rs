@@ -161,7 +161,8 @@ pub(crate) struct EncodedTexture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EncodedTexelView {
     pub buffer: EncodedBuffer,
-    pub usage: vk::BufferUsageFlags,
+    /// `vk::BufferUsageFlags` of the buffer.
+    pub usage: vk::Flags,
     pub words: Result<[u32; 12], vk::Result>,
 }
 
