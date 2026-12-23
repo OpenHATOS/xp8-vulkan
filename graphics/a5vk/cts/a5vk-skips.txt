@@ -8,3 +8,7 @@ dEQP-VK\.wsi\..*
 # The fragment shader writes to a storage buffer, but the test does not check
 # fragmentStoresAndAtomics. The driver reports that feature as false.
 dEQP-VK\.pipeline\..*\.bind_point\.graphics_compute\..*
+
+# Each fragment shader writes its result to a storage image. The test checks
+# vertexPipelineStoresAndAtomics, but not fragmentStoresAndAtomics.
+dEQP-VK\.binding_model\.descriptorset_random\..*\.frag\..*

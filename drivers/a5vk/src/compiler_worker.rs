@@ -176,6 +176,8 @@ fn blob_into_compiled_shader(blob: CompiledShaderBlob) -> CompiledShader {
             .collect(),
         images: blob.images,
         ubo_extents: blob.ubo_extents,
+        texture_slots_used: blob.texture_slots_used,
+        sampler_slots_used: blob.sampler_slots_used,
     }
 }
 

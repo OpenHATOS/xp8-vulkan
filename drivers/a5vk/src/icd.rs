@@ -981,6 +981,8 @@ fn write_name(dst: &mut [c_char], name: &str) {
 // and the limits report them.
 const STAGE_UBOS: u32 = 16;
 const STAGE_SSBOS: u32 = 8;
+/// The texture table of a graphics stage has 16 entries. On an A508, slot 16
+/// overwrites slot 0.
 const STAGE_TEXTURES: u32 = 16;
 const STAGE_SAMPLERS: u32 = 16;
 const STAGE_STORAGE_IMAGES: u32 = 4;
@@ -5456,6 +5458,17 @@ unsafe fn coverage_from_vk(ms: &vk::PipelineMultisampleStateCreateInfo<'_>) -> C
 
 static EMPTY_FRAGMENT_SHADER: &[u8] = include_bytes!("shaders/empty.frag.spv");
 
+/// Whether the subpass of a pipeline has color and depth attachments. An
+/// unknown render pass counts as one that has both.
+unsafe fn subpass_has_color_and_depth(device: &Device, info: &vk::GraphicsPipelineCreateInfo<'_>) -> (bool, bool) {
+    let state = device.state.lock().unwrap();
+    state.render_passes.get(&info.render_pass.as_raw())
+        .and_then(|render_pass| render_pass.subpasses.get(info.subpass as usize))
+        .map_or((true, true), |subpass| {
+            (!subpass.color_attachments.is_empty(), subpass.depth_attachment.is_some())
+        })
+}
+
 unsafe fn create_single_graphics_pipeline(
     device: &Device,
     info: &vk::GraphicsPipelineCreateInfo<'_>,
@@ -5486,6 +5499,12 @@ unsafe fn create_single_graphics_pipeline(
     }
     let discard = !info.p_rasterization_state.is_null()
         && (*info.p_rasterization_state).rasterizer_discard_enable != vk::FALSE;
+    // Vulkan ignores these pointers, and they can be invalid.
+    let (has_color, has_depth) = subpass_has_color_and_depth(device, info);
+    let viewport_state = if !discard { info.p_viewport_state.as_ref() } else { None };
+    let multisample_state = if !discard { info.p_multisample_state.as_ref() } else { None };
+    let depth_stencil_state = if !discard && has_depth { info.p_depth_stencil_state.as_ref() } else { None };
+    let color_blend_state = if !discard && has_color { info.p_color_blend_state.as_ref() } else { None };
     let Some((vs_module, vs_entry, vs_spec)) = vs_stage else {
         return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
     };
@@ -5563,8 +5582,7 @@ unsafe fn create_single_graphics_pipeline(
     }
     let mut depth_state = DepthState::default();
     let mut stencil_state = StencilState::default();
-    if !info.p_depth_stencil_state.is_null() {
-        let ds = &*info.p_depth_stencil_state;
+    if let Some(ds) = depth_stencil_state {
         if ds.depth_bounds_test_enable != vk::FALSE {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
         }
@@ -5599,8 +5617,7 @@ unsafe fn create_single_graphics_pipeline(
     }
     let mut color_outputs = Vec::new();
     let mut pipeline_blend_constants = [0.0f32; 4];
-    if !info.p_color_blend_state.is_null() {
-        let blend = &*info.p_color_blend_state;
+    if let Some(blend) = color_blend_state {
         pipeline_blend_constants = blend.blend_constants;
         if blend.logic_op_enable != vk::FALSE {
             return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
@@ -5634,8 +5651,7 @@ unsafe fn create_single_graphics_pipeline(
     }
     let mut samples = 1u32;
     let mut coverage = Coverage::default();
-    if !info.p_multisample_state.is_null() {
-        let ms = &*info.p_multisample_state;
+    if let Some(ms) = multisample_state {
         coverage = coverage_from_vk(ms);
         samples = match ms.rasterization_samples {
             vk::SampleCountFlags::TYPE_1 => 1,
@@ -5646,8 +5662,7 @@ unsafe fn create_single_graphics_pipeline(
     }
     let mut default_viewport = None;
     let mut default_scissor = None;
-    if !info.p_viewport_state.is_null() {
-        let vp_state = &*info.p_viewport_state;
+    if let Some(vp_state) = viewport_state {
         // Viewports and scissors are independent: a pipeline may bake one and
         // leave the other dynamic (its pointer is then ignored/NULL).
         if !dynamic_viewport && vp_state.viewport_count > 0 && !vp_state.p_viewports.is_null() {
@@ -8914,6 +8929,9 @@ fn resolve_stage_textures(
     if result.textures.is_empty() && result.samplers.is_empty() {
         return Ok(result);
     }
+    // A set that no shader uses can be unbound, and an unused descriptor can
+    // refer to an object that no longer exists.
+    let used = |mask: u32, slot: usize| slot >= 32 || mask >> slot & 1 != 0;
     for DescriptorBinding { map, array_element } in bindings {
         let bound_image = |map: &RawBindingMap| resolve_image_binding(state, bound_sets, map, *array_element);
         // The kinds that can also be a texel buffer, with the usage of its buffer.
@@ -8928,7 +8946,7 @@ fn resolve_stage_textures(
             || map.kind == BindingKind::CombinedImageSampler as u32
         {
             let slot = map.flat_slot as usize;
-            if slot >= result.textures.len() {
+            if slot >= result.textures.len() || !used(shader.texture_slots_used, slot) {
                 continue;
             }
             if let Some(usage) = texel_usage {
@@ -8952,7 +8970,7 @@ fn resolve_stage_textures(
             result.memory_ids.push(bound.memory);
             if map.kind == BindingKind::CombinedImageSampler as u32 {
                 let sslot = map.sampler_slot as usize;
-                if sslot < result.samplers.len() {
+                if sslot < result.samplers.len() && used(shader.sampler_slots_used, sslot) {
                     let sampler = state
                         .samplers
                         .get(&binding.sampler)
@@ -8962,7 +8980,7 @@ fn resolve_stage_textures(
             }
         } else if map.kind == BindingKind::Sampler as u32 {
             let slot = map.flat_slot as usize;
-            if slot >= result.samplers.len() {
+            if slot >= result.samplers.len() || !used(shader.sampler_slots_used, slot) {
                 continue;
             }
             let binding = bound_image(map)?;
@@ -13075,6 +13093,20 @@ mod tests {
             assert_eq!(maps.len() as u32, images);
             assert!(maps.iter().all(|map| map.kind == BindingKind::StorageImage as u32));
         }
+        // The three kinds share the 16 textures of a graphics stage.
+        let fragment = vk::ShaderStageFlags::FRAGMENT;
+        let binding = |binding, ty, count| LayoutBinding { binding, ty, count, stages: fragment };
+        let layout = |sampled| PipelineLayout {
+            set_layouts: vec![Arc::new(DescriptorLayout::from(vec![
+                binding(0, vk::DescriptorType::SAMPLED_IMAGE, sampled),
+                binding(1, storage, 4),
+                binding(2, vk::DescriptorType::INPUT_ATTACHMENT, 4),
+            ]))],
+            push_ranges: Vec::new(),
+        };
+        let (maps, _) = graphics_binding_maps(&layout(8), fragment, true).unwrap();
+        assert_eq!(maps.iter().map(|map| map.flat_slot).collect::<Vec<_>>(), [0, 8, 12]);
+        assert!(graphics_binding_maps(&layout(9), fragment, true).is_err());
     }
 
     #[test]

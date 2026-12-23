@@ -98,7 +98,16 @@ struct tex_lower_ctx {
     const struct lower_ctx *bindings;
     uint32_t num_textures;
     uint32_t num_samplers;
+    uint32_t textures_used;
+    uint32_t samplers_used;
 };
+
+static void use_slot(uint32_t *count, uint32_t *used, uint32_t slot)
+{
+    *count = MAX2(*count, slot + 1);
+    if (slot < 32)
+        *used |= 1u << slot;
+}
 
 static bool lower_tex_slot(const struct tex_lower_ctx *ctx, nir_deref_instr *deref,
                            bool sampler, bool *is_combined,
@@ -176,7 +185,7 @@ static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
         if (lower_tex_slot(ctx, deref, false, &texture_combined, &slot,
                            &combined_sampler)) {
             tex->texture_index = slot;
-            ctx->num_textures = MAX2(ctx->num_textures, slot + 1);
+            use_slot(&ctx->num_textures, &ctx->textures_used, slot);
             nir_tex_instr_remove_src(tex, idx);
             have_texture = true;
             progress = true;
@@ -190,10 +199,10 @@ static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
         if (lower_tex_slot(ctx, deref, true, &sampler_combined, &slot,
                            &tex_slot)) {
             tex->sampler_index = slot;
-            ctx->num_samplers = MAX2(ctx->num_samplers, slot + 1);
+            use_slot(&ctx->num_samplers, &ctx->samplers_used, slot);
             if (sampler_combined && !have_texture) {
                 tex->texture_index = tex_slot;
-                ctx->num_textures = MAX2(ctx->num_textures, tex_slot + 1);
+                use_slot(&ctx->num_textures, &ctx->textures_used, tex_slot);
             }
             nir_tex_instr_remove_src(tex, idx);
             have_sampler = true;
@@ -204,7 +213,7 @@ static bool lower_tex_derefs(nir_builder *b, nir_instr *instr, void *data)
      * needs a sampler table slot. */
     if (have_texture && !have_sampler && texture_combined) {
         tex->sampler_index = combined_sampler;
-        ctx->num_samplers = MAX2(ctx->num_samplers, combined_sampler + 1);
+        use_slot(&ctx->num_samplers, &ctx->samplers_used, combined_sampler);
         progress = true;
     }
     return progress;
@@ -988,7 +997,7 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
         stack_slots[i].sampler_slot = request->bindings[i].sampler_slot;
     }
     struct lower_ctx lower_ctx = { stack_slots, slot_count };
-    struct tex_lower_ctx tex_ctx = { &lower_ctx, 0, 0 };
+    struct tex_lower_ctx tex_ctx = { .bindings = &lower_ctx };
     nir_shader_instructions_pass(nir, lower_tex_derefs,
                                  nir_metadata_control_flow, &tex_ctx);
 
@@ -1087,6 +1096,8 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     out->num_ssbos = v->num_ssbos;
     out->num_samplers = tex_ctx.num_samplers;
     out->num_textures = tex_ctx.num_textures;
+    out->texture_slots_used = tex_ctx.textures_used;
+    out->sampler_slots_used = tex_ctx.samplers_used;
     out->has_ssbo = v->has_ssbo;
     out->bindless_ibo = v->bindless_ibo;
     out->pvtmem_size = v->pvtmem_size;
