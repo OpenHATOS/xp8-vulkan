@@ -342,6 +342,26 @@ fn lowers_workgroup_shared_atomics_and_barriers() {
 }
 
 #[test]
+fn the_second_part_of_a_fine_derivative_waits_for_the_first() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let shader = compile_spirv(include_bytes!("fixtures/fine-derivatives.frag.spv"), Stage::Fragment, &[]).unwrap();
+    // Category 5: the operation is in bits 22 to 26, .p is bit 21, (sy) is bit 28,
+    // the destination is in bits 0 to 7. The first source is in bits 1 to 8 of
+    // the low word.
+    let parts: Vec<_> = shader.code.chunks_exact(2)
+        .filter(|words| words[1] >> 29 == 5 && matches!((words[1] >> 22) & 0x1f, 24 | 25))
+        .map(|words| (words[1] >> 21 & 1, words[1] >> 28 & 1, words[1] & 0xff, words[0] >> 1 & 0xff))
+        .collect();
+    assert_eq!(parts.len(), 16);
+    for pair in parts.chunks_exact(2) {
+        assert_eq!((pair[0].0, pair[1].0, pair[1].1), (0, 1, 1));
+        assert_ne!(pair[0].2, pair[0].3);
+    }
+}
+
+#[test]
 fn a_subgroup_is_one_invocation() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;

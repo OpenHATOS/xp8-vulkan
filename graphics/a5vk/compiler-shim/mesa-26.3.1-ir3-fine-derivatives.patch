@@ -1,0 +1,36 @@
+--- a/src/freedreno/ir3/ir3_compiler_nir.c
++++ b/src/freedreno/ir3/ir3_compiler_nir.c
+@@ -3409,6 +3409,8 @@
+       struct ir3_instruction *src = ir3_get_src(ctx, &intr->src[0])[0];
+       dst[0] = ir3_DSXPP_MACRO(b, src, 0);
+       dst[0]->cat5.type = TYPE_F32;
++      if (ctx->compiler->gen < 6)
++         dst[0]->dsts[0]->flags |= IR3_REG_EARLY_CLOBBER;
+       break;
+    }
+    case nir_intrinsic_ddy:
+@@ -3422,6 +3424,8 @@
+       struct ir3_instruction *src = ir3_get_src(ctx, &intr->src[0])[0];
+       dst[0] = ir3_DSYPP_MACRO(b, src, 0);
+       dst[0]->cat5.type = TYPE_F32;
++      if (ctx->compiler->gen < 6)
++         dst[0]->dsts[0]->flags |= IR3_REG_EARLY_CLOBBER;
+       break;
+    }
+    case nir_intrinsic_load_shared_ir3:
+--- a/src/freedreno/ir3/ir3_legalize.c
++++ b/src/freedreno/ir3/ir3_legalize.c
+@@ -972,6 +972,13 @@
+          struct ir3_instruction *op_p = ir3_instr_clone(n);
+          op_p->flags = IR3_INSTR_P;
+ 
++         /* On a5xx the two can finish in the other order, and then the first
++          * one overwrites the pixels of the second one. The registers are
++          * different, see IR3_REG_EARLY_CLOBBER in ir3_compiler_nir.c.
++          */
++         if (ctx->compiler->gen < 6)
++            op_p->flags |= IR3_INSTR_SY;
++
+          ctx->so->need_full_quad = true;
+       }
+    }

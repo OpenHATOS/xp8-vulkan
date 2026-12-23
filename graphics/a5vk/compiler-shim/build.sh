@@ -23,8 +23,10 @@ test -f "$mesa_build/build.ninja" || {
 # for loads inside conditional control flow; apply the pinned fix before
 # building the static compiler archives. Existing patched trees are accepted.
 # Buffer texture-size queries have no LOD and need GETBUF for large buffers.
+# A fine derivative is a pair of instructions that can finish in either order.
 for mesa_patch in "$here/mesa-26.3.1-ir3-conditional-ubo.patch" \
-    "$here/mesa-26.3.1-ir3-texel-buffer-size.patch"; do
+    "$here/mesa-26.3.1-ir3-texel-buffer-size.patch" \
+    "$here/mesa-26.3.1-ir3-fine-derivatives.patch"; do
     if git -C "$mesa_src" apply --no-index --reverse --check "$mesa_patch" 2>/dev/null; then
         :
     else
