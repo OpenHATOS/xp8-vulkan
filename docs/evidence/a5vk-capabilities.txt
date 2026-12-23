@@ -7,6 +7,7 @@ Instance extensions:
 
 Device extensions:
     VK_KHR_swapchain 70
+    VK_KHR_create_renderpass2 1
     VK_KHR_push_descriptor 2
     VK_KHR_draw_indirect_count 1
     VK_KHR_maintenance1 2
