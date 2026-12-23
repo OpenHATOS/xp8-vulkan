@@ -20,6 +20,7 @@ use ash::vk::Handle as _;
 use crate::clear;
 use crate::compiler::{self, compile_spirv_specialized, BindingKind, RawBindingMap, Stage};
 use crate::compute::{
+    UboData,
     emit_compute_with_descriptors, emit_compute_with_descriptors_and_border, ComputeJob,
     SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload,
 };
@@ -8853,7 +8854,7 @@ fn constant_data_words(
     }
     Ok(UboUpload {
         dst_offset_vec4: range.offset_bytes / 16,
-        data,
+        data: UboData::Words(data),
     })
 }
 
@@ -8865,6 +8866,15 @@ fn padded_ubo_words(bytes: &[u8], size_bytes: u32) -> Vec<u32> {
         *word = u32::from_le_bytes(packed);
     }
     data
+}
+
+/// The range as a load by the GPU, or `None` if the CPU must copy it: the GPU
+/// cannot add the zeros after a buffer that is too short.
+fn gpu_ubo_data(descriptor: &ResolvedBuffer, range: &compiler::UboRange) -> Option<UboData> {
+    let address = descriptor.gpu_addr.checked_add(u64::from(range.start_bytes))?;
+    let inside = u64::from(range.start_bytes) + u64::from(range.size_bytes) <= descriptor.size;
+    (inside && address % 16 == 0 && range.size_bytes % 64 == 0)
+        .then_some(UboData::Memory { address, vec4s: range.size_bytes / 16 })
 }
 
 fn buffer_ubo_upload(
@@ -8879,7 +8889,12 @@ fn buffer_ubo_upload(
     // the read to the application's descriptor and zero-fill the padding.
     let available = descriptor.size.saturating_sub(u64::from(range.start_bytes));
     if available == 0 {
-        return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data: padded_ubo_words(&[], range.size_bytes) });
+        return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data: UboData::Words(padded_ubo_words(&[], range.size_bytes)) });
+    }
+    if settings::get().gpu_uniforms {
+        if let Some(data) = gpu_ubo_data(descriptor, range) {
+            return Ok(UboUpload { dst_offset_vec4: range.offset_bytes / 16, data });
+        }
     }
     let copy_len = u64::from(range.size_bytes).min(available);
     let memory = state.memories.get(&descriptor.memory_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
@@ -8893,7 +8908,7 @@ fn buffer_ubo_upload(
     ).map_err(|_| vk::Result::ERROR_UNKNOWN)?;
     Ok(UboUpload {
         dst_offset_vec4: range.offset_bytes / 16,
-        data: padded_ubo_words(&bytes, range.size_bytes),
+        data: UboData::Words(padded_ubo_words(&bytes, range.size_bytes)),
     })
 }
 
@@ -8909,7 +8924,7 @@ impl PushUbo {
         let end = start.saturating_add(range.size_bytes as usize).min(self.bytes.len());
         UboUpload {
             dst_offset_vec4: range.offset_bytes / 16,
-            data: padded_ubo_words(&self.bytes[start..end], range.size_bytes),
+            data: UboData::Words(padded_ubo_words(&self.bytes[start..end], range.size_bytes)),
         }
     }
 
@@ -9095,12 +9110,15 @@ fn copy_short_ubos(
         if *slot >= shader.num_ubos || buffer.size >= u64::from(extent) {
             continue;
         }
-        let upload = buffer_ubo_upload(state, buffer, &compiler::UboRange {
+        // The buffer is too short, so this is a copy with zeros after it.
+        let UboData::Words(words) = buffer_ubo_upload(state, buffer, &compiler::UboRange {
             block: *slot, offset_bytes: 0, start_bytes: 0, size_bytes: extent,
-        })?;
+        })?.data else {
+            return Err(vk::Result::ERROR_UNKNOWN);
+        };
         let (gem, addr) = alloc_bo(&state.msm, &state.iova, u64::from(extent), MSM_BO_WC)
             .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
-        write_gem(&gem, &upload.data).map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        write_gem(&gem, &words).map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
         buffer.gpu_addr = addr;
         copies.push(gem);
     }
@@ -9947,7 +9965,7 @@ fn build_inline_ubo_uploads(
             let end = start.saturating_add(range.size_bytes as usize).min(params_bytes.len());
             uploads.push(UboUpload {
                 dst_offset_vec4: range.offset_bytes / 16,
-                data: padded_ubo_words(&params_bytes[start..end], range.size_bytes),
+                data: UboData::Words(padded_ubo_words(&params_bytes[start..end], range.size_bytes)),
             });
         } else {
             return Err(vk::Result::ERROR_UNKNOWN);
@@ -13467,12 +13485,12 @@ mod tests {
             block: 0, start_bytes: 4, size_bytes: 16, offset_bytes: 32,
         });
         assert_eq!(upload.dst_offset_vec4, 2);
-        assert_eq!(upload.data, [u32::from_le_bytes([9,10,11,12]), 0, 0, 0]);
+        assert_eq!(upload.data, UboData::Words(vec![u32::from_le_bytes([9,10,11,12]), 0, 0, 0]));
         // The sizes of the storage buffers follow the push constants.
         let sizes = push.upload(&compiler::UboRange {
             block: 0, start_bytes: PUSH_CONSTANT_BYTES as u32, size_bytes: 16, offset_bytes: 0,
         });
-        assert_eq!(sizes.data, [7, 64, 0, 0]);
+        assert_eq!(sizes.data, UboData::Words(vec![7, 64, 0, 0]));
     }
 
     #[test]
@@ -14094,6 +14112,16 @@ mod tests {
     }
 
     #[test]
+    fn the_gpu_loads_a_range_that_is_inside_its_buffer() {
+        let buffer = |size| ResolvedBuffer { memory_id: 1, memory_offset: 0, gpu_addr: 0x1_0000_0040, size };
+        let range = compiler::UboRange { block: 0, offset_bytes: 0, start_bytes: 64, size_bytes: 128 };
+        assert_eq!(gpu_ubo_data(&buffer(192), &range), Some(UboData::Memory { address: 0x1_0000_0080, vec4s: 8 }));
+        // The GPU would read past the end, where the shader must see zeros.
+        assert_eq!(gpu_ubo_data(&buffer(191), &range), None);
+        assert_eq!(gpu_ubo_data(&buffer(192), &compiler::UboRange { size_bytes: 32, ..range }), None);
+    }
+
+    #[test]
     fn small_ubo_upload_preserves_value_and_zero_pads() {
         let words = padded_ubo_words(&127u32.to_le_bytes(), 64);
         assert_eq!(words.len(), 16);
@@ -14144,7 +14172,7 @@ mod tests {
         let range = compiler::UboRange { block: 1, offset_bytes: 32, start_bytes: 1, size_bytes: 12 };
         let upload = constant_data_words(&code, 4, &range).unwrap();
         assert_eq!(upload.dst_offset_vec4, 2);
-        assert_eq!(upload.data, vec![0x55443322, 0x00887766, 0]);
+        assert_eq!(upload.data, UboData::Words(vec![0x55443322, 0x00887766, 0]));
         assert!(constant_data_words(&code, 16, &range).is_err());
     }
 

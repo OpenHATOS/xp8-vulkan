@@ -12,7 +12,7 @@
 use crate::settings;
 use crate::a5xx::*;
 use crate::compiler::{CompiledShader, ShaderInput};
-use crate::compute::UboUpload;
+use crate::compute::{emit_ubo_upload, UboUpload};
 use crate::pm4::{emit_shader_object, Pm4Builder, Pm4Error, CP_LOAD_STATE4};
 
 const SS4_DIRECT: u32 = 0;
@@ -747,13 +747,7 @@ fn emit_stage_consts(
     ubo_ptrs: &[u64],
 ) -> Result<(), Pm4Error> {
     for upload in ubos {
-        if upload.data.is_empty() {
-            continue;
-        }
-        let dwords = (upload.data.len() as u32).div_ceil(4) * 4;
-        let mut data = upload.data.clone();
-        data.resize(dwords as usize, 0);
-        emit_const_user(b, block, upload.dst_offset_vec4, &data)?;
+        emit_ubo_upload(b, block, upload)?;
     }
     if !ubo_ptrs.is_empty() && shader.ubo_ptrs_size_vec4 != 0 {
         let units = ubo_ptrs.len().div_ceil(2) as u32;

@@ -1,5 +1,5 @@
 use a5vk::compiler::{compile_spirv, CompiledShader, compile_spirv_entry, compile_spirv_specialized, RawBindingMap, Stage};
-use a5vk::compute::{emit_compute, emit_compute_with_storage_images, emit_compute_with_textures, emit_compute_with_descriptors, ComputeJob, SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload};
+use a5vk::compute::{emit_compute, emit_compute_with_storage_images, emit_compute_with_textures, emit_compute_with_descriptors, ComputeJob, SsboBinding, StorageImageBinding, StorageImageFormat, UboData, UboUpload};
 use a5vk::graphics::{
     emit_graphics, BoundVertexBuffer, ColorFormat, DrawParameters, GraphicsJob, Scissor,
     VertexAttribute, VertexFormat, Viewport,
@@ -553,7 +553,7 @@ fn compiles_ubo_and_emits_constant_upload() {
     assert!(shader.ubo_ranges[0].size_bytes >= 16);
     let upload = [UboUpload {
         dst_offset_vec4: 0,
-        data: vec![41, 0, 0, 0],
+        data: UboData::Words(vec![41, 0, 0, 0]),
     }];
     let ssbo = [SsboBinding { addr: 0x1000, size: 0x100 }];
     let stream = emit_compute(&ComputeJob {
@@ -636,8 +636,8 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
     for word in &mut ubo_words[4..8] {
         *word = 1.0f32.to_bits();
     }
-    let vs_ubos = [UboUpload { dst_offset_vec4: 0, data: ubo_words.clone() }];
-    let fs_ubos = [UboUpload { dst_offset_vec4: 0, data: ubo_words }];
+    let vs_ubos = [UboUpload { dst_offset_vec4: 0, data: UboData::Words(ubo_words.clone()) }];
+    let fs_ubos = [UboUpload { dst_offset_vec4: 0, data: UboData::Words(ubo_words) }];
     let vbs = [BoundVertexBuffer {
         binding: 0,
         addr: 0x1000_0000,
