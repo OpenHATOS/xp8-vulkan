@@ -222,6 +222,7 @@ struct DeviceState {
     lost_reason: Option<String>,
     /// The kernel's fault count for this device after the last wait.
     gpu_faults: u32,
+    fault_query_failed: bool,
     next_id: u64,
 }
 
@@ -3643,6 +3644,7 @@ fn new_device_state(
         hazards: HazardTracker::new(),
         lost_reason: None,
         gpu_faults: 0,
+        fault_query_failed: false,
         next_id: 1,
     }
 }
@@ -8285,11 +8287,18 @@ fn resolved_buffer(buffer: &EncodedBuffer, dynamic_offset: u64) -> Result<Resolv
 
 /// Faults since the last check. The kernel completes the fence of a submit
 /// that it stopped after a hang, so the wait has no error. A kernel without
-/// the query gives no information, which is not a fault.
+/// the query gives no information, which is not a fault. The caller reports
+/// that with `first_failure`.
 fn new_gpu_faults(known: &mut u32, count: std::io::Result<u32>) -> Option<u32> {
     let count = count.ok()?;
     let new = count.wrapping_sub(std::mem::replace(known, count));
     (new != 0).then_some(new)
+}
+
+/// True for the first error only. Without the fault count, a hang gives wrong
+/// images and no lost device, so the log must show that the check is off.
+fn first_failure(failed: &mut bool, count: &std::io::Result<u32>) -> bool {
+    count.is_err() && !std::mem::replace(failed, true)
 }
 
 fn submit_and_wait(
@@ -8408,6 +8417,10 @@ fn finish_submit(
         state.unwaited_fence = None;
     }
     let faults = state.msm.queue_faults();
+    if first_failure(&mut state.fault_query_failed, &faults) {
+        eprintln!("a5vk: cannot read the GPU fault count ({}); a GPU hang will not be reported as a lost device",
+            faults.as_ref().unwrap_err());
+    }
     if let Some(faults) = new_gpu_faults(&mut state.gpu_faults, faults) {
         return Err(state.mark_device_lost(stage, &format!("fence {fence} completed after {faults} GPU fault(s)")));
     }
@@ -14443,6 +14456,16 @@ mod tests {
         // An error keeps the count, so a later fault is still found.
         assert_eq!(new_gpu_faults(&mut known, Err(std::io::ErrorKind::InvalidInput.into())), None);
         assert_eq!(new_gpu_faults(&mut known, Ok(3)), Some(1));
+    }
+
+    #[test]
+    fn a_failed_fault_query_is_reported_once() {
+        let failure = || Err(std::io::ErrorKind::InvalidInput.into());
+        let mut failed = false;
+        assert!(!first_failure(&mut failed, &Ok(0)));
+        assert!(first_failure(&mut failed, &failure()));
+        assert!(!first_failure(&mut failed, &failure()));
+        assert!(!first_failure(&mut failed, &Ok(1)));
     }
 
     #[test]
