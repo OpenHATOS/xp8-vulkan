@@ -1012,6 +1012,12 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     NIR_PASS(progress, nir, nir_opt_copy_prop);
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     NIR_PASS(progress, nir, nir_opt_deref);
+    /* Two shaders with the same expression for an invariant output must get
+     * the same value. The members of gl_PerVertex have their own qualifiers,
+     * so they must be separate variables first. */
+    NIR_PASS(progress, nir, nir_split_var_copies);
+    NIR_PASS(progress, nir, nir_split_per_member_structs);
+    NIR_PASS(progress, nir, nir_propagate_invariant, false);
     /* The hardware puts the point coordinate into a varying. */
     if (stage == MESA_SHADER_FRAGMENT) {
         const nir_lower_sysvals_to_varyings_options varyings = { .point_coord = true };
