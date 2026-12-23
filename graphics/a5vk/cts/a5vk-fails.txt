@@ -9,7 +9,6 @@
 # info.*: issue #30.
 # descriptor_copy.compute.{mix_0,sampler_*}: border colors in compute, issue #65.
 
-dEQP-VK.info.device_mandatory_features,Fail
 dEQP-VK.info.device_properties,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.mix_0,Fail
 dEQP-VK.binding_model.descriptor_copy.compute.sampler_0,Fail

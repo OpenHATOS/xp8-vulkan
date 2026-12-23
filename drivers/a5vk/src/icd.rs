@@ -398,7 +398,9 @@ struct GraphicsPipeline {
     dynamic_viewport: bool,
     dynamic_scissor: bool,
     dynamic_blend_constants: bool,
-    /// `rasterizerDiscardEnable`: draws produce no fragments, so they are skipped.
+    /// Draws have no effect, so they are skipped: with `rasterizerDiscardEnable`,
+    /// or when the vertex shader writes no position. The primitives are then
+    /// undefined, and a vertex shader has no stores.
     discard: bool,
 }
 
@@ -5805,6 +5807,7 @@ unsafe fn create_single_graphics_pipeline(
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
     };
+    let writes_position = crate::graphics::writes_position(&vs);
     // Never submit native graphics IBO loads on A508. A stale shim or a
     // shader operation that was not lowered must fail before GPU submission.
     if vs.num_ssbos != 0 || fs.num_ssbos != 0 || vs.has_ssbo || fs.has_ssbo {
@@ -5839,7 +5842,7 @@ unsafe fn create_single_graphics_pipeline(
             dynamic_viewport,
             dynamic_scissor,
             dynamic_blend_constants,
-            discard,
+            discard: discard || !writes_position,
         },
     );
     Ok(vk::Pipeline::from_raw(id))
@@ -12463,8 +12466,8 @@ fn execute_copy_query_pool_results(
 }
 
 // Basic OCCLUSION queries use hardware ZPASS_DONE snapshots accumulated per
-// draw; TIMESTAMP (timestampValidBits == 0) and PIPELINE_STATISTICS remain
-// unsupported and are rejected rather than fabricated.
+// draw. An application can create a TIMESTAMP pool, but not write to it, because
+// timestampValidBits is 0. PIPELINE_STATISTICS is not supported.
 unsafe extern "system" fn vkCreateQueryPool(
     device: vk::Device,
     p_info: *const vk::QueryPoolCreateInfo<'_>,
@@ -12481,10 +12484,7 @@ unsafe extern "system" fn vkCreateQueryPool(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_info;
-    if info.query_type != vk::QueryType::OCCLUSION {
-        return vk::Result::ERROR_FEATURE_NOT_PRESENT;
-    }
-    let qp = match crate::query_pool::QueryPool::new(vk::QueryType::OCCLUSION, info.query_count) {
+    let qp = match crate::query_pool::QueryPool::new(info.query_type, info.query_count) {
         Ok(qp) => qp,
         Err(result) => return result,
     };

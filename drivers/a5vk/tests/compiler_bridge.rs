@@ -1080,3 +1080,13 @@ fn the_view_index_comes_from_the_push_constant_ubo() {
         assert_eq!((plain.num_ubos, plain.ubo_ranges.len()), (0, 0));
     }
 }
+
+#[test]
+fn a_vertex_shader_can_write_no_position() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let writes = |spirv: &[u8]| a5vk::graphics::writes_position(&compile_spirv(spirv, Stage::Vertex, &[]).unwrap());
+    assert!(!writes(include_bytes!("fixtures/no-position.vert.spv")));
+    assert!(writes(include_bytes!("fixtures/multiview.vert.spv")));
+}
