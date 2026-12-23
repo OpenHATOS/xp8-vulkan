@@ -149,8 +149,11 @@ pub fn is_depth_format(format: vk::Format) -> bool {
 /// A508 TILE5_3 layout: 4KiB macrotiles contain a 4x4 array of 256-byte
 /// microtiles. Each microtile starts with a Morton-ordered 4x4 texel block;
 /// subsequent 4x4 blocks are horizontal. The bank index is XOR-swizzled.
-/// Verified byte-for-byte with D16 and D32 coordinate ramps at pitches
-/// 256, 512 and 768 bytes, including partial right/bottom macrotiles.
+/// If the pitch is a multiple of the memory bank size, the GPU also flips
+/// address bits 13 to 15, so that tiles above each other are in other banks.
+/// `bpp` is the size of all samples of a pixel.
+/// Verified with D16 and D32 coordinate ramps with 1, 2 and 4 samples, at
+/// pitches from 256 to 32768 bytes.
 fn tiled_depth_offset(pitch: u64, bpp: u32, x: u32, y: u32) -> u64 {
     let macro_width = 256 / bpp;
     let micro_width = 64 / bpp;
@@ -161,14 +164,24 @@ fn tiled_depth_offset(pitch: u64, bpp: u32, x: u32, y: u32) -> u64 {
     let tile_x = local_x / micro_width;
     let tile_y = local_y / 4;
     let bank = (if tile_x & 1 != 0 { 7 } else { 0 })
-        ^ (if tile_x & 2 != 0 { 10 } else { 0 })
+        ^ (if tile_x & 2 == 0 { 0 } else if bpp < 16 { 10 } else { 8 })
         ^ (if tile_y & 1 != 0 { 6 } else { 0 })
         ^ (if tile_y & 2 != 0 { 3 } else { 0 });
     let ix = local_x % micro_width;
     let iy = local_y % 4;
     let within = (ix & 1) + (iy & 1) * 2 + (ix & 2) * 2
         + (iy & 2) * 4 + (ix & !3) * 4;
-    macro_base + u64::from(bank * 256 + within * bpp)
+    let mut flip = 0;
+    if bpp >= 4 && pitch.is_multiple_of(1024) {
+        flip |= ((tile_x ^ tile_y) >> 1 & 1) << 13;
+    }
+    if pitch.is_multiple_of(2048) {
+        flip |= (y >> 4 & 1) << 14;
+    }
+    if pitch.is_multiple_of(4096) {
+        flip |= (y >> 5 & 1) << 15;
+    }
+    (macro_base + u64::from(bank * 256 + within * bpp)) ^ u64::from(flip)
 }
 
 fn depth_aspect_bytes(format: vk::Format, aspect: vk::ImageAspectFlags) -> Option<u32> {
@@ -2746,6 +2759,35 @@ mod tests {
         }
         assert_eq!(tiled_depth_offset(768, 4, 128, 64), 57344);
         assert_eq!(tiled_depth_offset(512, 2, 128, 64), 36864);
+    }
+
+    /// Offsets that the GPU used on the phone.
+    #[test]
+    fn tiled_depth_layout_swizzles_memory_banks() {
+        for (bpp, pitch, pixels) in [
+            (2, 512, [(163, 13, 0x120e), (251, 21, 0x3bce), (64, 40, 0x4900), (1, 95, 0xa516)]),
+            (2, 2048, [(643, 13, 0x550e), (1019, 21, 0xbbce), (64, 40, 0x10900), (1, 95, 0x2c516)]),
+            (2, 4096, [(1283, 13, 0xa50e), (2043, 21, 0x1bbce), (64, 40, 0x28900), (1, 95, 0x54516)]),
+            (4, 1024, [(163, 13, 0x2f1c), (251, 21, 0x5b9c), (32, 40, 0x8900), (1, 95, 0x1652c)]),
+            (4, 2048, [(323, 13, 0x751c), (507, 21, 0x9b9c), (32, 40, 0x10900), (1, 95, 0x2e52c)]),
+            (4, 3072, [(483, 13, 0x7f1c), (763, 21, 0x15b9c), (32, 40, 0x18900), (1, 95, 0x3e52c)]),
+            (4, 4096, [(643, 13, 0x851c), (1019, 21, 0x19b9c), (32, 40, 0x28900), (1, 95, 0x5652c)]),
+            (8, 2048, [(163, 13, 0x7538), (251, 21, 0x9b38), (16, 40, 0x10900), (1, 95, 0x2e558)]),
+            (8, 4096, [(323, 13, 0x8538), (507, 21, 0x19b38), (16, 40, 0x28900), (1, 95, 0x56558)]),
+            (16, 256, [(13, 13, 0xa30), (11, 21, 0x1e70), (8, 40, 0x2b00), (1, 95, 0x55b0)]),
+            (16, 4096, [(163, 13, 0x8570), (251, 21, 0x19e70), (8, 40, 0x28b00), (1, 95, 0x565b0)]),
+        ] {
+            for (x, y, offset) in pixels {
+                assert_eq!(tiled_depth_offset(pitch, bpp, x, y), offset, "bpp {bpp} pitch {pitch} ({x}, {y})");
+            }
+        }
+        for (bpp, pitch) in [(2, 4096), (4, 1024), (8, 2048), (16, 4096)] {
+            let mut offsets: Vec<_> = (0..64)
+                .flat_map(|y| (0..pitch as u32 / bpp).map(move |x| tiled_depth_offset(pitch, bpp, x, y)))
+                .collect();
+            offsets.sort_unstable();
+            assert!(offsets.iter().enumerate().all(|(i, &offset)| offset == i as u64 * u64::from(bpp)));
+        }
     }
 
     #[test]

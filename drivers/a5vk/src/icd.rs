@@ -5701,14 +5701,19 @@ unsafe fn specialization_words(
     if info.map_entry_count == 0 {
         return Ok(Vec::new());
     }
-    if info.p_map_entries.is_null() || info.p_data.is_null() {
+    if info.p_map_entries.is_null() {
         return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
     }
     let entries = std::slice::from_raw_parts(info.p_map_entries, info.map_entry_count as usize);
     let mut words = Vec::new();
     for entry in entries {
+        // Vulkan sets the size only for constants that the shader has. An
+        // entry with another size, for example 0, is for no constant.
+        if !matches!(entry.size, 1 | 2 | 4 | 8) {
+            continue;
+        }
         let offset = entry.offset as usize;
-        if !matches!(entry.size, 1 | 2 | 4 | 8)
+        if info.p_data.is_null()
             || offset.checked_add(entry.size).is_none_or(|end| end > info.data_size)
         {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
@@ -14726,6 +14731,13 @@ mod tests {
         let truncated = vk::SpecializationInfo::default().map_entries(&entries).data(&data[..13]);
         assert!(unsafe { specialization_words(&truncated) }.is_err());
         assert!(unsafe { specialization_words(std::ptr::null()) }.unwrap().is_empty());
+        // Entries for constants that the shader does not have.
+        let unused = [vk::SpecializationMapEntry { constant_id: 5, offset: 0, size: 0 }];
+        let no_data = vk::SpecializationInfo::default().map_entries(&unused);
+        assert!(unsafe { specialization_words(&no_data) }.unwrap().is_empty());
+        let used = [vk::SpecializationMapEntry { constant_id: 5, offset: 0, size: 4 }];
+        let no_data = vk::SpecializationInfo::default().map_entries(&used);
+        assert!(unsafe { specialization_words(&no_data) }.is_err());
     }
 
     #[test]
