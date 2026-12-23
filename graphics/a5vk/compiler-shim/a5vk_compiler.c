@@ -56,8 +56,13 @@ static void init_compiler(void)
     compiler = ir3_compiler_create(NULL, &id, info, &options);
     /* Mesa sets this only for generation 6 and later. Without it, a shader
      * that reads gl_DeviceIndex stops the process. */
-    if (compiler)
+    if (compiler) {
         compiler->nir_options.lower_device_index_to_zero = true;
+        /* Mesa sets 512 before generation 6. On the Adreno 508, constants
+         * after vector 255 replace the first ones, for example the workgroup
+         * offsets. The shader then writes to wrong addresses. */
+        compiler->max_const_compute = 256;
+    }
     compiler_status = compiler ? 0 : -1;
 }
 
@@ -1080,6 +1085,15 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     }
     struct lower_ctx lower_ctx = { stack_slots, slot_count };
 
+    /* With early fragment tests, the depth from the shader has no effect. */
+    if (stage == MESA_SHADER_FRAGMENT && nir->info.fs.early_fragment_tests) {
+        nir_foreach_variable_with_modes_safe(var, nir, nir_var_shader_out) {
+            if (var->data.location == FRAG_RESULT_DEPTH)
+                var->data.mode = nir_var_shader_temp;
+        }
+        NIR_PASS(progress, nir, nir_fixup_deref_modes);
+    }
+
     /* This must come before the texture derefs get their table slots. */
     if (stage == MESA_SHADER_FRAGMENT)
         nir_shader_intrinsics_pass(nir, lower_input_attachment,
@@ -1104,6 +1118,12 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     struct tex_lower_ctx tex_ctx = { .bindings = &lower_ctx };
     nir_shader_instructions_pass(nir, lower_tex_derefs,
                                  nir_metadata_control_flow, &tex_ctx);
+    /* The hardware uses one gradient for a group of four vertices. Calculate
+     * the level of detail for each vertex in the shader. */
+    if (stage == MESA_SHADER_VERTEX) {
+        const nir_lower_tex_options gradients = { .lower_txd = true };
+        NIR_PASS(progress, nir, nir_lower_tex, &gradients);
+    }
 
     NIR_PASS(progress, nir, nir_lower_global_vars_to_local);
     NIR_PASS(progress, nir, nir_lower_explicit_io, nir_var_mem_push_const,

@@ -1289,3 +1289,47 @@ fn the_buffer_copy_shader_has_its_parameters_in_constants() {
     assert_eq!((shader.pvtmem_size, shader.num_ssbos), (0, 2));
     assert_eq!(shader.workgroup_size, [64, 1, 1]);
 }
+
+#[test]
+fn a_compute_shader_stays_in_the_constant_memory() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings = [(0, BindingKind::Ubo), (1, BindingKind::Ssbo)].map(|(binding, kind)| RawBindingMap {
+        set: 0, binding, flat_slot: 0, kind: kind as u32, sampler_slot: 0,
+    });
+    let shader = compile_spirv(
+        include_bytes!("fixtures/large-uniform-block.comp.spv"), Stage::Compute, &bindings,
+    ).unwrap();
+    // The block has 256 vectors, and the driver parameters need space too.
+    assert!(shader.constlen <= 256, "{} vectors", shader.constlen);
+}
+
+#[test]
+fn a_shader_with_early_tests_does_not_write_the_depth() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let shader = compile_spirv(
+        include_bytes!("fixtures/early-tests-depth.frag.spv"), Stage::Fragment, &[],
+    ).unwrap();
+    assert!(!shader.writes_pos);
+    assert_eq!(shader.outputs.len(), 1, "only the color");
+}
+
+#[test]
+fn each_vertex_has_its_own_gradient() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let binding = RawBindingMap {
+        set: 0, binding: 0, flat_slot: 0, kind: BindingKind::CombinedImageSampler as u32, sampler_slot: 0,
+    };
+    let shader = compile_spirv(
+        include_bytes!("fixtures/vertex-gradient.vert.spv"), Stage::Vertex, &[binding],
+    ).unwrap();
+    // `samgq` uses one gradient for a group of four vertices.
+    let samgq = shader.code.chunks_exact(2)
+        .filter(|instruction| instruction[1] >> 29 == 5 && instruction[1] >> 22 & 0x1f == 6).count();
+    assert_eq!(samgq, 0);
+}
