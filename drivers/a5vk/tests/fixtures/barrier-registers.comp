@@ -1,0 +1,14 @@
+#version 450
+// All values stay in registers across the barrier. The 256 invocations must be
+// on the GPU at the same time, so each can have only 8 registers.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0) buffer Data { vec4 data[]; };
+shared uint count;
+void main() {
+    uint base = gl_LocalInvocationIndex * 16u;
+    vec4 v[16];
+    for (int i = 0; i < 16; i++) v[i] = data[base + i];
+    atomicAdd(count, 1u);
+    barrier();
+    for (int i = 0; i < 16; i++) data[base + i] = v[15 - i] * v[(i * 7) & 15] + float(count);
+}

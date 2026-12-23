@@ -1079,8 +1079,10 @@ pub(crate) fn physical_limits() -> vk::PhysicalDeviceLimits {
         STAGE_STORAGE_IMAGES + STAGE_SSBOS + l.max_fragment_output_attachments;
     l.max_compute_shared_memory_size = 32768;
     l.max_compute_work_group_count = [65535, 65535, 65535];
-    l.max_compute_work_group_invocations = 1024;
-    l.max_compute_work_group_size = [1024, 1024, 64];
+    // With a barrier, all invocations must be on the GPU at the same time. This
+    // leaves 8 registers for each. A workgroup of 961 made the GPU hang.
+    l.max_compute_work_group_invocations = 256;
+    l.max_compute_work_group_size = [256, 256, 64];
     l.sub_pixel_precision_bits = 8;
     l.sub_texel_precision_bits = 8;
     l.mipmap_precision_bits = 8;
@@ -14334,7 +14336,7 @@ mod tests {
         assert_eq!(l.max_image_dimension2_d, 8192);
         assert_eq!(l.max_storage_buffer_range, 1 << 27);
         assert_eq!(l.max_push_constants_size, 128);
-        assert_eq!(l.max_compute_work_group_invocations, 1024);
+        assert_eq!(l.max_compute_work_group_invocations, 256);
         assert_eq!(l.min_memory_map_alignment, 4096);
         assert_eq!(l.max_color_attachments, 4);
         assert!(l.buffer_image_granularity.is_power_of_two());

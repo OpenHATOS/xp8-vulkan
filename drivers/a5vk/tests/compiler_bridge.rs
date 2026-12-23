@@ -381,6 +381,20 @@ fn operations_that_the_hardware_does_not_have_are_lowered() {
 }
 
 #[test]
+fn a_workgroup_with_a_barrier_fits_in_the_register_file() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let bindings = [RawBindingMap { set: 0, binding: 0, flat_slot: 0, kind: 1, sampler_slot: 0 }];
+    let spirv = include_bytes!("fixtures/barrier-registers.comp.spv");
+    let shader = compile_spirv(spirv, Stage::Compute, &bindings).unwrap();
+    let count = |max: u32| if max == u32::MAX { 0 } else { max + 1 };
+    let registers = count(shader.max_reg) + count(shader.max_half_reg).div_ceil(2);
+    assert!(registers <= 8, "{registers} registers");
+    assert!(shader.pvtmem_size > 0);
+}
+
+#[test]
 fn a_compute_shader_reports_the_storage_buffers_that_it_uses() {
     if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
         return;
