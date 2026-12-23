@@ -13,6 +13,10 @@ dEQP-VK\.pipeline\..*\.bind_point\.graphics_compute\..*
 # vertexPipelineStoresAndAtomics, but not fragmentStoresAndAtomics.
 dEQP-VK\.binding_model\.descriptorset_random\..*\.frag\..*
 
+# The fragment shader writes the result to a storage image, but the test does
+# not check fragmentStoresAndAtomics.
+dEQP-VK\.pipeline\..*\.push_constant\.graphics_pipeline\.overwrite
+
 # The shader declares an rgb10_a2 storage image, but the test does not check
 # shaderStorageImageExtendedFormats. The driver reports that feature as false.
 dEQP-VK\.image\.mismatched_formats\..*_with_rgb10a2(ui)?
@@ -22,9 +26,18 @@ dEQP-VK\.image\.mismatched_formats\..*_with_rgb10a2(ui)?
 dEQP-VK\.glsl\.crash_test\.divbyzero_vert
 dEQP-VK\.glsl\.logical_copy\.(undefined_memory|initialized_struct)
 
-# The fragment shader uses an atomic in a storage buffer, but the test does not
-# check fragmentStoresAndAtomics. The driver reports that feature as false.
-dEQP-VK\.renderpasses\..*\.low_resolution_z\.fragment_shader\.atomics
+# The fragment shader uses an atomic in a storage buffer or writes to a storage
+# image, but the test does not check fragmentStoresAndAtomics. The driver
+# reports that feature as false. The fuzz cases select a shader at random: case
+# 6 gets the image shader, and case 15 gets the atomic shader.
+dEQP-VK\.renderpasses\..*\.low_resolution_z\.fragment_shader\.(atomics|image_store)
+dEQP-VK\.renderpasses\.renderpass1\.suballocation\.low_resolution_z\.fuzz\.(6|15)
+dEQP-VK\.renderpasses\.renderpass1\.suballocation\.attachment_sparse_filling\.input_attachment_.*
+
+# The test calls vkCreateRenderPass2, but does not check for
+# VK_KHR_create_renderpass2. The driver does not have it, so deqp-vk calls a
+# null pointer and stops.
+dEQP-VK\.renderpasses\.renderpass2\..*\.mixed_sample_count\.mixed_sample_count_subpasses
 
 # The test asks for the sample count of the image a second time, without the
 # flags of the image. R8G8B8A8_SNORM alone is not a color attachment here, so
