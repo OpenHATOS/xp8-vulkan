@@ -5227,7 +5227,9 @@ fn pack_texture_descriptor(
 ) -> Result<[u32; 12], vk::Result> {
     let stencil = image.format == vk::Format::D24_UNORM_S8_UINT && view.aspect == vk::ImageAspectFlags::STENCIL;
     let fmt = if stencil {
-        TextureFormatInfo { tfmt: 0x33, srgb: false, swizzle: [3, 4, 4, 5], swap: 0 }
+        // Stencil is the last byte. XYZW makes it the red component, also for the
+        // border color.
+        TextureFormatInfo { tfmt: 0x33, srgb: false, swizzle: [0, 4, 4, 5], swap: 3 }
     } else {
         texture_format_info(view.format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?
     };
@@ -15078,6 +15080,30 @@ mod tests {
         );
         assert_eq!(compute_sampler_descriptor([wrap([border, repeat, border]), 1, 2, 3]), [wrap([edge, repeat, edge]), 1, 2, 3]);
         assert_eq!(compute_sampler_descriptor([wrap([repeat; 3]), 1, 2, 3]), [wrap([repeat; 3]), 1, 2, 3]);
+    }
+
+    /// The border color uses the components in memory order. Stencil must be
+    /// the first one, or opaque black gives its alpha as the stencil value.
+    #[test]
+    fn stencil_views_read_the_red_component() {
+        let extent = vk::Extent3D { width: 64, height: 32, depth: 1 };
+        let format = vk::Format::D24_UNORM_S8_UINT;
+        let (bpp, row_pitch, _, size) = image_geometry(vk::ImageType::TYPE_2D, format, extent, 1, 1, 1).unwrap();
+        let image = Image {
+            image_type: vk::ImageType::TYPE_2D,
+            flags: vk::ImageCreateFlags::empty(),
+            format, extent, mip_levels: 1, array_layers: 1, samples: 1,
+            _tiling: vk::ImageTiling::OPTIMAL,
+            _usage: vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+            _bytes_per_pixel: bpp, row_pitch, size,
+            layouts: LayoutTracker::new(), memory: None,
+        };
+        let mut view = test_attachment_view(1, 0, 0);
+        (view.format, view.aspect) = (format, vk::ImageAspectFlags::STENCIL);
+        let words = pack_texture_descriptor(&image, &view, 0x10000).unwrap();
+        assert_eq!((words[0] >> 22) & 0xff, 0x33); // TFMT5_8_8_8_8_UINT
+        assert_eq!(words[0] >> 30, 3); // XYZW
+        assert_eq!((words[0] >> 4) & 7, 0); // red
     }
 
     #[test]
