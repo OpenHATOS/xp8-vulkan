@@ -417,6 +417,15 @@ pub enum IndexType {
     U32,
 }
 
+impl IndexType {
+    fn restart_index(self) -> u32 {
+        match self {
+            Self::U16 => 0xffff,
+            Self::U32 => 0xffff_ffff,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndexedDraw {
     /// Absolute GPU address of the first index to fetch.
@@ -425,6 +434,8 @@ pub struct IndexedDraw {
     pub index_count: u32,
     pub max_indices: u32,
     pub base_vertex: i32,
+    /// The largest value of the index type starts a new primitive.
+    pub restart: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1661,10 +1672,12 @@ pub fn emit_graphics_with_query_and_border(
             | field(PC_DRAW_TRIANGLES, A5XX_PC_RASTER_CNTL_POLYMODE_BACK_PTYPE__SHIFT, A5XX_PC_RASTER_CNTL_POLYMODE_BACK_PTYPE__MASK),
     )?;
     emit_reg(&mut b, REG_A5XX_GRAS_CL_CNTL, A5XX_GRAS_CL_CNTL_ZERO_GB_SCALE_Z)?;
+    let restart = job.draw.indexed.filter(|draw| draw.restart).map(|draw| draw.index_type.restart_index());
     emit_reg(
         &mut b,
         REG_A5XX_PC_PRIMITIVE_CNTL,
-        field(linkage.max_loc, A5XX_PC_PRIMITIVE_CNTL_STRIDE_IN_VPC__SHIFT, A5XX_PC_PRIMITIVE_CNTL_STRIDE_IN_VPC__MASK),
+        field(linkage.max_loc, A5XX_PC_PRIMITIVE_CNTL_STRIDE_IN_VPC__SHIFT, A5XX_PC_PRIMITIVE_CNTL_STRIDE_IN_VPC__MASK)
+            | if restart.is_some() { A5XX_PC_PRIMITIVE_CNTL_PRIMITIVE_RESTART } else { 0 },
     )?;
     emit_reg(&mut b, REG_A5XX_RB_ALPHA_CONTROL, 0)?;
     let stencil = if job.depth_target.is_some_and(|target| target.format == DepthFormat::D24UnormS8) {
@@ -1841,7 +1854,7 @@ pub fn emit_graphics_with_query_and_border(
         draw.first_vertex
     };
     b.emit_pkt4(REG_A5XX_VFD_INDEX_OFFSET, &[index_offset, draw.first_instance])?;
-    emit_reg(&mut b, REG_A5XX_PC_RESTART_INDEX, 0xffff_ffff)?;
+    emit_reg(&mut b, REG_A5XX_PC_RESTART_INDEX, restart.unwrap_or(0xffff_ffff))?;
     if let Some(indexed) = draw.indexed {
         let src_sel = DI_SRC_SEL_DMA;
         let index_size = match indexed.index_type {
@@ -2809,6 +2822,28 @@ mod tests {
     }
 
     #[test]
+    fn primitive_restart_uses_the_largest_index_of_the_type() {
+        let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
+        let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
+        let state = |indexed: Option<IndexedDraw>| {
+            let draw = DrawParameters { vertex_count: 3, instance_count: 1, first_vertex: 0, first_instance: 0, indexed };
+            let words = emit_graphics(&minimal_job(&vs, &fs, draw)).unwrap();
+            let reg = |reg| {
+                let header = crate::pm4::pkt4_hdr(reg, 1).unwrap();
+                words.windows(2).rfind(|w| w[0] == header).unwrap()[1]
+            };
+            (reg(REG_A5XX_PC_PRIMITIVE_CNTL) & A5XX_PC_PRIMITIVE_CNTL_PRIMITIVE_RESTART != 0, reg(REG_A5XX_PC_RESTART_INDEX))
+        };
+        let indexed = |index_type, restart| {
+            Some(IndexedDraw { addr: 0x1000_0040, index_type, index_count: 6, max_indices: 12, base_vertex: 0, restart })
+        };
+        assert_eq!(state(indexed(IndexType::U16, true)), (true, 0xffff));
+        assert_eq!(state(indexed(IndexType::U32, true)), (true, 0xffff_ffff));
+        assert_eq!(state(indexed(IndexType::U16, false)), (false, 0xffff_ffff));
+        assert_eq!(state(None), (false, 0xffff_ffff));
+    }
+
+    #[test]
     fn emits_indexed_draw_with_negative_height_viewport_and_culling() {
         let vs = stage(Vec::new(), Vec::new(), 0x7, INVALID_REG, INVALID_REG, 0);
         let fs = stage(Vec::new(), Vec::new(), INVALID_REG, INVALID_REG, 0x6, 0);
@@ -2823,6 +2858,7 @@ mod tests {
                 index_count: 6,
                 max_indices: 12,
                 base_vertex: -1,
+                restart: false,
             }),
         };
         let job = minimal_job(&vs, &fs, draw);
