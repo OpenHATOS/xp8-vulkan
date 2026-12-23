@@ -673,6 +673,7 @@ fn compiles_wgpu_wgsl_entry_points_with_ubo_and_varying() {
         depth_target: None,
         depth_state: a5vk::graphics::DepthState::default(),
         stencil_state: a5vk::graphics::StencilState::default(),
+        depth_bias: a5vk::graphics::DepthBias::default(),
         draw: DrawParameters {
             vertex_count: 3,
             instance_count: 1,
