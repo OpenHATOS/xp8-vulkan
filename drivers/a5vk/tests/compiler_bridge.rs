@@ -1,4 +1,4 @@
-use a5vk::compiler::{compile_spirv, compile_spirv_entry, compile_spirv_specialized, RawBindingMap, Stage};
+use a5vk::compiler::{compile_spirv, CompiledShader, compile_spirv_entry, compile_spirv_specialized, RawBindingMap, Stage};
 use a5vk::compute::{emit_compute, emit_compute_with_storage_images, emit_compute_with_textures, emit_compute_with_descriptors, ComputeJob, SsboBinding, StorageImageBinding, StorageImageFormat, UboUpload};
 use a5vk::graphics::{
     emit_graphics, BoundVertexBuffer, ColorFormat, DrawParameters, GraphicsJob, Scissor,
@@ -296,7 +296,7 @@ fn specializes_workgroup_dimensions() {
     let spirv = include_bytes!("fixtures/specialized-local-size.comp.spv");
     assert_eq!(compile_spirv(spirv, Stage::Compute, &bindings).unwrap().workgroup_size, [1, 1, 1]);
     for (id, value, expected) in [(0, 1024, [1024, 1, 1]), (1, 1024, [1, 1024, 1]), (2, 64, [1, 1, 64])] {
-        let shader = compile_spirv_specialized(spirv, Stage::Compute, &bindings, "main", &[id, 4, value, 0])
+        let shader = compile_spirv_specialized(spirv, Stage::Compute, &bindings, "main", &[id, 4, value, 0], false)
             .expect("specialized workgroup shader should compile");
         assert_eq!(shader.workgroup_size, expected);
     }
@@ -1022,4 +1022,39 @@ fn the_empty_fragment_shader_has_no_outputs() {
     let shader = compile_spirv(include_bytes!("../src/shaders/empty.frag.spv"), Stage::Fragment, &[]).unwrap();
     assert!(shader.outputs.is_empty() && !shader.writes_pos);
     assert_eq!((shader.num_textures, shader.num_samplers, shader.num_ssbos), (0, 0, 0));
+}
+
+/// Compile with robust buffer access.
+fn compile_robust(spirv: &[u8], stage: Stage, bindings: &[RawBindingMap]) -> CompiledShader {
+    compile_spirv_specialized(spirv, stage, bindings, "main", &[], true).unwrap()
+}
+
+#[test]
+fn robust_buffer_access_checks_each_access_and_reports_uniform_extents() {
+    if std::env::var_os("A5VK_COMPILER_LIB").is_none() {
+        return;
+    }
+    let map = |binding, flat_slot, kind| RawBindingMap { set: 0, binding, flat_slot, kind, sampler_slot: 0 };
+    let push = RawBindingMap { set: u32::MAX, binding: u32::MAX, flat_slot: 1, kind: 0, sampler_slot: 0 };
+    let spirv = include_bytes!("fixtures/robust-buffers.comp.spv");
+    let bindings = [map(0, 0, 0), map(1, 0, 1)];
+    let plain = compile_spirv(spirv, Stage::Compute, &bindings).unwrap();
+    assert_eq!(plain.ubo_extents, [0; 17]);
+    let robust = compile_robust(spirv, Stage::Compute, &bindings);
+    // vec4 values[8], and the first two components of the vec4 behind it.
+    assert_eq!(robust.ubo_extents[0], 8 * 16 + 8);
+    assert!(robust.ubo_extents[1..].iter().all(|&extent| extent == 0));
+    assert!(robust.code.len() > plain.code.len());
+
+    // Graphics stages get the sizes of storage buffers from the push constant
+    // UBO, and cannot compile without it.
+    let spirv = include_bytes!("fixtures/robust-buffers.frag.spv");
+    let storage = map(1, 17, 0);
+    let shader = compile_robust(spirv, Stage::Fragment, &[map(0, 0, 0), storage, push]);
+    assert_eq!(shader.num_ssbos, 0);
+    assert_eq!(shader.ubo_extents[0], 9 * 16);
+    assert_eq!(shader.ubo_extents[1], 0);
+    assert!(shader.ubo_ranges.iter().any(|r| r.block == 1 && r.start_bytes <= 128 && r.start_bytes + r.size_bytes >= 132)
+        || shader.num_ubos > 1);
+    assert!(compile_spirv_specialized(spirv, Stage::Fragment, &[map(0, 0, 0), storage], "main", &[], true).is_err());
 }

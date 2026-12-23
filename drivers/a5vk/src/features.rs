@@ -80,6 +80,24 @@ pub fn core_features_supported(
     core_feature_bits(requested) & !core_feature_bits(supported) == 0
 }
 
+/// Whether a device asks for robust buffer access.
+///
+/// # Safety
+/// As for `enabled_features_supported`.
+pub unsafe fn robust_buffer_access_enabled(info: &vk::DeviceCreateInfo<'_>) -> bool {
+    if let Some(features) = info.p_enabled_features.as_ref() {
+        return features.robust_buffer_access != vk::FALSE;
+    }
+    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    while let Some(base) = next.as_ref() {
+        if base.s_type == vk::StructureType::PHYSICAL_DEVICE_FEATURES_2 {
+            return (*next.cast::<vk::PhysicalDeviceFeatures2<'_>>()).features.robust_buffer_access != vk::FALSE;
+        }
+        next = base.p_next;
+    }
+    false
+}
+
 // This table is shared by query and enable validation. All listed feature
 // blocks report false until their implementation is qualified. Set only the
 // feature fields, leaving s_type, p_next and unrelated chain nodes untouched.
@@ -404,6 +422,19 @@ mod tests {
             core_feature_bits(&requested),
             core_feature_bits(&default.inherited_queries(true))
         );
+    }
+
+    #[test]
+    fn robust_buffer_access_is_found_in_both_feature_structures() {
+        let on = vk::PhysicalDeviceFeatures::default().robust_buffer_access(true);
+        let enabled = |info: &vk::DeviceCreateInfo<'_>| unsafe { robust_buffer_access_enabled(info) };
+        assert!(!enabled(&vk::DeviceCreateInfo::default()));
+        assert!(enabled(&vk::DeviceCreateInfo::default().enabled_features(&on)));
+        let mut features = vk::PhysicalDeviceFeatures2::default().features(on);
+        let mut other = vk::PhysicalDeviceVulkan11Features::default();
+        assert!(enabled(&vk::DeviceCreateInfo::default().push_next(&mut features).push_next(&mut other)));
+        let mut off = vk::PhysicalDeviceFeatures2::default();
+        assert!(!enabled(&vk::DeviceCreateInfo::default().push_next(&mut off)));
     }
 
     #[test]

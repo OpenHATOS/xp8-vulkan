@@ -322,6 +322,136 @@ static bool lower_graphics_ssbo_read(nir_builder *b, nir_instr *instr, void *dat
     return true;
 }
 
+/* The size of a storage buffer in a graphics stage comes from the table that
+ * the ICD puts after the push constants. */
+static bool lower_graphics_ssbo_size(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+    if (intr->intrinsic != nir_intrinsic_get_ssbo_size)
+        return false;
+    nir_scalar index = nir_scalar_resolved(intr->src[0].ssa, 0);
+    uint32_t slot = 0, kind = 0;
+    if (!nir_scalar_is_const(index) ||
+        !find_slot(data, A5VK_PUSH_CONSTANT_SET, A5VK_PUSH_CONSTANT_BINDING,
+                   &slot, &kind, NULL) || kind != A5VK_BINDING_UBO || slot > 16)
+        return false;
+    unsigned buffer = nir_scalar_as_uint(index) - A5VK_GRAPHICS_SSBO_BASE;
+    if (buffer >= A5VK_GRAPHICS_SSBO_COUNT)
+        return false;
+    b->cursor = nir_before_instr(&intr->instr);
+    unsigned offset = A5VK_PUSH_CONSTANT_BYTES + 4 * buffer;
+    nir_def *size = nir_load_ubo(b, 1, 32, nir_imm_int(b, slot), nir_imm_int(b, offset),
+                                .align_mul = 4, .range_base = offset, .range = 4);
+    b->shader->info.num_ubos = MAX2(b->shader->info.num_ubos, slot + 1);
+    nir_def_replace(&intr->def, size);
+    return true;
+}
+
+struct robust_ctx {
+    const struct lower_ctx *slots;
+    uint32_t *ubo_extents;
+};
+
+/* The largest uniform buffer range that the ICD exposes. */
+#define MAX_UBO_BYTES 65536
+
+/* A uniform block has a fixed size in the shader. Keep a dynamic offset in the
+ * range that its access can legally reach, and report the end of that range.
+ * The ICD binds a larger copy if the descriptor is smaller, so that the shader
+ * does not need the size of the descriptor. */
+static bool robust_ubo_load(nir_builder *b, nir_intrinsic_instr *intr,
+                            const struct robust_ctx *ctx)
+{
+    nir_scalar index = nir_scalar_resolved(intr->src[0].ssa, 0);
+    if (!nir_scalar_is_const(index))
+        return false;
+    unsigned block = nir_scalar_as_uint(index);
+    uint32_t push = 0;
+    if (block >= A5VK_MAX_UBO_EXTENTS ||
+        (find_slot(ctx->slots, A5VK_PUSH_CONSTANT_SET, A5VK_PUSH_CONSTANT_BINDING,
+                   &push, NULL, NULL) && push == block))
+        return false;
+    uint32_t bytes = intr->def.num_components * intr->def.bit_size / 8;
+    uint32_t *extent = &ctx->ubo_extents[block];
+    b->cursor = nir_before_instr(&intr->instr);
+    if (nir_src_is_const(intr->src[1])) {
+        uint64_t end = (uint64_t)nir_src_as_uint(intr->src[1]) + bytes;
+        if (end > MAX_UBO_BYTES) {
+            nir_def_replace(&intr->def, nir_imm_zero(b, intr->def.num_components,
+                                                     intr->def.bit_size));
+            return true;
+        }
+        *extent = MAX2(*extent, (uint32_t)end);
+        return false;
+    }
+    uint32_t base = nir_intrinsic_range_base(intr), range = nir_intrinsic_range(intr);
+    if (range < bytes || (uint64_t)base + range > MAX_UBO_BYTES) {
+        base = 0;
+        range = MAX_UBO_BYTES;
+        nir_intrinsic_set_range_base(intr, base);
+        nir_intrinsic_set_range(intr, range);
+    }
+    *extent = MAX2(*extent, base + range);
+    nir_def *relative = nir_iadd_imm(b, intr->src[1].ssa, -(int64_t)base);
+    relative = nir_umin(b, relative, nir_imm_int(b, range - bytes));
+    nir_src_rewrite(&intr->src[1], nir_iadd_imm(b, relative, base));
+    return true;
+}
+
+/* An access is valid if all of its bytes are in the descriptor. The checks
+ * must not add to the offset, because the sum can wrap. */
+static nir_def *ssbo_access_valid(nir_builder *b, nir_def *index, nir_def *offset,
+                                  unsigned bytes)
+{
+    nir_def *size = nir_get_ssbo_size(b, 32, index);
+    return nir_iand(b, nir_uge_imm(b, size, bytes),
+                    nir_uge(b, nir_iadd_imm(b, size, -(int64_t)bytes), offset));
+}
+
+static bool robust_buffer_access(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+    unsigned buffer = 0, offset = 1, bytes = 4;
+    switch (intr->intrinsic) {
+    case nir_intrinsic_load_ubo:
+        return robust_ubo_load(b, intr, data);
+    case nir_intrinsic_load_ssbo: {
+        bytes = intr->def.num_components * intr->def.bit_size / 8;
+        b->cursor = nir_before_instr(&intr->instr);
+        nir_def *valid = ssbo_access_valid(b, intr->src[0].ssa, intr->src[1].ssa, bytes);
+        /* An invalid load reads the start of the buffer, but its value is not
+         * used. This is cheaper than a branch. */
+        nir_src_rewrite(&intr->src[1], nir_bcsel(b, valid, intr->src[1].ssa, nir_imm_int(b, 0)));
+        b->cursor = nir_after_instr(&intr->instr);
+        nir_def *value = nir_bcsel(b, valid, &intr->def,
+                                   nir_imm_zero(b, intr->def.num_components, intr->def.bit_size));
+        nir_def_rewrite_uses_after(&intr->def, value);
+        return true;
+    }
+    case nir_intrinsic_store_ssbo:
+        buffer = 1;
+        offset = 2;
+        bytes = util_last_bit(nir_intrinsic_write_mask(intr)) * nir_src_bit_size(intr->src[0]) / 8;
+        break;
+    case nir_intrinsic_ssbo_atomic:
+    case nir_intrinsic_ssbo_atomic_swap:
+        break;
+    default:
+        return false;
+    }
+    bool has_dest = nir_intrinsic_infos[intr->intrinsic].has_dest;
+    b->cursor = nir_before_instr(&intr->instr);
+    nir_def *zero = has_dest ?
+        nir_imm_zero(b, intr->def.num_components, intr->def.bit_size) : NULL;
+    nir_push_if(b, ssbo_access_valid(b, intr->src[buffer].ssa, intr->src[offset].ssa, bytes));
+    nir_instr *inside = nir_instr_clone(b->shader, &intr->instr);
+    nir_builder_instr_insert(b, inside);
+    nir_pop_if(b, NULL);
+    if (has_dest)
+        nir_def_rewrite_uses(&intr->def,
+                             nir_if_phi(b, &nir_instr_as_intrinsic(inside)->def, zero));
+    nir_instr_remove(&intr->instr);
+    return true;
+}
+
 /* A5xx typed buffer images reject accesses when WIDTH wraps to zero.
  * Use ordinary SSBO accesses and Mesa's typed format conversion helpers.
  * Restrict to the plain power-of-two texel formats exposed by the ICD. */
@@ -844,9 +974,9 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     if (stage == MESA_SHADER_FRAGMENT)
         nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
-    struct compile_slot stack_slots[32];
+    struct compile_slot stack_slots[64];
     uint32_t slot_count = request->binding_count;
-    if (slot_count > 32 || (slot_count && !request->bindings)) {
+    if (slot_count > ARRAY_SIZE(stack_slots) || (slot_count && !request->bindings)) {
         ralloc_free(nir);
         return -6;
     }
@@ -893,15 +1023,23 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     NIR_PASS(progress, nir, nir_opt_constant_folding);
     nir_shader_instructions_pass(nir, lower_vulkan_resource,
                                  nir_metadata_control_flow, &lower_ctx);
+    if (stage == MESA_SHADER_COMPUTE)
+        nir_shader_instructions_pass(nir, lower_storage_images,
+                                     nir_metadata_control_flow, &lower_ctx);
+    if (request->robust_buffer_access) {
+        struct robust_ctx robust = { &lower_ctx, out->ubo_extents };
+        NIR_PASS(progress, nir, nir_opt_constant_folding);
+        nir_shader_intrinsics_pass(nir, robust_buffer_access,
+                                   nir_metadata_none, &robust);
+    }
     if (stage != MESA_SHADER_COMPUTE) {
         NIR_PASS(progress, nir, nir_opt_constant_folding);
+        nir_shader_intrinsics_pass(nir, lower_graphics_ssbo_size,
+                                   nir_metadata_control_flow, &lower_ctx);
         nir_shader_instructions_pass(nir, lower_graphics_ssbo_read,
                                      nir_metadata_control_flow, NULL);
         nir->info.num_ssbos = 0;
     }
-    if (stage == MESA_SHADER_COMPUTE)
-        nir_shader_instructions_pass(nir, lower_storage_images,
-                                     nir_metadata_control_flow, &lower_ctx);
     nir_shader_instructions_pass(nir, lower_array_sampler_coord,
                                  nir_metadata_control_flow, NULL);
     NIR_PASS(progress, nir, nir_opt_dce);

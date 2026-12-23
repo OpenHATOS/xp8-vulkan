@@ -1,11 +1,11 @@
-//! Bounded binary framing and ABI-v4 metadata validation for the isolated a5vk
+//! Bounded binary framing and ABI-v6 metadata validation for the isolated a5vk
 //! compiler worker (#71).
 
 use std::io::{self, Read, Write};
 
 pub const MAGIC: [u8; 4] = *b"A5WK";
-pub const PROTOCOL_VERSION: u32 = 3;
-pub const EXPECTED_ABI_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 4;
+pub const EXPECTED_ABI_VERSION: u32 = 6;
 
 pub const STAGE_VERTEX: u32 = 0;
 pub const STAGE_FRAGMENT: u32 = 1;
@@ -19,6 +19,7 @@ pub const MAX_ENTRY_NAME_BYTES: usize = 256;
 pub const MAX_CODE_DWORDS: usize = 256 * 1024;
 pub const MAX_CONST_VALUES: usize = 16 * 1024;
 pub const MAX_UBO_RANGES: usize = 16;
+pub const MAX_UBO_EXTENTS: usize = 17;
 pub const MAX_SHADER_INPUTS: usize = 32;
 pub const MAX_SHADER_OUTPUTS: usize = 32;
 pub const MAX_STORAGE_IMAGES: usize = 4;
@@ -43,6 +44,7 @@ pub struct CompileRequest {
     pub spirv: Vec<u8>,
     pub bindings: Vec<BindingMap>,
     pub spec_constants: Vec<u32>,
+    pub robust_buffer_access: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,6 +134,8 @@ pub struct CompiledShaderBlob {
     pub inputs: Vec<ShaderInput>,
     pub outputs: Vec<ShaderOutput>,
     pub images: StorageImageState,
+    /// The end of the bytes that a robust shader reads from each UBO.
+    pub ubo_extents: [u32; MAX_UBO_EXTENTS],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,6 +215,7 @@ impl CompileRequest {
         );
         push_u32(&mut out, self.abi_version);
         push_u32(&mut out, self.stage);
+        push_bool(&mut out, self.robust_buffer_access);
         push_u32(&mut out, self.entry_point.len() as u32);
         out.extend_from_slice(self.entry_point.as_bytes());
         push_u32(&mut out, self.bindings.len() as u32);
@@ -236,6 +241,7 @@ impl CompileRequest {
     pub fn decode(mut bytes: &[u8]) -> Result<Self, ProtocolError> {
         let abi_version = read_u32(&mut bytes)?;
         let stage = read_u32(&mut bytes)?;
+        let robust_buffer_access = read_bool(&mut bytes)?;
         let entry_len = read_u32(&mut bytes)? as usize;
         if entry_len == 0 || entry_len > MAX_ENTRY_NAME_BYTES {
             return Err(ProtocolError::TooLarge("entry_point length out of bounds"));
@@ -281,6 +287,7 @@ impl CompileRequest {
             spirv,
             bindings,
             spec_constants,
+            robust_buffer_access,
         };
         req.validate()?;
         Ok(req)
@@ -424,6 +431,9 @@ impl CompileResponse {
                 for slot in blob.images.texture_slots {
                     push_u32(&mut out, slot);
                 }
+                for extent in blob.ubo_extents {
+                    push_u32(&mut out, extent);
+                }
 
                 push_u32(&mut out, blob.code.len() as u32);
                 for &word in &blob.code {
@@ -535,6 +545,10 @@ impl CompileResponse {
                 images.texture_mask = read_u32(&mut bytes)?;
                 for slot in &mut images.texture_slots {
                     *slot = read_u32(&mut bytes)?;
+                }
+                let mut ubo_extents = [0; MAX_UBO_EXTENTS];
+                for extent in &mut ubo_extents {
+                    *extent = read_u32(&mut bytes)?;
                 }
 
                 let code_len = read_u32(&mut bytes)? as usize;
@@ -648,6 +662,7 @@ impl CompileResponse {
                     inputs,
                     outputs,
                     images,
+                    ubo_extents,
                 }))
             }
             1 => {

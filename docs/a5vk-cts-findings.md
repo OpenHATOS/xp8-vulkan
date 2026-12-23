@@ -22,15 +22,20 @@ Pass 17, Fail 8, NotSupported 8, InfrastructureError 1. Raw QPA files stay local
 ## Known core conformance debt
 
 The smoke cases demonstrate working native Vulkan on FD508, but the baseline
-does not establish full Vulkan 1.0/1.1 conformance. Preserve the reported
-`robustBufferAccess = VK_FALSE` until actual descriptor-bounded access is
-implemented and tested. Vulkan requires this capability for core compliance;
-it is a baseline failure even though a5vk currently restricts the exposed
-feature subset. Implement robust SSBO and UBO shader access (including
-dynamic offsets and out-of-bounds read/write behavior) and verify the
-applicable CTS cases before reporting it true. The verified Mesa source
-provides `nir_lower_robust_access`, but the A5xx compiler path needs a real
-dynamic UBO size mechanism in addition to SSBO-size queries.
+does not establish full Vulkan 1.0/1.1 conformance. The driver
+now reports `robustBufferAccess`. When a device enables it, the compiler adds
+these checks:
+
+- **Uniform buffers:** a dynamic offset stays in the static range of its
+  access. The compiler reports the extent of each block that the shader can
+  read. If the descriptor is smaller, the driver binds a copy that has zeros
+  after the end of the descriptor.
+- **Storage buffers and storage texel buffers:** a load after the end returns
+  zero. A store or an atomic after the end does nothing. Compute shaders get
+  the size from the hardware descriptor. Graphics stages get it from a table
+  after the push constants, which also gives them `.length()`.
+- **Vertex buffers:** the fetch unit has the size of each buffer. An attribute
+  that starts after the end reads zeros.
 
 Likewise, descriptor-set count and sample-count minimum failures must be
 resolved by actual supported layout/attachment behavior before increasing

@@ -21,7 +21,7 @@ use super::{
 };
 use client::{compile_in_worker, WorkerError};
 use protocol::{BindingMap, CompileRequest, CompiledShaderBlob};
-pub use protocol::StorageImageState;
+pub use protocol::{StorageImageState, MAX_UBO_EXTENTS};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compile_via_worker(
@@ -32,6 +32,7 @@ pub(super) fn compile_via_worker(
     bindings: &[RawBindingMap],
     entry_point: &str,
     spec_constants: &[u32],
+    robust_buffer_access: bool,
     timeout: Duration,
 ) -> Result<CompiledShader, String> {
     compile_via_worker_with_args(
@@ -42,6 +43,7 @@ pub(super) fn compile_via_worker(
         bindings,
         entry_point,
         spec_constants,
+        robust_buffer_access,
         timeout,
     )
 }
@@ -55,6 +57,7 @@ pub(super) fn compile_via_worker_with_args(
     bindings: &[RawBindingMap],
     entry_point: &str,
     spec_constants: &[u32],
+    robust_buffer_access: bool,
     timeout: Duration,
 ) -> Result<CompiledShader, String> {
     let request = CompileRequest {
@@ -73,6 +76,7 @@ pub(super) fn compile_via_worker_with_args(
             })
             .collect(),
         spec_constants: spec_constants.to_vec(),
+        robust_buffer_access,
     };
 
     let blob = compile_in_worker(worker_path, args, &request, timeout).map_err(format_worker_err)?;
@@ -171,6 +175,7 @@ fn blob_into_compiled_shader(blob: CompiledShaderBlob) -> CompiledShader {
             })
             .collect(),
         images: blob.images,
+        ubo_extents: blob.ubo_extents,
     }
 }
 
@@ -191,6 +196,7 @@ mod tests {
                 &[],
                 "main",
                 bad,
+                false,
                 Duration::from_secs(1),
             )
             .unwrap_err();
@@ -221,6 +227,7 @@ mod tests {
             &bindings,
             "main",
             &[0, 4, 42, 0],
+            false,
             Duration::from_secs(2),
         )
         .expect("worker --test-mode ok should decode into CompiledShader");
@@ -239,6 +246,7 @@ mod tests {
             &bindings,
             "main",
             &[],
+            false,
             Duration::from_secs(2),
         )
         .unwrap_err();
@@ -252,6 +260,7 @@ mod tests {
             &bindings,
             "main",
             &[],
+            false,
             Duration::from_millis(120),
         )
         .unwrap_err();

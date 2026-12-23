@@ -1,4 +1,4 @@
-//! Zero-dependency runtime loader for `liba5vk_compiler.so` (ABI v5).
+//! Zero-dependency runtime loader for `liba5vk_compiler.so` (ABI v6).
 //!
 //! Runs strictly inside the isolated worker process so any fatal Mesa NIR/ir3
 //! assertion or fault is contained to this process.
@@ -10,6 +10,7 @@ use std::ptr;
 use crate::protocol::{
     CompileRequest, CompileResponse, CompiledShaderBlob, ShaderInput, ShaderOutput, StorageImageState, UboRange,
     EXPECTED_ABI_VERSION, MAX_CODE_DWORDS, MAX_CONST_VALUES, MAX_SHADER_INPUTS,
+    MAX_UBO_EXTENTS,
     MAX_SHADER_OUTPUTS, MAX_UBO_RANGES,
 };
 
@@ -34,6 +35,7 @@ struct RawCompileRequest {
     spec_constants: *const u32,
     spec_constant_count: u32,
     entry_point: *const c_char,
+    robust_buffer_access: u32,
 }
 
 #[repr(C)]
@@ -119,6 +121,7 @@ struct RawCompiledShader {
     outputs_count: u32,
     outputs: [RawShaderOutput; MAX_SHADER_OUTPUTS],
     images: StorageImageState,
+    ubo_extents: [u32; MAX_UBO_EXTENTS],
 }
 
 impl Default for RawCompiledShader {
@@ -204,7 +207,7 @@ impl CompilerShim {
             }
             return Err(format!("missing a5vk_free_compiled_shader: {err}"));
         }
-        // SAFETY: Symbols match `a5vk_compiler.h` ABI v5 signatures.
+        // SAFETY: Symbols match `a5vk_compiler.h` ABI v6 signatures.
         let compile_fn: CompileFn = unsafe { std::mem::transmute(compile_ptr) };
         let free_fn: FreeFn = unsafe { std::mem::transmute(free_ptr) };
         Ok(Self {
@@ -258,6 +261,7 @@ impl CompilerShim {
             },
             spec_constant_count: req.spec_constants.len() as u32,
             entry_point: entry_c.as_ptr(),
+            robust_buffer_access: u32::from(req.robust_buffer_access),
         };
 
         struct RawGuard {
@@ -423,6 +427,7 @@ impl CompilerShim {
             inputs,
             outputs,
             images: raw.images,
+            ubo_extents: raw.ubo_extents,
         };
 
         if let Err(err) = blob.validate(req.stage) {

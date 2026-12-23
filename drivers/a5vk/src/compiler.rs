@@ -12,11 +12,11 @@ use std::sync::{Mutex, OnceLock};
 #[path = "compiler_worker.rs"]
 mod worker;
 
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 /// Reserved synthetic descriptor set and binding for push constants.
 pub const PUSH_CONSTANT_SET: u32 = u32::MAX;
 pub const PUSH_CONSTANT_BINDING: u32 = u32::MAX;
-pub use worker::StorageImageState;
+pub use worker::{StorageImageState, MAX_UBO_EXTENTS};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +39,7 @@ pub struct RawCompileRequest {
     pub spec_constants: *const u32,
     pub spec_constant_count: u32,
     pub entry_point: *const c_char,
+    pub robust_buffer_access: u32,
 }
 
 #[repr(C)]
@@ -124,6 +125,7 @@ pub struct RawCompiledShader {
     pub outputs_count: u32,
     pub outputs: [RawShaderOutput; 32],
     pub images: StorageImageState,
+    pub ubo_extents: [u32; MAX_UBO_EXTENTS],
 }
 
 impl Default for RawCompiledShader {
@@ -207,6 +209,9 @@ pub struct CompiledShader {
     pub inputs: Vec<ShaderInput>,
     pub outputs: Vec<ShaderOutput>,
     pub images: StorageImageState,
+    /// With robust buffer access, the end of the bytes that the shader can read
+    /// from each application UBO. A smaller descriptor needs a larger copy.
+    pub ubo_extents: [u32; MAX_UBO_EXTENTS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,17 +347,19 @@ pub fn compile_spirv_entry(
     bindings: &[RawBindingMap],
     entry_point: &str,
 ) -> Result<CompiledShader, String> {
-    compile_spirv_specialized(spirv, stage, bindings, entry_point, &[])
+    compile_spirv_specialized(spirv, stage, bindings, entry_point, &[], false)
 }
 
 /// Compile with Vulkan specialization constants encoded as four words each:
-/// ID, byte size, low word, high word.
+/// ID, byte size, low word, high word. With `robust_buffer_access`, no access
+/// leaves its descriptor; see [`CompiledShader::ubo_extents`].
 pub fn compile_spirv_specialized(
     spirv: &[u8],
     stage: Stage,
     bindings: &[RawBindingMap],
     entry_point: &str,
     spec_constants: &[u32],
+    robust_buffer_access: bool,
 ) -> Result<CompiledShader, String> {
     if spirv.is_empty() || spirv.len() % 4 != 0 {
         return Err("SPIR-V byte length must be a non-zero multiple of four".to_string());
@@ -369,6 +376,7 @@ pub fn compile_spirv_specialized(
             bindings,
             entry_point,
             spec_constants,
+            robust_buffer_access,
             settings::get().compiler_timeout,
         );
     }
@@ -392,6 +400,7 @@ pub fn compile_spirv_specialized(
         },
         spec_constant_count: spec_constants.len() as u32,
         entry_point: entry.as_ptr(),
+        robust_buffer_access: u32::from(robust_buffer_access),
     };
     let mut raw = RawCompiledShader::default();
     let rc = unsafe { (compiler.compile)(&request, &mut raw) };
@@ -498,6 +507,7 @@ pub fn compile_spirv_specialized(
             })
             .collect(),
         images: raw.images,
+        ubo_extents: raw.ubo_extents,
     };
     unsafe { (compiler.free)(&mut raw) };
     Ok(compiled)

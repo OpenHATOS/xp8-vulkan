@@ -25,11 +25,12 @@ fn sample_request() -> CompileRequest {
         }],
         // Encoded as 4-word tuples: [constant_id, byte_size, low_word, high_word].
         spec_constants: vec![0, 4, 42, 0, 1, 8, 7, 0],
+        robust_buffer_access: true,
     }
 }
 
 #[test]
-fn valid_compile_round_trip_preserves_abi_v5_fields() {
+fn valid_compile_round_trip_preserves_abi_v6_fields() {
     let blob = compile_in_worker(
         worker_bin(),
         &["--test-mode", "ok"],
@@ -199,7 +200,7 @@ fn oversized_request_rejected_before_spawn() {
 
 #[cfg(unix)]
 #[test]
-fn dlopen_c_abi_v5_shim_round_trip_and_crash_containment() {
+fn dlopen_c_abi_v6_shim_round_trip_and_crash_containment() {
     use std::process::Command;
 
     let shim_include = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler-shim");
@@ -261,6 +262,7 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *req,
     out->outputs_count = 1;
     out->outputs[0].slot = 1;
     out->outputs[0].regid = 2;
+    out->ubo_extents[16] = req->robust_buffer_access ? 4096 : 0;
     return 0;
 }
 
@@ -272,7 +274,7 @@ void a5vk_free_compiled_shader(struct a5vk_compiled_shader *shader) {
     shader->const_values = NULL;
 }
 
-const char *a5vk_compiler_version(void) { return "mock-abi-v5"; }
+const char *a5vk_compiler_version(void) { return "mock-abi-v6"; }
 "#;
     std::fs::write(&c_path, c_src).expect("write mock shim C source");
     let status = Command::new("cc")
@@ -284,7 +286,7 @@ const char *a5vk_compiler_version(void) { return "mock-abi-v5"; }
         .arg("-o")
         .arg(&so_path)
         .status()
-        .expect("invoke host cc for mock ABI v5 shim");
+        .expect("invoke host cc for mock ABI v6 shim");
     assert!(status.success(), "cc failed to build mock shim");
 
     let so_str = so_path.to_str().unwrap();
@@ -294,10 +296,11 @@ const char *a5vk_compiler_version(void) { return "mock-abi-v5"; }
         &sample_request(),
         Duration::from_secs(2),
     )
-    .expect("dlopen C ABI v5 shim compile should succeed");
+    .expect("dlopen C ABI v6 shim compile should succeed");
     assert_eq!(blob.abi_version, EXPECTED_ABI_VERSION);
     assert_eq!(blob.code, vec![0x1122_3344, 1, 8, 8]);
     assert_eq!(blob.workgroup_size, [8, 4, 1]);
+    assert_eq!(blob.ubo_extents[15..], [0, 4096]);
     assert_eq!(blob.const_values, vec![0xdead_beef, 0xcafe_babe]);
     assert_eq!(blob.pvtmem_size, 1024);
     assert_eq!(blob.shared_size, 512);

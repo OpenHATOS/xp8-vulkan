@@ -5,10 +5,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define A5VK_COMPILER_ABI_VERSION 5
+#define A5VK_COMPILER_ABI_VERSION 6
 /* Reserved synthetic binding for the per-command push-constant UBO. */
 #define A5VK_PUSH_CONSTANT_SET UINT32_MAX
 #define A5VK_PUSH_CONSTANT_BINDING UINT32_MAX
+/* The push-constant UBO starts with the push constants. In graphics stages the
+ * byte sizes of the storage buffers follow, one word for each buffer. */
+#define A5VK_PUSH_CONSTANT_BYTES 128
+/* Graphics stages read storage buffers through these UBO slots. */
+#define A5VK_GRAPHICS_SSBO_BASE 17
+#define A5VK_GRAPHICS_SSBO_COUNT 8
 
 enum a5vk_stage {
     A5VK_STAGE_VERTEX = 0,
@@ -44,9 +50,11 @@ struct a5vk_compile_request {
     const uint32_t *spec_constants;
     uint32_t spec_constant_count; /* Number of words in spec_constants. */
     const char *entry_point;
+    uint32_t robust_buffer_access; /* Keep each access in its descriptor. */
 };
 
 #define A5VK_MAX_UBO_RANGES 16
+#define A5VK_MAX_UBO_EXTENTS 17
 #define A5VK_MAX_SHADER_INPUTS 32
 #define A5VK_MAX_SHADER_OUTPUTS 32
 #define A5VK_MAX_STORAGE_IMAGES 4
@@ -136,6 +144,9 @@ struct a5vk_compiled_shader {
     uint32_t outputs_count;
     struct a5vk_shader_output outputs[A5VK_MAX_SHADER_OUTPUTS];
     struct a5vk_storage_image_state images;
+    /* With robust buffer access: the shader reads no byte of an application
+     * UBO at or after this offset. Zero for the other slots. */
+    uint32_t ubo_extents[A5VK_MAX_UBO_EXTENTS];
 };
 
 /* Returns 0 on success, negative on failure.  The caller owns the returned

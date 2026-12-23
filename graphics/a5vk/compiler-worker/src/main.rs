@@ -5,7 +5,7 @@
 //!
 //! Modes:
 //! - `--shim <path>` (or `A5VK_COMPILER_SHIM=<path>`): loads `liba5vk_compiler.so`
-//!   (ABI v5) via `dlopen` and compiles SPIR-V in this isolated process.
+//!   (ABI v6) via `dlopen` and compiles SPIR-V in this isolated process.
 //! - `--test-mode ok|crash|hang|garbage|truncated-const|compile-err`: deterministic
 //!   containment test modes without requiring Mesa libraries on the host.
 

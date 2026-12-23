@@ -22,7 +22,7 @@ Device extensions:
     VK_EXT_host_query_reset 1
 
 PhysicalDeviceFeatures {
-    robust_buffer_access: 0,
+    robust_buffer_access: 1,
     full_draw_index_uint32: 0,
     image_cube_array: 1,
     independent_blend: 0,
