@@ -1,7 +1,9 @@
-//! The queue thread. Submissions and presents run on it in order, so the
-//! application does not wait for them. The thread starts with the first job
-//! and stays until the device is destroyed. With `A5VK_ASYNC_SUBMIT=0`, only
-//! submissions that wait for a later host signal use it.
+//! The threads of the queue. The first one prepares and submits, so the
+//! application does not wait for that. The second one waits for the GPU, then
+//! signals fences and presents, so the first one can prepare the next frame.
+//! Each thread does its jobs in order. It starts with its first job and stays
+//! until the device is destroyed. With `A5VK_ASYNC_SUBMIT=0`, only submissions
+//! that wait for a later host signal use the first thread.
 
 use std::collections::VecDeque;
 use std::io;
@@ -10,21 +12,40 @@ use std::time::Duration;
 
 type Work = Box<dyn FnOnce() + Send + 'static>;
 
+/// The thread that does a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lane {
+    Submit,
+    Complete,
+}
+
+#[derive(Default)]
+struct LaneState {
+    jobs: VecDeque<Work>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
 #[derive(Default)]
 struct Pending {
-    jobs: VecDeque<Work>,
-    active: bool,
+    lanes: [LaneState; 2],
+    /// Jobs of both lanes that wait or run.
+    unfinished: usize,
     stop: bool,
     generation: u64,
-    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Pending {
+    fn active(&self) -> bool {
+        self.unfinished > 0
+    }
 }
 
 #[derive(Default)]
 struct Shared {
     pending: Mutex<Pending>,
     idle: Condvar,
-    /// A new job, or the request to stop.
-    work: Condvar,
+    /// For each lane: a new job, or the request to stop.
+    work: [Condvar; 2],
 }
 
 #[derive(Clone, Default)]
@@ -34,45 +55,50 @@ pub(crate) struct QueueExecutor {
 
 impl QueueExecutor {
     pub(crate) fn busy(&self) -> bool {
-        self.shared.pending.lock().unwrap().active
+        self.shared.pending.lock().unwrap().active()
     }
 
     /// Publish work only after the drain thread has been started successfully.
     /// The mutex prevents the new thread from observing an empty queue before
     /// its first job is published. A thread/queue allocation failure consumes
     /// no Vulkan synchronization objects.
-    pub(crate) fn enqueue(&self, work: Work) -> io::Result<()> {
+    pub(crate) fn enqueue(&self, lane: Lane, work: Work) -> io::Result<()> {
         let mut pending = self.shared.pending.lock().unwrap();
-        pending.jobs.try_reserve(1).map_err(io::Error::other)?;
-        if pending.thread.is_none() {
+        let state = &mut pending.lanes[lane as usize];
+        state.jobs.try_reserve(1).map_err(io::Error::other)?;
+        if state.thread.is_none() {
             let shared = self.shared.clone();
-            pending.thread = Some(std::thread::Builder::new().name("a5vk-queue".into())
-                .spawn(move || drain(&shared))?);
+            let name = match lane {
+                Lane::Submit => "a5vk-queue",
+                Lane::Complete => "a5vk-complete",
+            };
+            state.thread = Some(std::thread::Builder::new().name(name.into())
+                .spawn(move || drain(&shared, lane))?);
         }
-        pending.active = true;
-        pending.jobs.push_back(work);
-        self.shared.work.notify_one();
+        state.jobs.push_back(work);
+        pending.unfinished += 1;
+        self.shared.work[lane as usize].notify_one();
         Ok(())
     }
 
     pub(crate) fn wait_idle(&self) {
         let mut pending = self.shared.pending.lock().unwrap();
-        while pending.active {
+        while pending.active() {
             pending = self.shared.idle.wait(pending).unwrap();
         }
     }
 
-    /// Complete all jobs and end the thread, so that it cannot survive the
+    /// Complete all jobs and end the threads, so that they cannot survive the
     /// device or an unload of the driver.
     pub(crate) fn shutdown(&self) {
         self.wait_idle();
-        let thread = {
+        let threads = {
             let mut pending = self.shared.pending.lock().unwrap();
             pending.stop = true;
-            self.shared.work.notify_all();
-            pending.thread.take()
+            self.shared.work.iter().for_each(Condvar::notify_all);
+            pending.lanes.each_mut().map(|lane| lane.thread.take())
         };
-        if let Some(thread) = thread {
+        for thread in threads.into_iter().flatten() {
             let _ = thread.join();
         }
         self.shared.pending.lock().unwrap().stop = false;
@@ -92,7 +118,7 @@ impl QueueExecutor {
     /// of the queue. The caller must inspect that result again after waking.
     pub(crate) fn wait_for_progress(&self, observed: u64) -> Option<u64> {
         let mut pending = self.shared.pending.lock().unwrap();
-        while pending.active && pending.generation == observed {
+        while pending.active() && pending.generation == observed {
             pending = self.shared.idle.wait(pending).unwrap();
         }
         (pending.generation != observed).then_some(pending.generation)
@@ -102,35 +128,28 @@ impl QueueExecutor {
     pub(crate) fn wait_for_progress_timeout(&self, observed: u64, timeout: Duration) {
         let pending = self.shared.pending.lock().unwrap();
         let _ = self.shared.idle.wait_timeout_while(pending, timeout, |pending| {
-            pending.active && pending.generation == observed
+            pending.active() && pending.generation == observed
         });
     }
 }
 
-fn drain(shared: &Shared) {
+fn drain(shared: &Shared, lane: Lane) {
+    let mut pending = shared.pending.lock().unwrap();
     loop {
-        let job = {
-            let mut pending = shared.pending.lock().unwrap();
-            loop {
-                if let Some(job) = pending.jobs.pop_front() {
-                    break job;
-                }
-                if pending.active {
-                    pending.active = false;
-                    pending.generation = pending.generation.wrapping_add(1);
-                    shared.idle.notify_all();
-                }
-                if pending.stop {
-                    return;
-                }
-                pending = shared.work.wait(pending).unwrap();
+        let Some(job) = pending.lanes[lane as usize].jobs.pop_front() else {
+            if pending.stop {
+                return;
             }
+            pending = shared.work[lane as usize].wait(pending).unwrap();
+            continue;
         };
+        drop(pending);
         // A queued submission catches execution panics and marks its device
         // lost. Keep the queue's idle condition live even if that callback
         // unexpectedly panics while reporting the error.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-        let mut pending = shared.pending.lock().unwrap();
+        pending = shared.pending.lock().unwrap();
+        pending.unfinished -= 1;
         pending.generation = pending.generation.wrapping_add(1);
         shared.idle.notify_all();
     }
@@ -150,12 +169,12 @@ mod tests {
         sync.insert_fence(2, false).unwrap();
         sync.insert_fence(3, false).unwrap();
         let first = sync.clone();
-        executor.enqueue(Box::new(move || {
+        executor.enqueue(Lane::Submit, Box::new(move || {
             assert_eq!(first.wait_events(&[1], u64::MAX), vk::Result::SUCCESS);
             first.signal_fence(2).unwrap();
         })).unwrap();
         let second = sync.clone();
-        executor.enqueue(Box::new(move || {
+        executor.enqueue(Lane::Submit, Box::new(move || {
             assert_eq!(second.fence_status(2), vk::Result::SUCCESS);
             second.signal_fence(3).unwrap();
         })).unwrap();
@@ -166,7 +185,7 @@ mod tests {
         executor.wait_idle();
         assert!(!executor.busy());
         executor.shutdown();
-        assert!(executor.shared.pending.lock().unwrap().thread.is_none());
+        assert!(executor.shared.pending.lock().unwrap().lanes.iter().all(|lane| lane.thread.is_none()));
     }
 
     #[test]
@@ -175,7 +194,7 @@ mod tests {
         let ids = Arc::new(Mutex::new(Vec::new()));
         let run = |executor: &QueueExecutor| {
             let ids = ids.clone();
-            executor.enqueue(Box::new(move || ids.lock().unwrap().push(std::thread::current().id()))).unwrap();
+            executor.enqueue(Lane::Submit, Box::new(move || ids.lock().unwrap().push(std::thread::current().id()))).unwrap();
             executor.wait_idle();
         };
         run(&executor);
@@ -190,13 +209,36 @@ mod tests {
     }
 
     #[test]
+    fn a_completion_does_not_stop_the_next_submission() {
+        let executor = QueueExecutor::default();
+        let sync = Arc::new(SyncState::default());
+        sync.insert_event(1).unwrap();
+        sync.insert_fence(2, false).unwrap();
+        sync.insert_fence(3, false).unwrap();
+        let (gpu, submit) = (sync.clone(), sync.clone());
+        executor.enqueue(Lane::Complete, Box::new(move || {
+            assert_eq!(gpu.wait_events(&[1], u64::MAX), vk::Result::SUCCESS);
+            gpu.signal_fence(2).unwrap();
+        })).unwrap();
+        executor.enqueue(Lane::Submit, Box::new(move || submit.signal_fence(3).unwrap())).unwrap();
+        assert_eq!(sync.wait_fences(&[3], true, 1_000_000_000), vk::Result::SUCCESS);
+        // The queue is idle only when both lanes are.
+        assert!(executor.busy());
+        assert_eq!(sync.fence_status(2), vk::Result::NOT_READY);
+        sync.set_event(1).unwrap();
+        executor.wait_idle();
+        assert_eq!(sync.fence_status(2), vk::Result::SUCCESS);
+        executor.shutdown();
+    }
+
+    #[test]
     fn a_progress_wait_has_a_time_limit() {
         let executor = QueueExecutor::default();
         let sync = Arc::new(SyncState::default());
         sync.insert_event(1).unwrap();
         let worker = sync.clone();
         let observed = executor.generation();
-        executor.enqueue(Box::new(move || {
+        executor.enqueue(Lane::Submit, Box::new(move || {
             assert_eq!(worker.wait_events(&[1], u64::MAX), vk::Result::SUCCESS);
         })).unwrap();
         executor.wait_for_progress_timeout(observed, Duration::from_millis(1));
@@ -214,7 +256,7 @@ mod tests {
         sync.insert_event(1).unwrap();
         sync.insert_fence(2, false).unwrap();
         let worker = sync.clone();
-        executor.enqueue(Box::new(move || {
+        executor.enqueue(Lane::Submit, Box::new(move || {
             assert_eq!(worker.wait_events(&[1], u64::MAX), vk::Result::ERROR_DEVICE_LOST);
         })).unwrap();
         sync.mark_lost();
@@ -230,7 +272,7 @@ mod tests {
         sync.insert_event(1).unwrap();
         let worker_sync = sync.clone();
         let observed = executor.generation();
-        executor.enqueue(Box::new(move || {
+        executor.enqueue(Lane::Submit, Box::new(move || {
             worker.notify_progress();
             assert_eq!(worker_sync.wait_events(&[1], u64::MAX), vk::Result::SUCCESS);
         })).unwrap();

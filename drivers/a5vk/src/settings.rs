@@ -46,6 +46,8 @@ pub struct Settings {
     /// The GPU loads uniform constants from the buffer; see `UboData::Memory`.
     pub gpu_uniforms: bool,
     pub gpu_buffer_copies: bool,
+    /// Prepare a submit while the GPU does the one before it.
+    pub overlap_submits: bool,
     pub flush_every_submit: bool,
     pub defer_redundant_barriers: bool,
     /// Barriers submit nothing; see `HazardTracker::defer_barrier`.
@@ -64,6 +66,11 @@ const DEFAULT_COMPILER_TIMEOUT_MS: u64 = 10_000;
 const COMPILER_TIMEOUT_RANGE_MS: (u64, u64) = (100, 300_000);
 
 impl Settings {
+    /// Whether a second thread waits for the GPU.
+    pub fn overlaps_submits(&self) -> bool {
+        self.async_submit && self.overlap_submits
+    }
+
     /// Fill the structure from `get`, which returns the value of a variable.
     pub fn read(get: impl Fn(&str) -> Option<OsString>) -> Self {
         let present = |name: &str| get(name).is_some();
@@ -116,6 +123,7 @@ impl Settings {
             reuse_ubo_mappings: only_one("A5VK_REUSE_UBO_MAPPINGS"),
             gpu_uniforms: unless_zero("A5VK_GPU_UNIFORMS"),
             gpu_buffer_copies: unless_zero("A5VK_GPU_BUFFER_COPIES"),
+            overlap_submits: unless_zero("A5VK_OVERLAP_SUBMITS"),
             flush_every_submit: unless_zero("A5VK_FLUSH_EVERY_SUBMIT"),
             defer_redundant_barriers: only_one("A5VK_DEFER_REDUNDANT_BARRIERS"),
             pending_barriers: unless_zero("A5VK_PENDING_BARRIERS"),
@@ -178,6 +186,7 @@ mod tests {
             reuse_ubo_mappings: false,
             gpu_uniforms: true,
             gpu_buffer_copies: true,
+            overlap_submits: true,
             flush_every_submit: true,
             defer_redundant_barriers: false,
             pending_barriers: true,
