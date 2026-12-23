@@ -1185,7 +1185,9 @@ int a5vk_compile_spirv(const struct a5vk_compile_request *request,
     }
     if (stage == MESA_SHADER_COMPUTE)
         shader->cs.req_local_mem = shared_size;
-    struct ir3_shader_key key = {0};
+    /* Without this key, ir3 interpolates centroid inputs at the pixel center,
+     * which can be outside the triangle. */
+    struct ir3_shader_key key = {.msaa = stage == MESA_SHADER_FRAGMENT};
     struct ir3_shader_variant *v = ir3_shader_create_variant(shader, &key, false);
     if (!v) {
         ir3_shader_destroy(shader);
