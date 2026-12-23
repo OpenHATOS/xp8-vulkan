@@ -1,5 +1,9 @@
 # Iced Vulkan qualification (XP8)
 
+Issue numbers such as `#67` in this document belong to the tracker of the private
+source repository, not to this one. They are external: do not look them up in
+this repository's issues.
+
 This runbook records the production renderer decision for issue 69 of the private source repository.
 The current Iced shell on `main` uses the established renderer selection and
 the `xp8-session.service` session. The operator retired Slint on 2026-12-19,

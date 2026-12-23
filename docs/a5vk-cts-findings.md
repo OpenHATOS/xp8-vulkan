@@ -1,5 +1,9 @@
 # a5vk dEQP-VK findings
 
+Issue numbers such as `#64` in this document belong to the tracker of the private
+source repository, not to this one. They are external: do not look them up in
+this repository's issues.
+
 Binary: `deqp-vk` 1.4.7.2 (commit `bd3cef04`), `vulkan_headless` target, SHA-256 `8122a4ba93c8…c18c6`, run on the phone with ICD SHA `42791a83…` via `graphics/a5vk/cts-run.py` and `graphics/a5vk/cts-baseline.txt`.
 
 ## Run 1 (2026-12-19, 34 of 49 baseline cases before the runner stopped)
