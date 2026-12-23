@@ -148,8 +148,10 @@ dependency**, not a second Vulkan runtime.
 - Use `ash`-style Vulkan ABI types or hand-written `#[repr(C)]` types for the
   supported subset; do not expose Rust types across the boundary.
 - All dispatchable handles and entry points follow the Vulkan loader ICD
-  contract. Every entry point wraps panics at the FFI boundary and returns a
-  Vulkan error code instead of unwinding across C.
+  contract. Every entry point catches panics at the FFI boundary
+  (`drivers/a5vk/src/boundary.rs`) instead of unwinding across C. The device
+  of the command is then lost, and a command with a result returns a Vulkan
+  error. Release builds use `panic = "unwind"` for this.
 - Expose a conservative `vkGetPhysicalDeviceProperties` and
   `vkGetPhysicalDeviceFeatures` first. Report only features the driver actually
   implements; `wgpu` and `vkcube` must adapt to that subset.

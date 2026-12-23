@@ -11,6 +11,7 @@ use crate::events::EventSet;
 use ash::vk;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,8 @@ struct State {
 pub struct SyncState {
     state: Mutex<State>,
     changed: Condvar,
+    /// Outside the mutex: every command reads it.
+    lost_by_panic: AtomicBool,
 }
 
 impl SyncState {
@@ -47,6 +50,16 @@ impl SyncState {
             return Err(vk::Result::ERROR_DEVICE_LOST);
         }
         Ok(state)
+    }
+
+    pub(crate) fn lost_by_panic(&self) -> bool {
+        self.lost_by_panic.load(Ordering::Acquire)
+    }
+
+    /// [`mark_lost`](Self::mark_lost) after a panic in the driver.
+    pub(crate) fn mark_lost_by_panic(&self) {
+        self.lost_by_panic.store(true, Ordering::Release);
+        self.mark_lost();
     }
 
     /// Mark loss permanently and wake any host or queue waiters.

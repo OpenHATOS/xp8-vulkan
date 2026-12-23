@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run the shader compiler tests of the driver on the packaged AArch64 shim,
-# in the test process and through the packaged worker.
+# in the test process and through the packaged worker. Before that, check that
+# the release profile catches a panic in an AArch64 musl build.
 #   graphics/a5vk/test-compiler-qemu.sh SYSROOT RUNTIME_DIR
 # RUNTIME_DIR has the files that build.sh made. This needs QEMU user
 # emulation. It does not need a GPU or the kernel's binfmt support.
@@ -53,6 +54,14 @@ run_tests() {
         A5VK_COMPILER_LIB="$shim" A5VK_COMPILER_TIMEOUT_MS=120000 \
         cargo test --locked --target "$target" --test compiler_bridge)
 }
+
+# Unwinding uses libgcc_s of the sysroot, as in the shipped library. This fails
+# if the panic ends the program.
+echo "== panic boundaries in the release profile"
+(cd "$here/../../drivers/a5vk" &&
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER="$qemu -L $sysroot -E LD_LIBRARY_PATH=$libraries" \
+    cargo run --release --locked --target "$target" \
+        --features panic-injection --example panic_unwind)
 
 echo "== shim in the test process"
 A5VK_COMPILER_WORKER='' run_tests

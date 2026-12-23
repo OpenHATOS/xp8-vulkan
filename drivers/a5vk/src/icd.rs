@@ -59,6 +59,7 @@ use crate::transfer::{
 use crate::wayland::{
     DmaBufFormat, WaylandApi, WaylandError, WaylandTarget, WlDisplay, WlImage, WlImageKind, WlProxy,
 };
+use crate::boundary::{self, boundary, guarded, FirstArgument, Guarded};
 use crate::wsi::{self, SwapchainConfig, SwapchainState, WsiError};
 
 pub const ICD_LOADER_MAGIC: usize = 0x01cd_c0de;
@@ -103,6 +104,63 @@ struct Device {
     queue: Box<Queue>,
     /// Names from `DEVICE_EXTENSIONS` that the application enabled.
     extensions: Vec<&'static str>,
+}
+
+/// Refuse all later use of the device, and wake every waiter.
+fn lose_device(state: &Mutex<DeviceState>, sync: &SyncState, stage: &str, detail: &str) {
+    sync.mark_lost_by_panic();
+    // Reports the loss and wakes the waiters on the queue.
+    let _ = state.lock_state().mark_device_lost(stage, detail);
+}
+
+impl FirstArgument for vk::Instance {}
+impl FirstArgument for vk::PhysicalDevice {}
+
+macro_rules! device_of {
+    ($($handle:ty: $find:expr),*) => {$(
+        impl FirstArgument for $handle {
+            unsafe fn lost_by_panic(self) -> bool {
+                let find: fn($handle) -> Option<&'static Device> = $find;
+                find(self).is_some_and(|device| device.sync.lost_by_panic())
+            }
+
+            unsafe fn lose(self, command: &'static str) {
+                let find: fn($handle) -> Option<&'static Device> = $find;
+                if let Some(device) = find(self) {
+                    lose_device(&device.state, &device.sync, command, "a panic in the driver");
+                }
+            }
+        }
+    )*};
+}
+
+device_of!(
+    vk::Device: device_from_handle,
+    vk::Queue: |queue| queue_from_handle(queue).and_then(|queue| unsafe { queue.device.as_ref() }),
+    vk::CommandBuffer: |command_buffer| command_buffer_from_handle(command_buffer)
+        .and_then(|command_buffer| unsafe { command_buffer.device.as_ref() })
+);
+
+/// The only way to take the device lock.
+trait StateLock {
+    fn lock_state(&self) -> MutexGuard<'_, DeviceState>;
+}
+
+impl StateLock for Mutex<DeviceState> {
+    fn lock_state(&self) -> MutexGuard<'_, DeviceState> {
+        let guard = self.lock().unwrap_or_else(|poison| {
+            // A panic left the state half done. The device is lost, and only
+            // teardown may use the state from now on.
+            self.clear_poison();
+            let mut state = poison.into_inner();
+            state.sync.mark_lost_by_panic();
+            let _ = state.mark_device_lost("device state", "a panic with the lock held");
+            state
+        });
+        #[cfg(any(test, feature = "panic-injection"))]
+        crate::boundary::inject::hit(crate::boundary::inject::LOCK_HELD);
+        guard
+    }
 }
 
 struct DeviceState {
@@ -900,7 +958,7 @@ impl Drop for Swapchain {
         // The private queue may be dispatching buffer callbacks on another
         // thread. Serialize proxy destruction with that dispatch and keep the
         // target/queue alive until the last buffer is destroyed.
-        let _target = self.target.lock().unwrap_or_else(|poison| poison.into_inner());
+        let _target = boundary::lock(&self.target);
         self.wl_images.clear();
     }
 }
@@ -914,14 +972,11 @@ fn next_surface_id() -> u64 {
 }
 
 fn surface_exists(surface: vk::SurfaceKHR) -> bool {
-    SURFACES
-        .lock()
-        .map(|surfaces| surfaces.contains_key(&surface.as_raw()))
-        .unwrap_or(false)
+    boundary::lock(&SURFACES).contains_key(&surface.as_raw())
 }
 
 fn surface_target(id: u64) -> Option<Arc<Mutex<WaylandTarget>>> {
-    SURFACES.lock().ok()?.get(&id).cloned()
+    boundary::lock(&SURFACES).get(&id).cloned()
 }
 
 fn map_wayland_error(error: WaylandError) -> vk::Result {
@@ -1525,17 +1580,19 @@ unsafe fn has_extension(
 pub unsafe extern "system" fn vk_icdNegotiateLoaderICDInterfaceVersion(
     p_version: *mut u32,
 ) -> vk::Result {
-    if p_version.is_null() {
-        return vk::Result::ERROR_INITIALIZATION_FAILED;
-    }
-    // Version 5 is enough for the Linux loader: getInstanceProcAddr,
-    // physical-device extension query, and ICD surface creation.  Never
-    // advertise version 7 unless every interface function is queryable.
-    *p_version = (*p_version).min(5).max(2);
-    vk::Result::SUCCESS
+    boundary("vk_icdNegotiateLoaderICDInterfaceVersion", false, p_version, || unsafe {
+        if p_version.is_null() {
+            return vk::Result::ERROR_INITIALIZATION_FAILED;
+        }
+        // Version 5 is enough for the Linux loader: getInstanceProcAddr,
+        // physical-device extension query, and ICD surface creation.  Never
+        // advertise version 7 unless every interface function is queryable.
+        *p_version = (*p_version).min(5).max(2);
+        vk::Result::SUCCESS
+    })
 }
 
-unsafe extern "system" fn vkEnumerateInstanceVersion(p_version: *mut u32) -> vk::Result {
+unsafe extern "system-unwind" fn vkEnumerateInstanceVersion(p_version: *mut u32) -> vk::Result {
     if p_version.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
@@ -1543,7 +1600,7 @@ unsafe extern "system" fn vkEnumerateInstanceVersion(p_version: *mut u32) -> vk:
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkEnumerateInstanceLayerProperties(
+unsafe extern "system-unwind" fn vkEnumerateInstanceLayerProperties(
     p_count: *mut u32,
     _p_properties: *mut vk::LayerProperties,
 ) -> vk::Result {
@@ -1554,7 +1611,7 @@ unsafe extern "system" fn vkEnumerateInstanceLayerProperties(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkEnumerateInstanceExtensionProperties(
+unsafe extern "system-unwind" fn vkEnumerateInstanceExtensionProperties(
     p_layer_name: *const c_char,
     p_count: *mut u32,
     p_properties: *mut vk::ExtensionProperties,
@@ -1562,7 +1619,7 @@ unsafe extern "system" fn vkEnumerateInstanceExtensionProperties(
     enumerate_extensions(INSTANCE_EXTENSIONS, p_layer_name, p_count, p_properties)
 }
 
-unsafe extern "system" fn vkCreateInstance(
+unsafe extern "system-unwind" fn vkCreateInstance(
     p_create_info: *const vk::InstanceCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_instance: *mut vk::Instance,
@@ -1603,7 +1660,7 @@ unsafe extern "system" fn vkCreateInstance(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyInstance(
+unsafe extern "system-unwind" fn vkDestroyInstance(
     instance: vk::Instance,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
@@ -1618,7 +1675,7 @@ unsafe extern "system" fn vkDestroyInstance(
 // Physical device functions
 // ---------------------------------------------------------------------------
 
-unsafe extern "system" fn vkEnumeratePhysicalDevices(
+unsafe extern "system-unwind" fn vkEnumeratePhysicalDevices(
     instance: vk::Instance,
     p_count: *mut u32,
     p_physical_devices: *mut vk::PhysicalDevice,
@@ -1629,7 +1686,7 @@ unsafe extern "system" fn vkEnumeratePhysicalDevices(
     if p_count.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let mut guard = instance.physical.lock().unwrap();
+    let mut guard = boundary::lock(&instance.physical);
     if guard.is_none() {
         if let Ok(msm) = MsmDevice::open_default() {
             let path = settings::get().render_node.clone();
@@ -1657,7 +1714,7 @@ unsafe extern "system" fn vkEnumeratePhysicalDevices(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceProperties(
     physical: vk::PhysicalDevice,
     p_properties: *mut vk::PhysicalDeviceProperties,
 ) {
@@ -1735,7 +1792,7 @@ pub(crate) fn fill_properties2_chain(mut next: *mut std::ffi::c_void, heap_size:
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceProperties2(
     physical: vk::PhysicalDevice,
     p_properties: *mut vk::PhysicalDeviceProperties2<'_>,
 ) {
@@ -1748,7 +1805,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceProperties2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceProperties2KHR(
     physical: vk::PhysicalDevice,
     p_properties: *mut vk::PhysicalDeviceProperties2<'_>,
 ) {
@@ -1784,7 +1841,7 @@ fn sampled_msaa_format(format: vk::Format) -> bool {
     color_format_from_vk(format).is_some() || transfer::is_depth_format(format)
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFeatures(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFeatures(
     _physical: vk::PhysicalDevice,
     p_features: *mut vk::PhysicalDeviceFeatures,
 ) {
@@ -1793,7 +1850,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFeatures(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFeatures2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFeatures2(
     _physical: vk::PhysicalDevice,
     p_features: *mut vk::PhysicalDeviceFeatures2<'_>,
 ) {
@@ -1803,14 +1860,14 @@ unsafe extern "system" fn vkGetPhysicalDeviceFeatures2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFeatures2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFeatures2KHR(
     physical: vk::PhysicalDevice,
     p_features: *mut vk::PhysicalDeviceFeatures2<'_>,
 ) {
     vkGetPhysicalDeviceFeatures2(physical, p_features);
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceQueueFamilyProperties(
     _physical: vk::PhysicalDevice,
     p_count: *mut u32,
     p_properties: *mut vk::QueueFamilyProperties,
@@ -1830,7 +1887,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties(
     *p_count = 1;
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceQueueFamilyProperties2(
     _physical: vk::PhysicalDevice,
     p_count: *mut u32,
     p_properties: *mut vk::QueueFamilyProperties2<'_>,
@@ -1850,7 +1907,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties2(
     *p_count = 1;
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceQueueFamilyProperties2KHR(
     physical: vk::PhysicalDevice,
     p_count: *mut u32,
     p_properties: *mut vk::QueueFamilyProperties2<'_>,
@@ -1858,7 +1915,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceQueueFamilyProperties2KHR(
     vkGetPhysicalDeviceQueueFamilyProperties2(physical, p_count, p_properties);
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceMemoryProperties(
     physical: vk::PhysicalDevice,
     p_memory_properties: *mut vk::PhysicalDeviceMemoryProperties,
 ) {
@@ -1872,7 +1929,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceMemoryProperties2(
     physical: vk::PhysicalDevice,
     p_memory_properties: *mut vk::PhysicalDeviceMemoryProperties2<'_>,
 ) {
@@ -1883,14 +1940,14 @@ unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceMemoryProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceMemoryProperties2KHR(
     physical: vk::PhysicalDevice,
     p_memory_properties: *mut vk::PhysicalDeviceMemoryProperties2<'_>,
 ) {
     vkGetPhysicalDeviceMemoryProperties2(physical, p_memory_properties);
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFormatProperties(
     _physical: vk::PhysicalDevice,
     format: vk::Format,
     p_format_properties: *mut vk::FormatProperties,
@@ -2075,7 +2132,7 @@ pub(crate) fn image_format_properties_for(
     })
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceImageFormatProperties(
     _physical: vk::PhysicalDevice,
     format: vk::Format,
     image_type: vk::ImageType,
@@ -2100,7 +2157,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties(
     }
 }
 
-unsafe extern "system" fn vkEnumerateDeviceLayerProperties(
+unsafe extern "system-unwind" fn vkEnumerateDeviceLayerProperties(
     _physical: vk::PhysicalDevice,
     p_count: *mut u32,
     _p_properties: *mut vk::LayerProperties,
@@ -2112,7 +2169,7 @@ unsafe extern "system" fn vkEnumerateDeviceLayerProperties(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSparseImageFormatProperties(
     _physical: vk::PhysicalDevice,
     _format: vk::Format,
     _ty: vk::ImageType,
@@ -2127,7 +2184,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSparseImageFormatProperties2(
     _physical: vk::PhysicalDevice,
     _p_format_info: *const vk::PhysicalDeviceSparseImageFormatInfo2<'_>,
     p_property_count: *mut u32,
@@ -2138,7 +2195,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSparseImageFormatProperties2KHR(
     physical: vk::PhysicalDevice,
     p_format_info: *const vk::PhysicalDeviceSparseImageFormatInfo2<'_>,
     p_property_count: *mut u32,
@@ -2152,7 +2209,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties2KHR(
     );
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFormatProperties2(
     _physical: vk::PhysicalDevice,
     format: vk::Format,
     p_format_properties: *mut vk::FormatProperties2<'_>,
@@ -2162,7 +2219,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceFormatProperties2KHR(
     physical: vk::PhysicalDevice,
     format: vk::Format,
     p_format_properties: *mut vk::FormatProperties2<'_>,
@@ -2170,7 +2227,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceFormatProperties2KHR(
     vkGetPhysicalDeviceFormatProperties2(physical, format, p_format_properties);
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties2(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceImageFormatProperties2(
     _physical: vk::PhysicalDevice,
     p_image_format_info: *const vk::PhysicalDeviceImageFormatInfo2<'_>,
     p_properties: *mut vk::ImageFormatProperties2<'_>,
@@ -2200,7 +2257,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties2(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties2KHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceImageFormatProperties2KHR(
     physical: vk::PhysicalDevice,
     p_image_format_info: *const vk::PhysicalDeviceImageFormatInfo2<'_>,
     p_properties: *mut vk::ImageFormatProperties2<'_>,
@@ -2208,7 +2265,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceImageFormatProperties2KHR(
     vkGetPhysicalDeviceImageFormatProperties2(physical, p_image_format_info, p_properties)
 }
 
-unsafe extern "system" fn vkEnumerateDeviceExtensionProperties(
+unsafe extern "system-unwind" fn vkEnumerateDeviceExtensionProperties(
     _physical: vk::PhysicalDevice,
     p_layer_name: *const c_char,
     p_count: *mut u32,
@@ -2240,7 +2297,7 @@ const SURFACE_FORMATS: [vk::SurfaceFormatKHR; 4] = [
     },
 ];
 
-unsafe extern "system" fn vkGetPhysicalDeviceSurfaceSupportKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSurfaceSupportKHR(
     physical: vk::PhysicalDevice,
     queue_family_index: u32,
     surface: vk::SurfaceKHR,
@@ -2260,7 +2317,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSurfaceSupportKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceWaylandPresentationSupportKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceWaylandPresentationSupportKHR(
     physical: vk::PhysicalDevice,
     queue_family_index: u32,
     display: *mut WlDisplay,
@@ -2276,7 +2333,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceWaylandPresentationSupportKHR(
     }
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
     physical: vk::PhysicalDevice,
     surface: vk::SurfaceKHR,
     p_surface_capabilities: *mut vk::SurfaceCapabilitiesKHR,
@@ -2314,7 +2371,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSurfaceFormatsKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSurfaceFormatsKHR(
     physical: vk::PhysicalDevice,
     surface: vk::SurfaceKHR,
     p_surface_format_count: *mut u32,
@@ -2340,7 +2397,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSurfaceFormatsKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDeviceSurfacePresentModesKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDeviceSurfacePresentModesKHR(
     physical: vk::PhysicalDevice,
     surface: vk::SurfaceKHR,
     p_present_mode_count: *mut u32,
@@ -2365,7 +2422,7 @@ unsafe extern "system" fn vkGetPhysicalDeviceSurfacePresentModesKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkCreateWaylandSurfaceKHR(
+unsafe extern "system-unwind" fn vkCreateWaylandSurfaceKHR(
     instance: vk::Instance,
     p_create_info: *const vk::WaylandSurfaceCreateInfoKHR<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -2392,18 +2449,18 @@ unsafe extern "system" fn vkCreateWaylandSurfaceKHR(
         Err(error) => return map_wayland_error(error),
     };
     let id = next_surface_id();
-    SURFACES.lock().unwrap().insert(id, Arc::new(Mutex::new(target)));
+    boundary::lock(&SURFACES).insert(id, Arc::new(Mutex::new(target)));
     *p_surface = vk::SurfaceKHR::from_raw(id);
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroySurfaceKHR(
+unsafe extern "system-unwind" fn vkDestroySurfaceKHR(
     _instance: vk::Instance,
     surface: vk::SurfaceKHR,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if surface.as_raw() != 0 {
-        SURFACES.lock().unwrap().remove(&surface.as_raw());
+        boundary::lock(&SURFACES).remove(&surface.as_raw());
     }
 }
 
@@ -2479,7 +2536,7 @@ fn free_swapchain_image(state: &mut DeviceState, image_id: u64, memory_id: u64) 
     state.memories.remove(&memory_id);
 }
 
-unsafe extern "system" fn vkCreateSwapchainKHR(
+unsafe extern "system-unwind" fn vkCreateSwapchainKHR(
     device: vk::Device,
     p_create_info: *const vk::SwapchainCreateInfoKHR<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -2527,11 +2584,13 @@ unsafe extern "system" fn vkCreateSwapchainKHR(
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
     let image_count = info.min_image_count.max(2) as usize;
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(target_ref) = surface_target(info.surface.as_raw()) else {
         return vk::Result::ERROR_SURFACE_LOST_KHR;
     };
-    let target = target_ref.lock().unwrap();
+    let Ok(target) = target_ref.lock() else {
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    };
     let mut image_ids = Vec::with_capacity(image_count);
     let mut memory_ids = Vec::with_capacity(image_count);
     let mut wl_images = Vec::with_capacity(image_count);
@@ -2673,7 +2732,7 @@ unsafe extern "system" fn vkCreateSwapchainKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroySwapchainKHR(
+unsafe extern "system-unwind" fn vkDestroySwapchainKHR(
     device: vk::Device,
     swapchain: vk::SwapchainKHR,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -2693,7 +2752,7 @@ unsafe extern "system" fn vkDestroySwapchainKHR(
     }
 }
 
-unsafe extern "system" fn vkGetSwapchainImagesKHR(
+unsafe extern "system-unwind" fn vkGetSwapchainImagesKHR(
     device: vk::Device,
     swapchain: vk::SwapchainKHR,
     p_swapchain_image_count: *mut u32,
@@ -2705,7 +2764,7 @@ unsafe extern "system" fn vkGetSwapchainImagesKHR(
     if p_swapchain_image_count.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     let Some(sc) = state.swapchains.get(&swapchain.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -2727,7 +2786,7 @@ unsafe extern "system" fn vkGetSwapchainImagesKHR(
 }
 
 /// The device group has one device, which presents its own images.
-unsafe extern "system" fn vkGetDeviceGroupPresentCapabilitiesKHR(
+unsafe extern "system-unwind" fn vkGetDeviceGroupPresentCapabilitiesKHR(
     _device: vk::Device,
     p_capabilities: *mut vk::DeviceGroupPresentCapabilitiesKHR<'_>,
 ) -> vk::Result {
@@ -2740,7 +2799,7 @@ unsafe extern "system" fn vkGetDeviceGroupPresentCapabilitiesKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetDeviceGroupSurfacePresentModesKHR(
+unsafe extern "system-unwind" fn vkGetDeviceGroupSurfacePresentModesKHR(
     _device: vk::Device,
     surface: vk::SurfaceKHR,
     p_modes: *mut vk::DeviceGroupPresentModeFlagsKHR,
@@ -2755,7 +2814,7 @@ unsafe extern "system" fn vkGetDeviceGroupSurfacePresentModesKHR(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetPhysicalDevicePresentRectanglesKHR(
+unsafe extern "system-unwind" fn vkGetPhysicalDevicePresentRectanglesKHR(
     physical: vk::PhysicalDevice,
     surface: vk::SurfaceKHR,
     p_rect_count: *mut u32,
@@ -2788,7 +2847,7 @@ unsafe fn write_present_rectangle(p_rect_count: *mut u32, p_rects: *mut vk::Rect
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkAcquireNextImage2KHR(
+unsafe extern "system-unwind" fn vkAcquireNextImage2KHR(
     device: vk::Device,
     p_info: *const vk::AcquireNextImageInfoKHR<'_>,
     p_image_index: *mut u32,
@@ -2800,7 +2859,7 @@ unsafe extern "system" fn vkAcquireNextImage2KHR(
     vkAcquireNextImageKHR(device, info.swapchain, info.timeout, info.semaphore, info.fence, p_image_index)
 }
 
-unsafe extern "system" fn vkAcquireNextImageKHR(
+unsafe extern "system-unwind" fn vkAcquireNextImageKHR(
     device: vk::Device,
     swapchain: vk::SwapchainKHR,
     timeout: u64,
@@ -2818,7 +2877,7 @@ unsafe extern "system" fn vkAcquireNextImageKHR(
     let swapchain_id = swapchain.as_raw();
     let acquire_start = diagnostics::submit_profile_enabled().then(std::time::Instant::now);
     let index = wsi::wait_for_acquire(timeout, || {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         if state.is_device_lost() {
             return Err(vk::Result::ERROR_DEVICE_LOST);
         }
@@ -2887,7 +2946,7 @@ unsafe extern "system" fn vkAcquireNextImageKHR(
             Err(TryLockError::Poisoned(_)) => Err(WaylandError::Protocol),
         };
         if let Err(err) = result {
-            let mut state = device.state.lock().unwrap();
+            let mut state = device.state.lock_state();
             if state.is_device_lost() {
                 return Err(vk::Result::ERROR_DEVICE_LOST);
             }
@@ -2920,7 +2979,7 @@ fn wait_for_queued_presents<'a>(
 ) -> MutexGuard<'a, DeviceState> {
     loop {
         let generation = device.executor.generation();
-        let state = device.state.lock().unwrap();
+        let state = device.state.lock_state();
         let queued = swapchains.iter().any(|swapchain| {
             state.swapchains.get(&swapchain.as_raw()).is_some_and(|sc| sc.queued_presents > 0)
         });
@@ -2952,7 +3011,7 @@ fn finish_presents(
     if sync.consume_binary(wait_ids, u64::MAX) != vk::Result::SUCCESS {
         return;
     }
-    let mut state = state_lock.lock().unwrap();
+    let mut state = state_lock.lock_state();
     if flush_pending_gpu_hazards(&mut state, "barrier").is_err() {
         return; // The device is lost.
     }
@@ -2975,7 +3034,7 @@ fn present_images(
     presents: &[(u64, u32)],
     start: Option<std::time::Instant>,
 ) {
-    let mut state = state_lock.lock().unwrap();
+    let mut state = state_lock.lock_state();
     for &(swapchain, index) in presents {
         if state.is_device_lost() {
             return;
@@ -3014,15 +3073,9 @@ fn catch_device_loss(
 ) -> Box<dyn FnOnce() + Send> {
     let (state, sync) = (state.clone(), sync.clone());
     Box::new(move || {
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-        if outcome.is_err() {
-            sync.mark_lost();
-            let mut guard = state.lock().unwrap_or_else(|poison| poison.into_inner());
-            let _ = guard.mark_device_lost(what, "deferred execution panicked");
-            drop(guard);
-            // The state is permanently lost. Device teardown must still
-            // be able to acquire the mutex after a debug-build unwind.
-            state.clear_poison();
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+            boundary::caught(what, payload);
+            boundary::callback(what, || lose_device(&state, &sync, what, "deferred execution panicked"));
         }
     })
 }
@@ -3047,7 +3100,8 @@ fn present_swapchain_image(
         let sc = state.swapchains.get_mut(&swapchain_id).ok_or(vk::Result::ERROR_UNKNOWN)?;
         let wl_image = sc.wl_images.get_mut(index as usize).ok_or(vk::Result::ERROR_UNKNOWN)?;
         let target = surface_target(surface_id).ok_or(vk::Result::ERROR_SURFACE_LOST_KHR)?;
-        unsafe { target.lock().unwrap().present(wl_image) }.map_err(map_wayland_error)?;
+        let target = target.lock().map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
+        unsafe { target.present(wl_image) }.map_err(map_wayland_error)?;
         sc.state.present_pending(index).map_err(map_wsi_error)?;
         return Ok(());
     }
@@ -3094,7 +3148,8 @@ fn present_swapchain_image(
         match copy_result {
             Ok(()) => {
                 let target = surface_target(surface_id).ok_or(vk::Result::ERROR_SURFACE_LOST_KHR)?;
-                unsafe { target.lock().unwrap().present(wl_image) }.map_err(map_wayland_error)?;
+                let target = target.lock().map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
+                unsafe { target.present(wl_image) }.map_err(map_wayland_error)?;
                 sc.state.present_pending(index).map_err(map_wsi_error)?;
                 Ok(())
             }
@@ -3106,7 +3161,7 @@ fn present_swapchain_image(
     result
 }
 
-unsafe extern "system" fn vkQueuePresentKHR(
+unsafe extern "system-unwind" fn vkQueuePresentKHR(
     queue: vk::Queue,
     p_present_info: *const vk::PresentInfoKHR<'_>,
 ) -> vk::Result {
@@ -3163,7 +3218,7 @@ unsafe extern "system" fn vkQueuePresentKHR(
             finish_presents(state, sync, &wait_ids, presents, present_start);
         });
         if job.is_err() {
-            let mut state = device.state.lock().unwrap();
+            let mut state = device.state.lock_state();
             for id in queued {
                 if let Some(sc) = state.swapchains.get_mut(&id) {
                     sc.queued_presents = sc.queued_presents.saturating_sub(1);
@@ -3178,7 +3233,7 @@ unsafe extern "system" fn vkQueuePresentKHR(
     if result != vk::Result::SUCCESS {
         return result;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     if state.is_device_lost() {
         return vk::Result::ERROR_DEVICE_LOST;
     }
@@ -3453,7 +3508,7 @@ fn write_gem_range(gem: &Gem, offset: u64, bytes: &[u8]) -> std::io::Result<()> 
 }
 
 
-unsafe extern "system" fn vkCreateDevice(
+unsafe extern "system-unwind" fn vkCreateDevice(
     physical: vk::PhysicalDevice,
     p_create_info: *const vk::DeviceCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -3513,10 +3568,36 @@ unsafe extern "system" fn vkCreateDevice(
     if write_gem(&border_gem, &border_words).is_err() {
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
-    let state = DeviceState {
+    let state = new_device_state(
         msm,
-        robust_buffer_access: crate::features::robust_buffer_access_enabled(info),
-        _info: msm_info,
+        allocator,
+        sync,
+        executor,
+        Some(control),
+        Some((border_gem, border_iova)),
+        crate::features::robust_buffer_access_enabled(info),
+    );
+    *p_device = new_device(state, enabled_extensions(info));
+    if settings::get().debug {
+        eprintln!("a5vk: vkCreateDevice success");
+    }
+    vk::Result::SUCCESS
+}
+
+/// The state of a new device.
+fn new_device_state(
+    msm: Arc<MsmDevice>,
+    allocator: Arc<Mutex<IovaAllocator>>,
+    sync: Arc<SyncState>,
+    executor: QueueExecutor,
+    control: Option<Control>,
+    border_color: Option<(Gem, u64)>,
+    robust_buffer_access: bool,
+) -> DeviceState {
+    DeviceState {
+        _info: msm.info().clone(),
+        msm,
+        robust_buffer_access,
         iova: allocator,
         buffers: HashMap::new(),
         buffer_views: HashMap::new(),
@@ -3547,8 +3628,8 @@ unsafe extern "system" fn vkCreateDevice(
         buffer_copy_cs: None,
         command_pools: HashMap::new(),
         swapchains: HashMap::new(),
-        control: Some(control),
-        border_color: Some((border_gem, border_iova)),
+        control,
+        border_color,
         draw_commands: None,
         draw_batch: DrawBatch::default(),
         idle_batches: Vec::new(),
@@ -3563,7 +3644,11 @@ unsafe extern "system" fn vkCreateDevice(
         lost_reason: None,
         gpu_faults: 0,
         next_id: 1,
-    };
+    }
+}
+
+/// A device handle that owns `state`.
+fn new_device(state: DeviceState, extensions: Vec<&'static str>) -> vk::Device {
     let queue = Box::new(Queue {
         loader: ICD_LOADER_MAGIC,
         device: ptr::null_mut(),
@@ -3572,21 +3657,17 @@ unsafe extern "system" fn vkCreateDevice(
     });
     let mut device = Box::new(Device {
         loader: ICD_LOADER_MAGIC,
+        sync: state.sync.clone(),
+        executor: state.executor.clone(),
         state: Arc::new(Mutex::new(state)),
-        sync,
-        executor,
         queue,
-        extensions: enabled_extensions(info),
+        extensions,
     });
     device.queue.device = &mut *device as *mut Device;
-    *p_device = vk::Device::from_raw(handle_from_box(device));
-    if settings::get().debug {
-        eprintln!("a5vk: vkCreateDevice success");
-    }
-    vk::Result::SUCCESS
+    vk::Device::from_raw(handle_from_box(device))
 }
 
-unsafe extern "system" fn vkDestroyDevice(
+unsafe extern "system-unwind" fn vkDestroyDevice(
     device: vk::Device,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
@@ -3605,7 +3686,7 @@ unsafe extern "system" fn vkDestroyDevice(
     drop(device);
 }
 
-unsafe extern "system" fn vkGetDeviceQueue(
+unsafe extern "system-unwind" fn vkGetDeviceQueue(
     device: vk::Device,
     queue_family_index: u32,
     queue_index: u32,
@@ -3619,13 +3700,13 @@ unsafe extern "system" fn vkGetDeviceQueue(
     }
 }
 
-unsafe extern "system" fn vkDeviceWaitIdle(device: vk::Device) -> vk::Result {
+unsafe extern "system-unwind" fn vkDeviceWaitIdle(device: vk::Device) -> vk::Result {
     let _entry_span = trace::span("vk:DeviceWaitIdle");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     device.executor.wait_idle();
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     if state.is_device_lost() {
         vk::Result::ERROR_DEVICE_LOST
     } else {
@@ -3643,7 +3724,7 @@ fn buffer_memory_size(size: u64) -> Option<u64> {
     size.max(4096).checked_next_multiple_of(UBO_LOAD_BYTES)
 }
 
-unsafe extern "system" fn vkCreateBuffer(
+unsafe extern "system-unwind" fn vkCreateBuffer(
     device: vk::Device,
     p_create_info: *const vk::BufferCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -3666,7 +3747,7 @@ unsafe extern "system" fn vkCreateBuffer(
     if buffer_memory_size(info.size).is_none() {
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let buffer = Buffer {
         size: info.size,
         _usage: info.usage,
@@ -3678,17 +3759,17 @@ unsafe extern "system" fn vkCreateBuffer(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyBuffer(
+unsafe extern "system-unwind" fn vkDestroyBuffer(
     device: vk::Device,
     buffer: vk::Buffer,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().buffers.remove(&buffer.as_raw());
+        device.state.lock_state().buffers.remove(&buffer.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCreateBufferView(
+unsafe extern "system-unwind" fn vkCreateBufferView(
     device: vk::Device,
     p_info: *const vk::BufferViewCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -3706,7 +3787,7 @@ unsafe extern "system" fn vkCreateBufferView(
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     };
     let bytes_per_texel = u64::from(bytes_per_texel);
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(buffer) = state.buffers.get(&info.buffer.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -3736,17 +3817,17 @@ unsafe extern "system" fn vkCreateBufferView(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyBufferView(
+unsafe extern "system-unwind" fn vkDestroyBufferView(
     device: vk::Device,
     view: vk::BufferView,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().buffer_views.remove(&view.as_raw());
+        device.state.lock_state().buffer_views.remove(&view.as_raw());
     }
 }
 
-unsafe extern "system" fn vkGetBufferMemoryRequirements(
+unsafe extern "system-unwind" fn vkGetBufferMemoryRequirements(
     device: vk::Device,
     buffer: vk::Buffer,
     p_memory_requirements: *mut vk::MemoryRequirements,
@@ -3757,7 +3838,7 @@ unsafe extern "system" fn vkGetBufferMemoryRequirements(
     if p_memory_requirements.is_null() {
         return;
     }
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     if let Some(buffer) = state.buffers.get(&buffer.as_raw()) {
         *p_memory_requirements = vk::MemoryRequirements {
             // vkCreateBuffer refuses a size that has no result here.
@@ -3771,7 +3852,7 @@ unsafe extern "system" fn vkGetBufferMemoryRequirements(
     }
 }
 
-unsafe extern "system" fn vkAllocateMemory(
+unsafe extern "system-unwind" fn vkAllocateMemory(
     device: vk::Device,
     p_allocate_info: *const vk::MemoryAllocateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -3791,7 +3872,7 @@ unsafe extern "system" fn vkAllocateMemory(
     if info.memory_type_index > 1 || info.allocation_size == 0 {
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let aligned = match info.allocation_size.checked_add(4095) {
         Some(v) => v & !4095,
         None => return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
@@ -3823,7 +3904,7 @@ unsafe extern "system" fn vkAllocateMemory(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkFreeMemory(
+unsafe extern "system-unwind" fn vkFreeMemory(
     device: vk::Device,
     memory: vk::DeviceMemory,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -3831,11 +3912,11 @@ unsafe extern "system" fn vkFreeMemory(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     state.memories.remove(&memory.as_raw());
 }
 
-unsafe extern "system" fn vkMapMemory(
+unsafe extern "system-unwind" fn vkMapMemory(
     device: vk::Device,
     memory: vk::DeviceMemory,
     offset: vk::DeviceSize,
@@ -3850,7 +3931,7 @@ unsafe extern "system" fn vkMapMemory(
     if pp_data.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(mem) = state.memories.get_mut(&memory.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -3886,13 +3967,12 @@ unsafe extern "system" fn vkMapMemory(
     }
 }
 
-unsafe extern "system" fn vkUnmapMemory(device: vk::Device, memory: vk::DeviceMemory) {
+unsafe extern "system-unwind" fn vkUnmapMemory(device: vk::Device, memory: vk::DeviceMemory) {
     let _entry_span = trace::span("vk:UnmapMemory");
     if let Some(device) = device_from_handle(device) {
         if let Some(mem) = device
             .state
-            .lock()
-            .unwrap()
+            .lock_state()
             .memories
             .get_mut(&memory.as_raw())
         {
@@ -3902,7 +3982,7 @@ unsafe extern "system" fn vkUnmapMemory(device: vk::Device, memory: vk::DeviceMe
     }
 }
 
-unsafe extern "system" fn vkBindBufferMemory(
+unsafe extern "system-unwind" fn vkBindBufferMemory(
     device: vk::Device,
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
@@ -3911,7 +3991,7 @@ unsafe extern "system" fn vkBindBufferMemory(
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(mem) = state.memories.get(&memory.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -3946,7 +4026,7 @@ unsafe extern "system" fn vkBindBufferMemory(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkFlushMappedMemoryRanges(
+unsafe extern "system-unwind" fn vkFlushMappedMemoryRanges(
     device: vk::Device,
     count: u32,
     ranges: *const vk::MappedMemoryRange<'_>,
@@ -3955,7 +4035,7 @@ unsafe extern "system" fn vkFlushMappedMemoryRanges(
     cache_mapped_ranges(device, count, ranges, MSM_PREP_WRITE | MSM_PREP_NOSYNC)
 }
 
-unsafe extern "system" fn vkInvalidateMappedMemoryRanges(
+unsafe extern "system-unwind" fn vkInvalidateMappedMemoryRanges(
     device: vk::Device,
     count: u32,
     ranges: *const vk::MappedMemoryRange<'_>,
@@ -3990,7 +4070,7 @@ fn samples_are_supported(info: &vk::ImageCreateInfo<'_>) -> bool {
         .is_ok_and(|properties| properties.sample_counts.contains(info.samples))
 }
 
-unsafe extern "system" fn vkCreateImage(
+unsafe extern "system-unwind" fn vkCreateImage(
     device: vk::Device,
     p_create_info: *const vk::ImageCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -4124,7 +4204,7 @@ unsafe extern "system" fn vkCreateImage(
     ) else {
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.images.insert(
         id,
@@ -4149,18 +4229,18 @@ unsafe extern "system" fn vkCreateImage(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyImage(
+unsafe extern "system-unwind" fn vkDestroyImage(
     device: vk::Device,
     image: vk::Image,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         state.images.remove(&image.as_raw());
     }
 }
 
-unsafe extern "system" fn vkGetImageMemoryRequirements(
+unsafe extern "system-unwind" fn vkGetImageMemoryRequirements(
     device: vk::Device,
     image: vk::Image,
     p_memory_requirements: *mut vk::MemoryRequirements,
@@ -4171,7 +4251,7 @@ unsafe extern "system" fn vkGetImageMemoryRequirements(
     if p_memory_requirements.is_null() {
         return;
     }
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     let Some(image) = state.images.get(&image.as_raw()) else {
         return;
     };
@@ -4185,7 +4265,7 @@ unsafe extern "system" fn vkGetImageMemoryRequirements(
     }
 }
 
-unsafe extern "system" fn vkGetImageMemoryRequirements2(
+unsafe extern "system-unwind" fn vkGetImageMemoryRequirements2(
     device: vk::Device,
     p_info: *const vk::ImageMemoryRequirementsInfo2<'_>,
     p_memory_requirements: *mut vk::MemoryRequirements2<'_>,
@@ -4201,7 +4281,7 @@ unsafe extern "system" fn vkGetImageMemoryRequirements2(
     fill_dedicated_requirements((*p_memory_requirements).p_next);
 }
 
-unsafe extern "system" fn vkGetImageMemoryRequirements2KHR(
+unsafe extern "system-unwind" fn vkGetImageMemoryRequirements2KHR(
     device: vk::Device,
     p_info: *const vk::ImageMemoryRequirementsInfo2<'_>,
     p_memory_requirements: *mut vk::MemoryRequirements2<'_>,
@@ -4209,7 +4289,7 @@ unsafe extern "system" fn vkGetImageMemoryRequirements2KHR(
     vkGetImageMemoryRequirements2(device, p_info, p_memory_requirements);
 }
 
-unsafe extern "system" fn vkBindImageMemory(
+unsafe extern "system-unwind" fn vkBindImageMemory(
     device: vk::Device,
     image: vk::Image,
     memory: vk::DeviceMemory,
@@ -4218,7 +4298,7 @@ unsafe extern "system" fn vkBindImageMemory(
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some((memory_size, memory_iova)) = state
         .memories
         .get(&memory.as_raw())
@@ -4264,7 +4344,7 @@ unsafe extern "system" fn vkBindImageMemory(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetImageSubresourceLayout(
+unsafe extern "system-unwind" fn vkGetImageSubresourceLayout(
     device: vk::Device,
     image: vk::Image,
     p_subresource: *const vk::ImageSubresource,
@@ -4276,7 +4356,7 @@ unsafe extern "system" fn vkGetImageSubresourceLayout(
     if p_subresource.is_null() || p_layout.is_null() {
         return;
     }
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     let Some(image_obj) = state.images.get(&image.as_raw()) else {
         return;
     };
@@ -4309,7 +4389,7 @@ unsafe extern "system" fn vkGetImageSubresourceLayout(
     };
 }
 
-unsafe extern "system" fn vkCreateImageView(
+unsafe extern "system-unwind" fn vkCreateImageView(
     device: vk::Device,
     p_create_info: *const vk::ImageViewCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -4322,7 +4402,7 @@ unsafe extern "system" fn vkCreateImageView(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(image) = state.images.get(&info.image.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -4428,18 +4508,18 @@ unsafe extern "system" fn vkCreateImageView(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyImageView(
+unsafe extern "system-unwind" fn vkDestroyImageView(
     device: vk::Device,
     image_view: vk::ImageView,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         state.image_views.remove(&image_view.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCmdCopyBufferToImage(
+unsafe extern "system-unwind" fn vkCmdCopyBufferToImage(
     command_buffer: vk::CommandBuffer,
     src_buffer: vk::Buffer,
     dst_image: vk::Image,
@@ -4475,7 +4555,7 @@ unsafe extern "system" fn vkCmdCopyBufferToImage(
     });
 }
 
-unsafe extern "system" fn vkCmdCopyImage(
+unsafe extern "system-unwind" fn vkCmdCopyImage(
     command_buffer: vk::CommandBuffer,
     src_image: vk::Image,
     _src_image_layout: vk::ImageLayout,
@@ -4516,7 +4596,7 @@ unsafe extern "system" fn vkCmdCopyImage(
     });
 }
 
-unsafe extern "system" fn vkCmdCopyImageToBuffer(
+unsafe extern "system-unwind" fn vkCmdCopyImageToBuffer(
     command_buffer: vk::CommandBuffer,
     src_image: vk::Image,
     _src_image_layout: vk::ImageLayout,
@@ -4560,7 +4640,7 @@ unsafe fn clear_value_words(value: vk::ClearValue, aspect: vk::ImageAspectFlags)
     else { [value.depth_stencil.depth.to_bits(), value.depth_stencil.stencil, 0, 0] }
 }
 
-unsafe extern "system" fn vkCmdClearAttachments(
+unsafe extern "system-unwind" fn vkCmdClearAttachments(
     command_buffer: vk::CommandBuffer,
     attachment_count: u32,
     p_attachments: *const vk::ClearAttachment,
@@ -4596,7 +4676,7 @@ fn subresource_range_from_vk(r: &vk::ImageSubresourceRange) -> SubresourceRange 
     }
 }
 
-unsafe extern "system" fn vkCmdClearColorImage(
+unsafe extern "system-unwind" fn vkCmdClearColorImage(
     command_buffer: vk::CommandBuffer,
     image: vk::Image,
     _image_layout: vk::ImageLayout,
@@ -4623,7 +4703,7 @@ unsafe extern "system" fn vkCmdClearColorImage(
     });
 }
 
-unsafe extern "system" fn vkCmdClearDepthStencilImage(
+unsafe extern "system-unwind" fn vkCmdClearDepthStencilImage(
     command_buffer: vk::CommandBuffer,
     image: vk::Image,
     _image_layout: vk::ImageLayout,
@@ -4654,7 +4734,7 @@ unsafe extern "system" fn vkCmdClearDepthStencilImage(
     });
 }
 
-unsafe extern "system" fn vkCmdResolveImage(
+unsafe extern "system-unwind" fn vkCmdResolveImage(
     command_buffer: vk::CommandBuffer,
     src_image: vk::Image,
     _src_image_layout: vk::ImageLayout,
@@ -4696,7 +4776,7 @@ unsafe extern "system" fn vkCmdResolveImage(
     });
 }
 
-unsafe extern "system" fn vkCmdBlitImage(
+unsafe extern "system-unwind" fn vkCmdBlitImage(
     command_buffer: vk::CommandBuffer,
     src_image: vk::Image,
     _src_image_layout: vk::ImageLayout,
@@ -4892,7 +4972,7 @@ unsafe fn used_attachments(info: &vk::RenderPassCreateInfo<'_>) -> Vec<Option<u3
     used
 }
 
-unsafe extern "system" fn vkCreateRenderPass(
+unsafe extern "system-unwind" fn vkCreateRenderPass(
     device: vk::Device,
     p_create_info: *const vk::RenderPassCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -4929,7 +5009,7 @@ unsafe extern "system" fn vkCreateRenderPass(
         Ok(subpasses) => subpasses,
         Err(error) => return error,
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.render_passes.insert(
         id,
@@ -4942,17 +5022,17 @@ unsafe extern "system" fn vkCreateRenderPass(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyRenderPass(
+unsafe extern "system-unwind" fn vkDestroyRenderPass(
     device: vk::Device,
     render_pass: vk::RenderPass,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().render_passes.remove(&render_pass.as_raw());
+        device.state.lock_state().render_passes.remove(&render_pass.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCreateFramebuffer(
+unsafe extern "system-unwind" fn vkCreateFramebuffer(
     device: vk::Device,
     p_create_info: *const vk::FramebufferCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -4965,7 +5045,7 @@ unsafe extern "system" fn vkCreateFramebuffer(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(render_pass) = state.render_passes.get(&info.render_pass.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -4997,17 +5077,17 @@ unsafe extern "system" fn vkCreateFramebuffer(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyFramebuffer(
+unsafe extern "system-unwind" fn vkDestroyFramebuffer(
     device: vk::Device,
     framebuffer: vk::Framebuffer,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().framebuffers.remove(&framebuffer.as_raw());
+        device.state.lock_state().framebuffers.remove(&framebuffer.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCmdBeginRenderPass(
+unsafe extern "system-unwind" fn vkCmdBeginRenderPass(
     command_buffer: vk::CommandBuffer,
     p_render_pass_begin: *const vk::RenderPassBeginInfo<'_>,
     _contents: vk::SubpassContents,
@@ -5029,7 +5109,7 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
     let Some(cb_device) = cb.device.as_ref() else {
         return;
     };
-    let state = cb_device.state.lock().unwrap();
+    let state = cb_device.state.lock_state();
     let Some(fb) = state.framebuffers.get(&info.framebuffer.as_raw()) else {
         return;
     };
@@ -5100,7 +5180,7 @@ unsafe extern "system" fn vkCmdBeginRenderPass(
     cb.start_subpass();
 }
 
-unsafe extern "system" fn vkCmdEndRenderPass(command_buffer: vk::CommandBuffer) {
+unsafe extern "system-unwind" fn vkCmdEndRenderPass(command_buffer: vk::CommandBuffer) {
     if let Some(cb) = command_buffer_from_handle(command_buffer) {
         if cb.level == vk::CommandBufferLevel::PRIMARY {
             cb.finish_subpass();
@@ -5113,7 +5193,7 @@ unsafe extern "system" fn vkCmdEndRenderPass(command_buffer: vk::CommandBuffer) 
     }
 }
 
-unsafe extern "system" fn vkCmdNextSubpass(
+unsafe extern "system-unwind" fn vkCmdNextSubpass(
     command_buffer: vk::CommandBuffer,
     _contents: vk::SubpassContents,
 ) {
@@ -5720,7 +5800,7 @@ fn graphics_binding_maps(
     Ok((bindings, descriptors))
 }
 
-unsafe extern "system" fn vkCreateGraphicsPipelines(
+unsafe extern "system-unwind" fn vkCreateGraphicsPipelines(
     device: vk::Device,
     pipeline_cache: vk::PipelineCache,
     create_info_count: u32,
@@ -5849,6 +5929,10 @@ unsafe fn vkCreateGraphicsPipelines_inner(
     let infos = std::slice::from_raw_parts(p_create_infos, create_info_count as usize);
     let flags_list: Vec<vk::PipelineCreateFlags> = infos.iter().map(|i| i.flags).collect();
     let out = std::slice::from_raw_parts_mut(p_pipelines, create_info_count as usize);
+    if device.sync.lost_by_panic() {
+        out.fill(vk::Pipeline::null());
+        return vk::Result::ERROR_UNKNOWN;
+    }
     run_pipeline_batch(&flags_list, out, |i| {
         create_single_graphics_pipeline(device, &infos[i])
     })
@@ -5868,7 +5952,7 @@ static EMPTY_FRAGMENT_SHADER: &[u8] = include_bytes!("shaders/empty.frag.spv");
 /// Whether the subpass of a pipeline has color and depth attachments, and its
 /// view mask. An unknown render pass counts as one that has both.
 unsafe fn pipeline_subpass(device: &Device, info: &vk::GraphicsPipelineCreateInfo<'_>) -> (bool, bool, u32) {
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     state.render_passes.get(&info.render_pass.as_raw())
         .and_then(|render_pass| render_pass.subpasses.get(info.subpass as usize))
         .map_or((true, true, 0), |subpass| {
@@ -6102,7 +6186,7 @@ unsafe fn create_single_graphics_pipeline(
     }
 
     let layout_id = info.layout.as_raw();
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(layout) = state.pipeline_layouts.get(&layout_id).cloned() else {
         return Err(vk::Result::ERROR_UNKNOWN);
     };
@@ -6233,7 +6317,7 @@ fn push_graphics_draw(
     let Some(device) = (unsafe { cb.device.as_ref() }) else {
         return;
     };
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     let Some(gp) = state.graphics_pipelines.get(&pipeline) else {
         return;
     };
@@ -6403,7 +6487,7 @@ fn inherit_secondary_ops(
     Some(merged)
 }
 
-unsafe extern "system" fn vkCmdExecuteCommands(
+unsafe extern "system-unwind" fn vkCmdExecuteCommands(
     command_buffer: vk::CommandBuffer,
     command_buffer_count: u32,
     p_command_buffers: *const vk::CommandBuffer,
@@ -6419,7 +6503,7 @@ unsafe extern "system" fn vkCmdExecuteCommands(
     let parent_image = secondary_parent_target(parent.render_image, parent.render_depth);
     let parent_image_extent = parent.render_image.or(parent.render_depth).and_then(|img_id| {
         let device = unsafe { parent.device.as_ref() }?;
-        let state = device.state.lock().unwrap();
+        let state = device.state.lock_state();
         state.images.get(&img_id).map(|img| (img.extent.width, img.extent.height))
     }).or(parent.render_extent);
     let parent_viewport = parent.viewport_set.then_some(parent.viewport);
@@ -6472,7 +6556,7 @@ unsafe extern "system" fn vkCmdExecuteCommands(
     parent.ops.extend(merged);
 }
 
-unsafe extern "system" fn vkCmdBindVertexBuffers(
+unsafe extern "system-unwind" fn vkCmdBindVertexBuffers(
     command_buffer: vk::CommandBuffer,
     first_binding: u32,
     binding_count: u32,
@@ -6493,7 +6577,7 @@ unsafe extern "system" fn vkCmdBindVertexBuffers(
     }
 }
 
-unsafe extern "system" fn vkCmdBindIndexBuffer(
+unsafe extern "system-unwind" fn vkCmdBindIndexBuffer(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -6516,7 +6600,7 @@ unsafe extern "system" fn vkCmdBindIndexBuffer(
     });
 }
 
-unsafe extern "system" fn vkCmdDrawIndirect(
+unsafe extern "system-unwind" fn vkCmdDrawIndirect(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -6544,7 +6628,7 @@ unsafe extern "system" fn vkCmdDrawIndirect(
     );
 }
 
-unsafe extern "system" fn vkCmdDrawIndexedIndirect(
+unsafe extern "system-unwind" fn vkCmdDrawIndexedIndirect(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -6614,7 +6698,7 @@ unsafe fn cmd_draw_indirect_count(
     );
 }
 
-unsafe extern "system" fn vkCmdDrawIndirectCount(
+unsafe extern "system-unwind" fn vkCmdDrawIndirectCount(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -6626,7 +6710,7 @@ unsafe extern "system" fn vkCmdDrawIndirectCount(
     cmd_draw_indirect_count(command_buffer, buffer, offset, count_buffer, count_offset, max_draw_count, stride, false);
 }
 
-unsafe extern "system" fn vkCmdDrawIndexedIndirectCount(
+unsafe extern "system-unwind" fn vkCmdDrawIndexedIndirectCount(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -6638,7 +6722,7 @@ unsafe extern "system" fn vkCmdDrawIndexedIndirectCount(
     cmd_draw_indirect_count(command_buffer, buffer, offset, count_buffer, count_offset, max_draw_count, stride, true);
 }
 
-unsafe extern "system" fn vkCmdDraw(
+unsafe extern "system-unwind" fn vkCmdDraw(
     command_buffer: vk::CommandBuffer,
     vertex_count: u32,
     instance_count: u32,
@@ -6659,7 +6743,7 @@ unsafe extern "system" fn vkCmdDraw(
     );
 }
 
-unsafe extern "system" fn vkCmdDrawIndexed(
+unsafe extern "system-unwind" fn vkCmdDrawIndexed(
     command_buffer: vk::CommandBuffer,
     index_count: u32,
     instance_count: u32,
@@ -6694,7 +6778,7 @@ unsafe extern "system" fn vkCmdDrawIndexed(
     );
 }
 
-unsafe extern "system" fn vkCmdSetViewport(
+unsafe extern "system-unwind" fn vkCmdSetViewport(
     command_buffer: vk::CommandBuffer,
     first_viewport: u32,
     viewport_count: u32,
@@ -6722,7 +6806,7 @@ unsafe extern "system" fn vkCmdSetViewport(
     cb.viewport_set = true;
 }
 
-unsafe extern "system" fn vkCmdSetScissor(
+unsafe extern "system-unwind" fn vkCmdSetScissor(
     command_buffer: vk::CommandBuffer,
     first_scissor: u32,
     scissor_count: u32,
@@ -6748,7 +6832,7 @@ unsafe extern "system" fn vkCmdSetScissor(
     cb.scissor_set = true;
 }
 
-unsafe extern "system" fn vkCmdSetBlendConstants(
+unsafe extern "system-unwind" fn vkCmdSetBlendConstants(
     command_buffer: vk::CommandBuffer,
     blend_constants: *const [f32; 4],
 ) {
@@ -6762,7 +6846,7 @@ unsafe extern "system" fn vkCmdSetBlendConstants(
     cb.blend_constants_set = true;
 }
 
-unsafe extern "system" fn vkCmdSetStencilReference(
+unsafe extern "system-unwind" fn vkCmdSetStencilReference(
     command_buffer: vk::CommandBuffer,
     face_mask: vk::StencilFaceFlags,
     reference: u32,
@@ -6775,13 +6859,13 @@ unsafe extern "system" fn vkCmdSetStencilReference(
     }
 }
 
-unsafe extern "system" fn vkCmdSetLineWidth(
+unsafe extern "system-unwind" fn vkCmdSetLineWidth(
     _command_buffer: vk::CommandBuffer,
     _line_width: f32,
 ) {
 }
 
-unsafe extern "system" fn vkCmdSetDepthBias(
+unsafe extern "system-unwind" fn vkCmdSetDepthBias(
     command_buffer: vk::CommandBuffer,
     depth_bias_constant_factor: f32,
     depth_bias_clamp: f32,
@@ -6799,14 +6883,14 @@ unsafe extern "system" fn vkCmdSetDepthBias(
     }
 }
 
-unsafe extern "system" fn vkCmdSetDepthBounds(
+unsafe extern "system-unwind" fn vkCmdSetDepthBounds(
     _command_buffer: vk::CommandBuffer,
     _min_depth_bounds: f32,
     _max_depth_bounds: f32,
 ) {
 }
 
-unsafe extern "system" fn vkCmdSetStencilCompareMask(
+unsafe extern "system-unwind" fn vkCmdSetStencilCompareMask(
     command_buffer: vk::CommandBuffer,
     face_mask: vk::StencilFaceFlags,
     compare_mask: u32,
@@ -6818,7 +6902,7 @@ unsafe extern "system" fn vkCmdSetStencilCompareMask(
     }
 }
 
-unsafe extern "system" fn vkCmdSetStencilWriteMask(
+unsafe extern "system-unwind" fn vkCmdSetStencilWriteMask(
     command_buffer: vk::CommandBuffer,
     face_mask: vk::StencilFaceFlags,
     write_mask: u32,
@@ -6830,7 +6914,7 @@ unsafe extern "system" fn vkCmdSetStencilWriteMask(
     }
 }
 
-unsafe extern "system" fn vkCmdPushConstants(
+unsafe extern "system-unwind" fn vkCmdPushConstants(
     command_buffer: vk::CommandBuffer,
     layout: vk::PipelineLayout,
     stage_flags: vk::ShaderStageFlags,
@@ -6847,7 +6931,7 @@ unsafe extern "system" fn vkCmdPushConstants(
     }
     let Some(device) = cb.device.as_ref() else { return; };
     let push_ranges = {
-        let state = device.state.lock().unwrap();
+        let state = device.state.lock_state();
         let Some(layout) = state.pipeline_layouts.get(&layout.as_raw()) else { return; };
         layout.push_ranges.clone()
     };
@@ -6862,7 +6946,7 @@ unsafe extern "system" fn vkCmdPushConstants(
     constants.write(stage_flags, offset as usize, data);
 }
 
-unsafe extern "system" fn vkCreateSemaphore(
+unsafe extern "system-unwind" fn vkCreateSemaphore(
     device: vk::Device,
     p_create_info: *const vk::SemaphoreCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -6888,7 +6972,7 @@ unsafe extern "system" fn vkCreateSemaphore(
         }
         next = base.p_next.cast();
     }
-    let id = device.state.lock().unwrap().next_handle();
+    let id = device.state.lock_state().next_handle();
     match device.sync.insert_binary(id) {
         Ok(()) => {
             *p_semaphore = vk::Semaphore::from_raw(id);
@@ -6898,7 +6982,7 @@ unsafe extern "system" fn vkCreateSemaphore(
     }
 }
 
-unsafe extern "system" fn vkDestroySemaphore(
+unsafe extern "system-unwind" fn vkDestroySemaphore(
     device: vk::Device,
     semaphore: vk::Semaphore,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -6911,7 +6995,7 @@ unsafe extern "system" fn vkDestroySemaphore(
 
 
 
-unsafe extern "system" fn vkCreateSampler(
+unsafe extern "system-unwind" fn vkCreateSampler(
     device: vk::Device,
     p_create_info: *const vk::SamplerCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -6950,24 +7034,24 @@ unsafe extern "system" fn vkCreateSampler(
         compare_op: info.compare_op,
         border_color: info.border_color,
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.samplers.insert(id, sampler);
     *p_sampler = vk::Sampler::from_raw(id);
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroySampler(
+unsafe extern "system-unwind" fn vkDestroySampler(
     device: vk::Device,
     sampler: vk::Sampler,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().samplers.remove(&sampler.as_raw());
+        device.state.lock_state().samplers.remove(&sampler.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCreateShaderModule(
+unsafe extern "system-unwind" fn vkCreateShaderModule(
     device: vk::Device,
     p_create_info: *const vk::ShaderModuleCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -6987,24 +7071,24 @@ unsafe extern "system" fn vkCreateShaderModule(
         return vk::Result::ERROR_INVALID_SHADER_NV;
     }
     let bytes = std::slice::from_raw_parts(info.p_code as *const u8, info.code_size as usize);
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.shader_modules.insert(id, bytes.to_vec());
     *p_shader_module = vk::ShaderModule::from_raw(id);
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyShaderModule(
+unsafe extern "system-unwind" fn vkDestroyShaderModule(
     device: vk::Device,
     shader_module: vk::ShaderModule,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        device.state.lock().unwrap().shader_modules.remove(&shader_module.as_raw());
+        device.state.lock_state().shader_modules.remove(&shader_module.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCreateDescriptorSetLayout(
+unsafe extern "system-unwind" fn vkCreateDescriptorSetLayout(
     device: vk::Device,
     p_create_info: *const vk::DescriptorSetLayoutCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7042,14 +7126,14 @@ unsafe extern "system" fn vkCreateDescriptorSetLayout(
             stages: b.stage_flags,
         }, samplers));
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.descriptor_layouts.insert(id, Arc::new(DescriptorLayout::new(bindings)));
     *p_set_layout = vk::DescriptorSetLayout::from_raw(id);
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyDescriptorSetLayout(
+unsafe extern "system-unwind" fn vkDestroyDescriptorSetLayout(
     device: vk::Device,
     descriptor_set_layout: vk::DescriptorSetLayout,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7057,14 +7141,13 @@ unsafe extern "system" fn vkDestroyDescriptorSetLayout(
     if let Some(device) = device_from_handle(device) {
         device
             .state
-            .lock()
-            .unwrap()
+            .lock_state()
             .descriptor_layouts
             .remove(&descriptor_set_layout.as_raw());
     }
 }
 
-unsafe extern "system" fn vkCreatePipelineLayout(
+unsafe extern "system-unwind" fn vkCreatePipelineLayout(
     device: vk::Device,
     p_create_info: *const vk::PipelineLayoutCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7098,7 +7181,7 @@ unsafe extern "system" fn vkCreatePipelineLayout(
     if info.set_layout_count != 0 && info.p_set_layouts.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let mut set_layouts = Vec::with_capacity(info.set_layout_count as usize);
     for i in 0..info.set_layout_count as usize {
         let raw = (*info.p_set_layouts.add(i)).as_raw();
@@ -7113,7 +7196,7 @@ unsafe extern "system" fn vkCreatePipelineLayout(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyPipelineLayout(
+unsafe extern "system-unwind" fn vkDestroyPipelineLayout(
     device: vk::Device,
     pipeline_layout: vk::PipelineLayout,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7121,8 +7204,7 @@ unsafe extern "system" fn vkDestroyPipelineLayout(
     if let Some(device) = device_from_handle(device) {
         device
             .state
-            .lock()
-            .unwrap()
+            .lock_state()
             .pipeline_layouts
             .remove(&pipeline_layout.as_raw());
     }
@@ -7155,7 +7237,7 @@ fn graphics_binding_kind(ty: vk::DescriptorType) -> Option<BindingKind> {
     }
 }
 
-unsafe extern "system" fn vkCreateComputePipelines(
+unsafe extern "system-unwind" fn vkCreateComputePipelines(
     device: vk::Device,
     _pipeline_cache: vk::PipelineCache,
     create_info_count: u32,
@@ -7175,6 +7257,10 @@ unsafe extern "system" fn vkCreateComputePipelines(
     let infos = std::slice::from_raw_parts(p_create_infos, create_info_count as usize);
     let flags_list: Vec<vk::PipelineCreateFlags> = infos.iter().map(|i| i.flags).collect();
     let out = std::slice::from_raw_parts_mut(p_pipelines, create_info_count as usize);
+    if device.sync.lost_by_panic() {
+        out.fill(vk::Pipeline::null());
+        return vk::Result::ERROR_UNKNOWN;
+    }
     run_pipeline_batch(&flags_list, out, |i| {
         create_single_compute_pipeline(device, &infos[i])
     })
@@ -7250,7 +7336,7 @@ unsafe fn create_single_compute_pipeline(
     };
     let module = info.stage.module.as_raw();
     let layout_id = info.layout.as_raw();
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(spirv) = state.shader_modules.get(&module).cloned() else {
         return Err(vk::Result::ERROR_UNKNOWN);
     };
@@ -7271,13 +7357,13 @@ unsafe fn create_single_compute_pipeline(
     Ok(vk::Pipeline::from_raw(id))
 }
 
-unsafe extern "system" fn vkDestroyPipeline(
+unsafe extern "system-unwind" fn vkDestroyPipeline(
     device: vk::Device,
     pipeline: vk::Pipeline,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         state.pipelines.remove(&pipeline.as_raw());
         state.graphics_pipelines.remove(&pipeline.as_raw());
     }
@@ -7287,7 +7373,7 @@ unsafe extern "system" fn vkDestroyPipeline(
 // Descriptor pools and sets
 // ---------------------------------------------------------------------------
 
-unsafe extern "system" fn vkCreateDescriptorPool(
+unsafe extern "system-unwind" fn vkCreateDescriptorPool(
     device: vk::Device,
     p_create_info: *const vk::DescriptorPoolCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7300,7 +7386,7 @@ unsafe extern "system" fn vkCreateDescriptorPool(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
     let info = &*p_create_info;
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.descriptor_pools.insert(
         id,
@@ -7310,13 +7396,13 @@ unsafe extern "system" fn vkCreateDescriptorPool(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyDescriptorPool(
+unsafe extern "system-unwind" fn vkDestroyDescriptorPool(
     device: vk::Device,
     descriptor_pool: vk::DescriptorPool,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         if let Some(pool) = state.descriptor_pools.remove(&descriptor_pool.as_raw()) {
             for set in pool.sets {
                 state.descriptor_sets.remove(&set);
@@ -7325,7 +7411,7 @@ unsafe extern "system" fn vkDestroyDescriptorPool(
     }
 }
 
-unsafe extern "system" fn vkResetDescriptorPool(
+unsafe extern "system-unwind" fn vkResetDescriptorPool(
     device: vk::Device,
     descriptor_pool: vk::DescriptorPool,
     _flags: vk::DescriptorPoolResetFlags,
@@ -7333,7 +7419,7 @@ unsafe extern "system" fn vkResetDescriptorPool(
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(pool) = state.descriptor_pools.get_mut(&descriptor_pool.as_raw()) else {
         return vk::Result::ERROR_UNKNOWN;
     };
@@ -7344,7 +7430,7 @@ unsafe extern "system" fn vkResetDescriptorPool(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkAllocateDescriptorSets(
+unsafe extern "system-unwind" fn vkAllocateDescriptorSets(
     device: vk::Device,
     p_allocate_info: *const vk::DescriptorSetAllocateInfo<'_>,
     p_descriptor_sets: *mut vk::DescriptorSet,
@@ -7363,7 +7449,10 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
     for i in 0..info.descriptor_set_count as usize {
         *p_descriptor_sets.add(i) = vk::DescriptorSet::null();
     }
-    let mut state = device.state.lock().unwrap();
+    if device.sync.lost_by_panic() {
+        return vk::Result::ERROR_UNKNOWN;
+    }
+    let mut state = device.state.lock_state();
     let pool_id = info.descriptor_pool.as_raw();
     let Some(pool) = state.descriptor_pools.get(&pool_id) else {
         return vk::Result::ERROR_UNKNOWN;
@@ -7404,7 +7493,7 @@ unsafe extern "system" fn vkAllocateDescriptorSets(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkFreeDescriptorSets(
+unsafe extern "system-unwind" fn vkFreeDescriptorSets(
     device: vk::Device,
     descriptor_pool: vk::DescriptorPool,
     descriptor_set_count: u32,
@@ -7413,7 +7502,7 @@ unsafe extern "system" fn vkFreeDescriptorSets(
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     for i in 0..descriptor_set_count as usize {
         let raw = (*p_descriptor_sets.add(i)).as_raw();
         state.descriptor_sets.remove(&raw);
@@ -7522,7 +7611,7 @@ fn copy_descriptor_set(state: &mut DeviceState, copy: &vk::CopyDescriptorSet<'_>
     dst.encode(slots, |descriptor| objects.encode(descriptor));
 }
 
-unsafe extern "system" fn vkUpdateDescriptorSets(
+unsafe extern "system-unwind" fn vkUpdateDescriptorSets(
     device: vk::Device,
     descriptor_write_count: u32,
     p_descriptor_writes: *const vk::WriteDescriptorSet<'_>,
@@ -7533,7 +7622,7 @@ unsafe extern "system" fn vkUpdateDescriptorSets(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     if !p_descriptor_writes.is_null() {
         let (sets, objects) = descriptor_state(&mut state);
         for i in 0..descriptor_write_count as usize {
@@ -7555,7 +7644,7 @@ unsafe extern "system" fn vkUpdateDescriptorSets(
 // Command pools and command buffers
 // ---------------------------------------------------------------------------
 
-unsafe extern "system" fn vkCreateCommandPool(
+unsafe extern "system-unwind" fn vkCreateCommandPool(
     device: vk::Device,
     p_create_info: *const vk::CommandPoolCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -7574,7 +7663,7 @@ unsafe extern "system" fn vkCreateCommandPool(
     if info.queue_family_index != 0 {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.command_pools.insert(
         id,
@@ -7584,18 +7673,18 @@ unsafe extern "system" fn vkCreateCommandPool(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkDestroyCommandPool(
+unsafe extern "system-unwind" fn vkDestroyCommandPool(
     device: vk::Device,
     command_pool: vk::CommandPool,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     if let Some(device) = device_from_handle(device) {
-        let mut state = device.state.lock().unwrap();
+        let mut state = device.state.lock_state();
         state.command_pools.remove(&command_pool.as_raw());
     }
 }
 
-unsafe extern "system" fn vkResetCommandPool(
+unsafe extern "system-unwind" fn vkResetCommandPool(
     device: vk::Device,
     command_pool: vk::CommandPool,
     _flags: vk::CommandPoolResetFlags,
@@ -7603,7 +7692,7 @@ unsafe extern "system" fn vkResetCommandPool(
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     if let Some(pool) = state.command_pools.get(&command_pool.as_raw()) {
         for raw in &pool.buffers {
             let cb = unsafe { &mut *(*raw as *mut CommandBuffer) };
@@ -7613,7 +7702,7 @@ unsafe extern "system" fn vkResetCommandPool(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkAllocateCommandBuffers(
+unsafe extern "system-unwind" fn vkAllocateCommandBuffers(
     device: vk::Device,
     p_allocate_info: *const vk::CommandBufferAllocateInfo<'_>,
     p_command_buffers: *mut vk::CommandBuffer,
@@ -7630,8 +7719,15 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
     {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
+    // After a failure, every output handle must be null.
+    for i in 0..info.command_buffer_count as usize {
+        *p_command_buffers.add(i) = vk::CommandBuffer::null();
+    }
+    if device.sync.lost_by_panic() {
+        return vk::Result::ERROR_UNKNOWN;
+    }
     let device_ptr = device as *const Device as *mut Device;
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     if !state.command_pools.contains_key(&info.command_pool.as_raw()) {
         return vk::Result::ERROR_UNKNOWN;
     }
@@ -7688,7 +7784,7 @@ unsafe extern "system" fn vkAllocateCommandBuffers(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkFreeCommandBuffers(
+unsafe extern "system-unwind" fn vkFreeCommandBuffers(
     device: vk::Device,
     command_pool: vk::CommandPool,
     command_buffer_count: u32,
@@ -7697,7 +7793,7 @@ unsafe extern "system" fn vkFreeCommandBuffers(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     for i in 0..command_buffer_count as usize {
         let raw = (*p_command_buffers.add(i)).as_raw();
         let owned = state
@@ -7718,7 +7814,7 @@ unsafe extern "system" fn vkFreeCommandBuffers(
     }
 }
 
-unsafe extern "system" fn vkBeginCommandBuffer(
+unsafe extern "system-unwind" fn vkBeginCommandBuffer(
     command_buffer: vk::CommandBuffer,
     p_begin_info: *const vk::CommandBufferBeginInfo<'_>,
 ) -> vk::Result {
@@ -7735,7 +7831,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
         let inheritance = &*begin.p_inheritance_info;
         if begin.flags.contains(vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE) {
             if let Some(device) = cb.device.as_ref() {
-                cb.render_view_mask = device.state.lock().unwrap()
+                cb.render_view_mask = device.state.lock_state()
                     .render_passes.get(&inheritance.render_pass.as_raw())
                     .and_then(|pass| pass.subpasses.get(inheritance.subpass as usize))
                     .map_or(0, |subpass| subpass.view_mask);
@@ -7743,7 +7839,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
         }
         if !inheritance.framebuffer.is_null() {
             if let Some(device) = cb.device.as_ref() {
-                let state = device.state.lock().unwrap();
+                let state = device.state.lock_state();
                 if let Some(framebuffer) = state.framebuffers.get(&inheritance.framebuffer.as_raw()) {
                     let color_id = state
                         .render_passes
@@ -7763,7 +7859,7 @@ unsafe extern "system" fn vkBeginCommandBuffer(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) -> vk::Result {
+unsafe extern "system-unwind" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) -> vk::Result {
     let _entry_span = trace::span("vk:EndCommandBuffer");
     if settings::get().debug {
         eprintln!("a5vk: vkEndCommandBuffer");
@@ -7774,7 +7870,7 @@ unsafe extern "system" fn vkEndCommandBuffer(command_buffer: vk::CommandBuffer) 
     cb.end_recording()
 }
 
-unsafe extern "system" fn vkResetCommandBuffer(
+unsafe extern "system-unwind" fn vkResetCommandBuffer(
     command_buffer: vk::CommandBuffer,
     _flags: vk::CommandBufferResetFlags,
 ) -> vk::Result {
@@ -7785,7 +7881,7 @@ unsafe extern "system" fn vkResetCommandBuffer(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkCmdBindPipeline(
+unsafe extern "system-unwind" fn vkCmdBindPipeline(
     command_buffer: vk::CommandBuffer,
     pipeline_bind_point: vk::PipelineBindPoint,
     pipeline: vk::Pipeline,
@@ -7804,7 +7900,7 @@ unsafe extern "system" fn vkCmdBindPipeline(
     }
 }
 
-unsafe extern "system" fn vkCmdBindDescriptorSets(
+unsafe extern "system-unwind" fn vkCmdBindDescriptorSets(
     command_buffer: vk::CommandBuffer,
     pipeline_bind_point: vk::PipelineBindPoint,
     _layout: vk::PipelineLayout,
@@ -7829,7 +7925,7 @@ unsafe extern "system" fn vkCmdBindDescriptorSets(
     let Some(device) = cb.device.as_ref() else {
         return;
     };
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     let mut dyc_iter = 0usize;
     let mut bound = Vec::with_capacity(descriptor_set_count as usize);
     for i in 0..descriptor_set_count as usize {
@@ -7860,7 +7956,7 @@ unsafe extern "system" fn vkCmdBindDescriptorSets(
     }
 }
 
-unsafe extern "system" fn vkCmdPushDescriptorSetKHR(
+unsafe extern "system-unwind" fn vkCmdPushDescriptorSetKHR(
     command_buffer: vk::CommandBuffer,
     pipeline_bind_point: vk::PipelineBindPoint,
     layout: vk::PipelineLayout,
@@ -7882,7 +7978,7 @@ unsafe extern "system" fn vkCmdPushDescriptorSetKHR(
         return;
     }
     let Some(device) = cb.device.as_ref() else { return; };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let Some(layout) = state.pipeline_layouts.get(&layout.as_raw())
         .and_then(|layout| layout.set_layouts.get(set as usize)).cloned() else { return; };
     let (_, objects) = descriptor_state(&mut state);
@@ -7931,7 +8027,7 @@ fn record_push_descriptor_set(
     Ok(())
 }
 
-unsafe extern "system" fn vkCmdDispatch(
+unsafe extern "system-unwind" fn vkCmdDispatch(
     command_buffer: vk::CommandBuffer,
     group_count_x: u32,
     group_count_y: u32,
@@ -7964,7 +8060,7 @@ unsafe fn record_dispatch(command_buffer: vk::CommandBuffer, base: [u32; 3], gri
     });
 }
 
-unsafe extern "system" fn vkCmdDispatchIndirect(
+unsafe extern "system-unwind" fn vkCmdDispatchIndirect(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -7992,7 +8088,7 @@ unsafe extern "system" fn vkCmdDispatchIndirect(
     });
 }
 
-unsafe extern "system" fn vkCmdFillBuffer(
+unsafe extern "system-unwind" fn vkCmdFillBuffer(
     command_buffer: vk::CommandBuffer,
     buffer: vk::Buffer,
     offset: vk::DeviceSize,
@@ -8013,7 +8109,7 @@ unsafe extern "system" fn vkCmdFillBuffer(
     });
 }
 
-unsafe extern "system" fn vkCmdPipelineBarrier(
+unsafe extern "system-unwind" fn vkCmdPipelineBarrier(
     command_buffer: vk::CommandBuffer,
     src_stage_mask: vk::PipelineStageFlags,
     dst_stage_mask: vk::PipelineStageFlags,
@@ -8069,7 +8165,7 @@ unsafe extern "system" fn vkCmdPipelineBarrier(
     cb.ops.push(CommandOp::Barrier { images, cache });
 }
 
-unsafe extern "system" fn vkCmdUpdateBuffer(
+unsafe extern "system-unwind" fn vkCmdUpdateBuffer(
     command_buffer: vk::CommandBuffer,
     dst_buffer: vk::Buffer,
     dst_offset: vk::DeviceSize,
@@ -8096,7 +8192,7 @@ unsafe extern "system" fn vkCmdUpdateBuffer(
     });
 }
 
-unsafe extern "system" fn vkCmdCopyBuffer(
+unsafe extern "system-unwind" fn vkCmdCopyBuffer(
     command_buffer: vk::CommandBuffer,
     src_buffer: vk::Buffer,
     dst_buffer: vk::Buffer,
@@ -8445,7 +8541,7 @@ fn submit_without_wait(
     let (msm, lock) = (state.msm.clone(), state_lock.clone());
     enqueue_completion(&state.executor, &state.sync, state_lock, move || {
         let waited = flush.submit.wait(&msm);
-        let mut state = lock.lock().unwrap();
+        let mut state = lock.lock_state();
         let next = std::mem::take(&mut state.draw_batch);
         // An error marks the device lost.
         let result = finish_draw_batch(&mut state, flush, waited);
@@ -8475,7 +8571,7 @@ fn end_draw_batch<'a>(
         let generation = executor.generation();
         drop(state);
         executor.wait_for_progress(generation);
-        state = lock.lock().unwrap();
+        state = lock.lock_state();
     }
     submit_without_wait(lock, &mut state)?;
     Ok(state)
@@ -8509,14 +8605,14 @@ fn flush_draw_batch_unlocked<'a>(
         let msm = state.msm.clone();
         drop(state);
         let waited = msm.wait_fence(fence, FENCE_TIMEOUT_MS);
-        let mut state = lock.lock().unwrap();
+        let mut state = lock.lock_state();
         finish_unwaited(&mut state, fence, waited)?;
         return Ok(state);
     };
     let msm = state.msm.clone();
     drop(state);
     let waited = flush.submit.wait(&msm);
-    let mut state = lock.lock().unwrap();
+    let mut state = lock.lock_state();
     finish_draw_batch(&mut state, flush, waited)?;
     Ok(state)
 }
@@ -12348,7 +12444,7 @@ struct QueuedSubmission {
     commands: Vec<Vec<CommandOp>>,
 }
 
-unsafe extern "system" fn vkQueueSubmit(
+unsafe extern "system-unwind" fn vkQueueSubmit(
     queue: vk::Queue,
     submit_count: u32,
     p_submits: *const vk::SubmitInfo<'_>,
@@ -12446,7 +12542,7 @@ fn finish_submissions(
     if result == vk::Result::SUCCESS {
         return result;
     }
-    let mut state = state_lock.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut state = state_lock.lock_state();
     // Release any queued draw batch (and its per-draw keep_alive GEMs) that
     // the failed submission left unflushed; the device is lost, so it will
     // never be submitted.
@@ -12463,7 +12559,7 @@ fn execute_submissions(
     for QueuedSubmission { wait_ids, signal_ids, commands } in submissions {
         let wait = sync.consume_binary(&wait_ids, u64::MAX);
         if wait != vk::Result::SUCCESS { return wait; }
-        let mut state = state_lock.lock().unwrap();
+        let mut state = state_lock.lock_state();
         if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
         for ops in commands {
             state.active_occlusion_query = None;
@@ -12496,7 +12592,7 @@ fn execute_submissions(
                         drop(state);
                         let result = sync.wait_events(&ids, u64::MAX);
                         if result != vk::Result::SUCCESS { return result; }
-                        state = state_lock.lock().unwrap();
+                        state = state_lock.lock_state();
                         if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
                     }
                     CommandOp::Dispatch { pipeline, sets, grid, base, push_constants } => {
@@ -12715,7 +12811,7 @@ fn execute_submissions(
         return vk::Result::SUCCESS;
     }
     let signaled = if settings::get().overlaps_submits() {
-        let executor = state_lock.lock().unwrap().executor.clone();
+        let executor = state_lock.lock_state().executor.clone();
         let fences = sync.clone();
         // This fails only if the device is lost.
         enqueue_completion(&executor, sync, state_lock, move || { let _ = fences.signal_fence(fence); })
@@ -12725,7 +12821,7 @@ fn execute_submissions(
     signaled.err().unwrap_or(vk::Result::SUCCESS)
 }
 
-unsafe extern "system" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
+unsafe extern "system-unwind" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
     let _entry_span = trace::span("vk:QueueWaitIdle");
     let Some(queue) = queue_from_handle(queue) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
@@ -12733,14 +12829,14 @@ unsafe extern "system" fn vkQueueWaitIdle(queue: vk::Queue) -> vk::Result {
     if !queue.device.is_null() {
         let device = &*queue.device;
         device.executor.wait_idle();
-        if device.state.lock().unwrap().is_device_lost() {
+        if device.state.lock_state().is_device_lost() {
             return vk::Result::ERROR_DEVICE_LOST;
         }
     }
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkCreateFence(
+unsafe extern "system-unwind" fn vkCreateFence(
     device: vk::Device,
     p_create_info: *const vk::FenceCreateInfo<'_>,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -12755,7 +12851,7 @@ unsafe extern "system" fn vkCreateFence(
     if p_fence.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let id = device.state.lock().unwrap().next_handle();
+    let id = device.state.lock_state().next_handle();
     match device
         .sync
         .insert_fence(id, info.flags.contains(vk::FenceCreateFlags::SIGNALED))
@@ -12768,7 +12864,7 @@ unsafe extern "system" fn vkCreateFence(
     }
 }
 
-unsafe extern "system" fn vkDestroyFence(
+unsafe extern "system-unwind" fn vkDestroyFence(
     device: vk::Device,
     fence: vk::Fence,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
@@ -12778,7 +12874,7 @@ unsafe extern "system" fn vkDestroyFence(
     }
 }
 
-unsafe extern "system" fn vkResetFences(
+unsafe extern "system-unwind" fn vkResetFences(
     device: vk::Device,
     count: u32,
     fences: *const vk::Fence,
@@ -12796,7 +12892,7 @@ unsafe extern "system" fn vkResetFences(
         .unwrap_or(vk::Result::SUCCESS)
 }
 
-unsafe extern "system" fn vkWaitForFences(
+unsafe extern "system-unwind" fn vkWaitForFences(
     device: vk::Device,
     count: u32,
     fences: *const vk::Fence,
@@ -12815,7 +12911,7 @@ unsafe extern "system" fn vkWaitForFences(
         .wait_fences(&ids, wait_all != vk::FALSE, timeout)
 }
 
-unsafe extern "system" fn vkGetFenceStatus(device: vk::Device, fence: vk::Fence) -> vk::Result {
+unsafe extern "system-unwind" fn vkGetFenceStatus(device: vk::Device, fence: vk::Fence) -> vk::Result {
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -12826,7 +12922,7 @@ unsafe extern "system" fn vkGetFenceStatus(device: vk::Device, fence: vk::Fence)
 // Vulkan 1.1 compatibility entry points
 // ---------------------------------------------------------------------------
 
-unsafe extern "system" fn vkEnumeratePhysicalDeviceGroups(
+unsafe extern "system-unwind" fn vkEnumeratePhysicalDeviceGroups(
     instance: vk::Instance,
     p_count: *mut u32,
     p_groups: *mut vk::PhysicalDeviceGroupProperties<'_>,
@@ -12857,7 +12953,7 @@ unsafe extern "system" fn vkEnumeratePhysicalDeviceGroups(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkGetDeviceQueue2(
+unsafe extern "system-unwind" fn vkGetDeviceQueue2(
     device: vk::Device,
     p_info: *const vk::DeviceQueueInfo2<'_>,
     p_queue: *mut vk::Queue,
@@ -12884,7 +12980,7 @@ unsafe fn fill_dedicated_requirements(mut next: *mut std::ffi::c_void) {
     }
 }
 
-unsafe extern "system" fn vkGetBufferMemoryRequirements2(
+unsafe extern "system-unwind" fn vkGetBufferMemoryRequirements2(
     device: vk::Device,
     p_info: *const vk::BufferMemoryRequirementsInfo2<'_>,
     p_requirements: *mut vk::MemoryRequirements2<'_>,
@@ -12900,7 +12996,7 @@ unsafe fn singleton_device_indices(count: u32, indices: *const u32) -> bool {
     count == 0 || (count == 1 && !indices.is_null() && *indices == 0)
 }
 
-unsafe extern "system" fn vkBindBufferMemory2(
+unsafe extern "system-unwind" fn vkBindBufferMemory2(
     device: vk::Device,
     count: u32,
     p_infos: *const vk::BindBufferMemoryInfo<'_>,
@@ -12931,7 +13027,7 @@ unsafe extern "system" fn vkBindBufferMemory2(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkBindImageMemory2(
+unsafe extern "system-unwind" fn vkBindImageMemory2(
     device: vk::Device,
     count: u32,
     p_infos: *const vk::BindImageMemoryInfo<'_>,
@@ -12991,7 +13087,7 @@ unsafe fn descriptor_layout_supported(info: &vk::DescriptorSetLayoutCreateInfo<'
     count <= limit
 }
 
-unsafe extern "system" fn vkGetDescriptorSetLayoutSupport(
+unsafe extern "system-unwind" fn vkGetDescriptorSetLayoutSupport(
     _device: vk::Device,
     p_info: *const vk::DescriptorSetLayoutCreateInfo<'_>,
     p_support: *mut vk::DescriptorSetLayoutSupport<'_>,
@@ -13008,7 +13104,7 @@ unsafe extern "system" fn vkGetDescriptorSetLayoutSupport(
     }
 }
 
-unsafe extern "system" fn vkCmdDispatchBase(
+unsafe extern "system-unwind" fn vkCmdDispatchBase(
     command_buffer: vk::CommandBuffer,
     base_x: u32, base_y: u32, base_z: u32,
     count_x: u32, count_y: u32, count_z: u32,
@@ -13050,7 +13146,7 @@ unsafe fn cache_mapped_ranges(
     if ranges.is_null() {
         return vk::Result::ERROR_UNKNOWN;
     }
-    let state = device.state.lock().unwrap();
+    let state = device.state.lock_state();
     if state.is_device_lost() {
         return vk::Result::ERROR_DEVICE_LOST;
     }
@@ -13086,7 +13182,7 @@ unsafe fn cache_mapped_ranges(
     vk::Result::SUCCESS
 }
 
-unsafe extern "system" fn vkCreatePipelineCache(
+unsafe extern "system-unwind" fn vkCreatePipelineCache(
     device: vk::Device,
     p_info: *const vk::PipelineCacheCreateInfo<'_>,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13098,7 +13194,7 @@ unsafe extern "system" fn vkCreatePipelineCache(
     if p_info.is_null() || p_cache.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     match state.pipeline_caches.create(id) {
         Ok(()) => {
@@ -13109,7 +13205,7 @@ unsafe extern "system" fn vkCreatePipelineCache(
     }
 }
 
-unsafe extern "system" fn vkDestroyPipelineCache(
+unsafe extern "system-unwind" fn vkDestroyPipelineCache(
     device: vk::Device,
     cache: vk::PipelineCache,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13117,14 +13213,13 @@ unsafe extern "system" fn vkDestroyPipelineCache(
     if let Some(device) = device_from_handle(device) {
         device
             .state
-            .lock()
-            .unwrap()
+            .lock_state()
             .pipeline_caches
             .destroy(cache.as_raw());
     }
 }
 
-unsafe extern "system" fn vkGetPipelineCacheData(
+unsafe extern "system-unwind" fn vkGetPipelineCacheData(
     device: vk::Device,
     cache: vk::PipelineCache,
     p_size: *mut usize,
@@ -13143,15 +13238,14 @@ unsafe extern "system" fn vkGetPipelineCacheData(
     };
     let (result, written) = device
         .state
-        .lock()
-        .unwrap()
+        .lock_state()
         .pipeline_caches
         .get_data(cache.as_raw(), output);
     *size = written;
     result
 }
 
-unsafe extern "system" fn vkMergePipelineCaches(
+unsafe extern "system-unwind" fn vkMergePipelineCaches(
     device: vk::Device,
     dst: vk::PipelineCache,
     count: u32,
@@ -13165,15 +13259,14 @@ unsafe extern "system" fn vkMergePipelineCaches(
     };
     device
         .state
-        .lock()
-        .unwrap()
+        .lock_state()
         .pipeline_caches
         .merge(dst.as_raw(), &ids)
         .err()
         .unwrap_or(vk::Result::SUCCESS)
 }
 
-unsafe extern "system" fn vkCreateEvent(
+unsafe extern "system-unwind" fn vkCreateEvent(
     device: vk::Device,
     p_info: *const vk::EventCreateInfo<'_>,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13185,7 +13278,7 @@ unsafe extern "system" fn vkCreateEvent(
     if p_info.is_null() || p_event.is_null() {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     }
-    let id = device.state.lock().unwrap().next_handle();
+    let id = device.state.lock_state().next_handle();
     match device.sync.insert_event(id) {
         Ok(()) => {
             *p_event = vk::Event::from_raw(id);
@@ -13194,7 +13287,7 @@ unsafe extern "system" fn vkCreateEvent(
         Err(result) => result,
     }
 }
-unsafe extern "system" fn vkDestroyEvent(
+unsafe extern "system-unwind" fn vkDestroyEvent(
     device: vk::Device,
     event: vk::Event,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13203,13 +13296,13 @@ unsafe extern "system" fn vkDestroyEvent(
         device.sync.remove_event(event.as_raw());
     }
 }
-unsafe extern "system" fn vkGetEventStatus(device: vk::Device, event: vk::Event) -> vk::Result {
+unsafe extern "system-unwind" fn vkGetEventStatus(device: vk::Device, event: vk::Event) -> vk::Result {
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
     device.sync.event_status(event.as_raw())
 }
-unsafe extern "system" fn vkSetEvent(device: vk::Device, event: vk::Event) -> vk::Result {
+unsafe extern "system-unwind" fn vkSetEvent(device: vk::Device, event: vk::Event) -> vk::Result {
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
@@ -13219,7 +13312,7 @@ unsafe extern "system" fn vkSetEvent(device: vk::Device, event: vk::Event) -> vk
         .err()
         .unwrap_or(vk::Result::SUCCESS)
 }
-unsafe extern "system" fn vkResetEvent(device: vk::Device, event: vk::Event) -> vk::Result {
+unsafe extern "system-unwind" fn vkResetEvent(device: vk::Device, event: vk::Event) -> vk::Result {
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
@@ -13229,7 +13322,7 @@ unsafe extern "system" fn vkResetEvent(device: vk::Device, event: vk::Event) -> 
         .err()
         .unwrap_or(vk::Result::SUCCESS)
 }
-unsafe extern "system" fn vkCmdSetEvent(
+unsafe extern "system-unwind" fn vkCmdSetEvent(
     command_buffer: vk::CommandBuffer,
     event: vk::Event,
     _stage: vk::PipelineStageFlags,
@@ -13240,7 +13333,7 @@ unsafe extern "system" fn vkCmdSetEvent(
         }
     }
 }
-unsafe extern "system" fn vkCmdResetEvent(
+unsafe extern "system-unwind" fn vkCmdResetEvent(
     command_buffer: vk::CommandBuffer,
     event: vk::Event,
     _stage: vk::PipelineStageFlags,
@@ -13251,7 +13344,7 @@ unsafe extern "system" fn vkCmdResetEvent(
         }
     }
 }
-unsafe extern "system" fn vkCmdWaitEvents(
+unsafe extern "system-unwind" fn vkCmdWaitEvents(
     command_buffer: vk::CommandBuffer,
     count: u32,
     events: *const vk::Event,
@@ -13353,7 +13446,7 @@ fn execute_copy_query_pool_results(
 // Basic OCCLUSION queries use hardware ZPASS_DONE snapshots accumulated per
 // draw. An application can create a TIMESTAMP pool, but not write to it, because
 // timestampValidBits is 0. PIPELINE_STATISTICS is not supported.
-unsafe extern "system" fn vkCreateQueryPool(
+unsafe extern "system-unwind" fn vkCreateQueryPool(
     device: vk::Device,
     p_info: *const vk::QueryPoolCreateInfo<'_>,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13373,13 +13466,13 @@ unsafe extern "system" fn vkCreateQueryPool(
         Ok(qp) => qp,
         Err(result) => return result,
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     state.query_pools.insert(id, qp);
     *p_pool = vk::QueryPool::from_raw(id);
     vk::Result::SUCCESS
 }
-unsafe extern "system" fn vkDestroyQueryPool(
+unsafe extern "system-unwind" fn vkDestroyQueryPool(
     device: vk::Device,
     pool: vk::QueryPool,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13387,14 +13480,14 @@ unsafe extern "system" fn vkDestroyQueryPool(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = pool.as_raw();
     state.query_pools.remove(&id);
     if matches!(state.active_occlusion_query, Some((active_pool, _, _)) if active_pool == id) {
         state.active_occlusion_query = None;
     }
 }
-unsafe extern "system" fn vkGetQueryPoolResults(
+unsafe extern "system-unwind" fn vkGetQueryPoolResults(
     device: vk::Device,
     pool: vk::QueryPool,
     first: u32,
@@ -13417,7 +13510,7 @@ unsafe extern "system" fn vkGetQueryPoolResults(
     let wait = flags.contains(vk::QueryResultFlags::WAIT);
     let mut generation = if wait { device.executor.generation() } else { 0 };
     loop {
-        let state = device.state.lock().unwrap();
+        let state = device.state.lock_state();
         if state.is_device_lost() {
             return vk::Result::ERROR_DEVICE_LOST;
         }
@@ -13437,7 +13530,7 @@ unsafe extern "system" fn vkGetQueryPoolResults(
         }
     }
 }
-unsafe extern "system" fn vkResetQueryPool(
+unsafe extern "system-unwind" fn vkResetQueryPool(
     device: vk::Device,
     pool: vk::QueryPool,
     first: u32,
@@ -13449,12 +13542,12 @@ unsafe extern "system" fn vkResetQueryPool(
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     if let Some(qp) = state.query_pools.get_mut(&pool.as_raw()) {
         let _ = qp.reset(first, count);
     }
 }
-unsafe extern "system" fn vkCmdResetQueryPool(
+unsafe extern "system-unwind" fn vkCmdResetQueryPool(
     command_buffer: vk::CommandBuffer,
     pool: vk::QueryPool,
     first: u32,
@@ -13472,7 +13565,7 @@ unsafe extern "system" fn vkCmdResetQueryPool(
         count,
     });
 }
-unsafe extern "system" fn vkCmdBeginQuery(
+unsafe extern "system-unwind" fn vkCmdBeginQuery(
     command_buffer: vk::CommandBuffer,
     pool: vk::QueryPool,
     query: u32,
@@ -13490,7 +13583,7 @@ unsafe extern "system" fn vkCmdBeginQuery(
         _flags: flags,
     });
 }
-unsafe extern "system" fn vkCmdEndQuery(
+unsafe extern "system-unwind" fn vkCmdEndQuery(
     command_buffer: vk::CommandBuffer,
     pool: vk::QueryPool,
     query: u32,
@@ -13510,14 +13603,14 @@ unsafe extern "system" fn vkCmdEndQuery(
         cb.ops.push(CommandOp::EndQuery { pool, query });
     }
 }
-unsafe extern "system" fn vkCmdWriteTimestamp(
+unsafe extern "system-unwind" fn vkCmdWriteTimestamp(
     _cb: vk::CommandBuffer,
     _stage: vk::PipelineStageFlags,
     _pool: vk::QueryPool,
     _query: u32,
 ) {
 }
-unsafe extern "system" fn vkCmdCopyQueryPoolResults(
+unsafe extern "system-unwind" fn vkCmdCopyQueryPoolResults(
     command_buffer: vk::CommandBuffer,
     pool: vk::QueryPool,
     first: u32,
@@ -13544,7 +13637,7 @@ unsafe extern "system" fn vkCmdCopyQueryPoolResults(
     });
 }
 
-unsafe extern "system" fn vkCreateDescriptorUpdateTemplate(
+unsafe extern "system-unwind" fn vkCreateDescriptorUpdateTemplate(
     device: vk::Device,
     p_info: *const vk::DescriptorUpdateTemplateCreateInfo<'_>,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13563,7 +13656,7 @@ unsafe extern "system" fn vkCreateDescriptorUpdateTemplate(
         Ok(template) => template,
         Err(result) => return result,
     };
-    let mut state = device.state.lock().unwrap();
+    let mut state = device.state.lock_state();
     let id = state.next_handle();
     match state.descriptor_templates.insert(id, template) {
         Ok(()) => {
@@ -13573,7 +13666,7 @@ unsafe extern "system" fn vkCreateDescriptorUpdateTemplate(
         Err(result) => result,
     }
 }
-unsafe extern "system" fn vkDestroyDescriptorUpdateTemplate(
+unsafe extern "system-unwind" fn vkDestroyDescriptorUpdateTemplate(
     device: vk::Device,
     template: vk::DescriptorUpdateTemplate,
     _allocator: *const vk::AllocationCallbacks<'_>,
@@ -13581,8 +13674,7 @@ unsafe extern "system" fn vkDestroyDescriptorUpdateTemplate(
     if let Some(device) = device_from_handle(device) {
         device
             .state
-            .lock()
-            .unwrap()
+            .lock_state()
             .descriptor_templates
             .remove(template.as_raw());
     }
@@ -13607,7 +13699,7 @@ fn template_writes(
         })
         .collect()
 }
-unsafe extern "system" fn vkUpdateDescriptorSetWithTemplate(
+unsafe extern "system-unwind" fn vkUpdateDescriptorSetWithTemplate(
     device: vk::Device,
     set: vk::DescriptorSet,
     template: vk::DescriptorUpdateTemplate,
@@ -13617,7 +13709,7 @@ unsafe extern "system" fn vkUpdateDescriptorSetWithTemplate(
         return;
     };
     let decoded = {
-        let state = dev.state.lock().unwrap();
+        let state = dev.state.lock_state();
         let Some(template) = state.descriptor_templates.get(template.as_raw()) else {
             return;
         };
@@ -13638,7 +13730,7 @@ unsafe extern "system" fn vkUpdateDescriptorSetWithTemplate(
         std::ptr::null(),
     );
 }
-unsafe extern "system" fn vkCmdPushDescriptorSetWithTemplateKHR(
+unsafe extern "system-unwind" fn vkCmdPushDescriptorSetWithTemplateKHR(
     command_buffer: vk::CommandBuffer,
     template: vk::DescriptorUpdateTemplate,
     layout: vk::PipelineLayout,
@@ -13652,7 +13744,7 @@ unsafe extern "system" fn vkCmdPushDescriptorSetWithTemplateKHR(
         return;
     };
     let (point, decoded) = {
-        let state = device.state.lock().unwrap();
+        let state = device.state.lock_state();
         let Some(template) = state.descriptor_templates.get(template.as_raw()) else {
             return;
         };
@@ -13679,205 +13771,206 @@ unsafe extern "system" fn vkCmdPushDescriptorSetWithTemplateKHR(
 // Dispatch
 // ---------------------------------------------------------------------------
 
-unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
+fn lookup_proc(name: &CStr) -> Option<Guarded> {
     macro_rules! fp {
-        ($f:ident) => {{
-            Some(std::mem::transmute::<*const (), unsafe extern "system" fn()>(
-                $f as *const (),
-            ))
-        }};
+        ($f:ident($($a:tt),*)) => {
+            fp!(stringify!($f), $f($($a),*))
+        };
+        ($name:expr, $f:ident($($a:tt),*)) => {
+            Some(guarded!($name, $f, unsafe extern "system-unwind" fn($($a),*) -> _))
+        };
     }
     match name.to_bytes() {
-        b"vkGetInstanceProcAddr" => fp!(vkGetInstanceProcAddr),
-        b"vkGetDeviceProcAddr" => fp!(vkGetDeviceProcAddr),
-        b"vkCreateInstance" => fp!(vkCreateInstance),
-        b"vkDestroyInstance" => fp!(vkDestroyInstance),
-        b"vkEnumerateInstanceExtensionProperties" => fp!(vkEnumerateInstanceExtensionProperties),
-        b"vkEnumerateInstanceVersion" => fp!(vkEnumerateInstanceVersion),
-        b"vkEnumerateInstanceLayerProperties" => fp!(vkEnumerateInstanceLayerProperties),
-        b"vkEnumeratePhysicalDevices" => fp!(vkEnumeratePhysicalDevices),
-        b"vkEnumeratePhysicalDeviceGroups" => fp!(vkEnumeratePhysicalDeviceGroups),
-        b"vkGetPhysicalDeviceProperties" => fp!(vkGetPhysicalDeviceProperties),
-        b"vkGetPhysicalDeviceProperties2" => fp!(vkGetPhysicalDeviceProperties2),
-        b"vkGetPhysicalDeviceProperties2KHR" => fp!(vkGetPhysicalDeviceProperties2KHR),
-        b"vkGetPhysicalDeviceFeatures" => fp!(vkGetPhysicalDeviceFeatures),
-        b"vkGetPhysicalDeviceFeatures2" => fp!(vkGetPhysicalDeviceFeatures2),
-        b"vkGetPhysicalDeviceFeatures2KHR" => fp!(vkGetPhysicalDeviceFeatures2KHR),
-        b"vkGetPhysicalDeviceQueueFamilyProperties" => fp!(vkGetPhysicalDeviceQueueFamilyProperties),
-        b"vkGetPhysicalDeviceQueueFamilyProperties2" => fp!(vkGetPhysicalDeviceQueueFamilyProperties2),
-        b"vkGetPhysicalDeviceQueueFamilyProperties2KHR" => fp!(vkGetPhysicalDeviceQueueFamilyProperties2KHR),
-        b"vkGetPhysicalDeviceMemoryProperties" => fp!(vkGetPhysicalDeviceMemoryProperties),
-        b"vkGetPhysicalDeviceMemoryProperties2" => fp!(vkGetPhysicalDeviceMemoryProperties2),
-        b"vkGetPhysicalDeviceMemoryProperties2KHR" => fp!(vkGetPhysicalDeviceMemoryProperties2KHR),
-        b"vkGetPhysicalDeviceFormatProperties" => fp!(vkGetPhysicalDeviceFormatProperties),
-        b"vkGetPhysicalDeviceImageFormatProperties" => fp!(vkGetPhysicalDeviceImageFormatProperties),
-        b"vkEnumerateDeviceLayerProperties" => fp!(vkEnumerateDeviceLayerProperties),
-        b"vkGetPhysicalDeviceSparseImageFormatProperties" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties),
-        b"vkGetPhysicalDeviceSparseImageFormatProperties2" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties2),
-        b"vkGetPhysicalDeviceSparseImageFormatProperties2KHR" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties2KHR),
-        b"vkGetPhysicalDeviceFormatProperties2" => fp!(vkGetPhysicalDeviceFormatProperties2),
-        b"vkGetPhysicalDeviceFormatProperties2KHR" => fp!(vkGetPhysicalDeviceFormatProperties2KHR),
-        b"vkGetPhysicalDeviceImageFormatProperties2" => fp!(vkGetPhysicalDeviceImageFormatProperties2),
-        b"vkGetPhysicalDeviceImageFormatProperties2KHR" => fp!(vkGetPhysicalDeviceImageFormatProperties2KHR),
-        b"vkEnumerateDeviceExtensionProperties" => fp!(vkEnumerateDeviceExtensionProperties),
-        b"vkGetPhysicalDeviceSurfaceSupportKHR" => fp!(vkGetPhysicalDeviceSurfaceSupportKHR),
+        b"vkGetInstanceProcAddr" => fp!("vkGetInstanceProcAddr", instance_proc_addr(_, _)),
+        b"vkGetDeviceProcAddr" => fp!("vkGetDeviceProcAddr", device_proc_addr(_, _)),
+        b"vkCreateInstance" => fp!(vkCreateInstance(_, _, _)),
+        b"vkDestroyInstance" => fp!(vkDestroyInstance(_, _)),
+        b"vkEnumerateInstanceExtensionProperties" => fp!(vkEnumerateInstanceExtensionProperties(_, _, _)),
+        b"vkEnumerateInstanceVersion" => fp!(vkEnumerateInstanceVersion(_)),
+        b"vkEnumerateInstanceLayerProperties" => fp!(vkEnumerateInstanceLayerProperties(_, _)),
+        b"vkEnumeratePhysicalDevices" => fp!(vkEnumeratePhysicalDevices(_, _, _)),
+        b"vkEnumeratePhysicalDeviceGroups" => fp!(vkEnumeratePhysicalDeviceGroups(_, _, _)),
+        b"vkGetPhysicalDeviceProperties" => fp!(vkGetPhysicalDeviceProperties(_, _)),
+        b"vkGetPhysicalDeviceProperties2" => fp!(vkGetPhysicalDeviceProperties2(_, _)),
+        b"vkGetPhysicalDeviceProperties2KHR" => fp!(vkGetPhysicalDeviceProperties2KHR(_, _)),
+        b"vkGetPhysicalDeviceFeatures" => fp!(vkGetPhysicalDeviceFeatures(_, _)),
+        b"vkGetPhysicalDeviceFeatures2" => fp!(vkGetPhysicalDeviceFeatures2(_, _)),
+        b"vkGetPhysicalDeviceFeatures2KHR" => fp!(vkGetPhysicalDeviceFeatures2KHR(_, _)),
+        b"vkGetPhysicalDeviceQueueFamilyProperties" => fp!(vkGetPhysicalDeviceQueueFamilyProperties(_, _, _)),
+        b"vkGetPhysicalDeviceQueueFamilyProperties2" => fp!(vkGetPhysicalDeviceQueueFamilyProperties2(_, _, _)),
+        b"vkGetPhysicalDeviceQueueFamilyProperties2KHR" => fp!(vkGetPhysicalDeviceQueueFamilyProperties2KHR(_, _, _)),
+        b"vkGetPhysicalDeviceMemoryProperties" => fp!(vkGetPhysicalDeviceMemoryProperties(_, _)),
+        b"vkGetPhysicalDeviceMemoryProperties2" => fp!(vkGetPhysicalDeviceMemoryProperties2(_, _)),
+        b"vkGetPhysicalDeviceMemoryProperties2KHR" => fp!(vkGetPhysicalDeviceMemoryProperties2KHR(_, _)),
+        b"vkGetPhysicalDeviceFormatProperties" => fp!(vkGetPhysicalDeviceFormatProperties(_, _, _)),
+        b"vkGetPhysicalDeviceImageFormatProperties" => fp!(vkGetPhysicalDeviceImageFormatProperties(_, _, _, _, _, _, _)),
+        b"vkEnumerateDeviceLayerProperties" => fp!(vkEnumerateDeviceLayerProperties(_, _, _)),
+        b"vkGetPhysicalDeviceSparseImageFormatProperties" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties(_, _, _, _, _, _, _, _)),
+        b"vkGetPhysicalDeviceSparseImageFormatProperties2" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties2(_, _, _, _)),
+        b"vkGetPhysicalDeviceSparseImageFormatProperties2KHR" => fp!(vkGetPhysicalDeviceSparseImageFormatProperties2KHR(_, _, _, _)),
+        b"vkGetPhysicalDeviceFormatProperties2" => fp!(vkGetPhysicalDeviceFormatProperties2(_, _, _)),
+        b"vkGetPhysicalDeviceFormatProperties2KHR" => fp!(vkGetPhysicalDeviceFormatProperties2KHR(_, _, _)),
+        b"vkGetPhysicalDeviceImageFormatProperties2" => fp!(vkGetPhysicalDeviceImageFormatProperties2(_, _, _)),
+        b"vkGetPhysicalDeviceImageFormatProperties2KHR" => fp!(vkGetPhysicalDeviceImageFormatProperties2KHR(_, _, _)),
+        b"vkEnumerateDeviceExtensionProperties" => fp!(vkEnumerateDeviceExtensionProperties(_, _, _, _)),
+        b"vkGetPhysicalDeviceSurfaceSupportKHR" => fp!(vkGetPhysicalDeviceSurfaceSupportKHR(_, _, _, _)),
         b"vkGetPhysicalDeviceWaylandPresentationSupportKHR" => {
-            fp!(vkGetPhysicalDeviceWaylandPresentationSupportKHR)
+            fp!(vkGetPhysicalDeviceWaylandPresentationSupportKHR(_, _, _))
         }
         b"vkGetPhysicalDeviceSurfaceCapabilitiesKHR" => {
-            fp!(vkGetPhysicalDeviceSurfaceCapabilitiesKHR)
+            fp!(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_, _, _))
         }
-        b"vkGetPhysicalDeviceSurfaceFormatsKHR" => fp!(vkGetPhysicalDeviceSurfaceFormatsKHR),
+        b"vkGetPhysicalDeviceSurfaceFormatsKHR" => fp!(vkGetPhysicalDeviceSurfaceFormatsKHR(_, _, _, _)),
         b"vkGetPhysicalDeviceSurfacePresentModesKHR" => {
-            fp!(vkGetPhysicalDeviceSurfacePresentModesKHR)
+            fp!(vkGetPhysicalDeviceSurfacePresentModesKHR(_, _, _, _))
         }
-        b"vkCreateWaylandSurfaceKHR" => fp!(vkCreateWaylandSurfaceKHR),
-        b"vkDestroySurfaceKHR" => fp!(vkDestroySurfaceKHR),
-        b"vkCreateSwapchainKHR" => fp!(vkCreateSwapchainKHR),
-        b"vkDestroySwapchainKHR" => fp!(vkDestroySwapchainKHR),
-        b"vkGetSwapchainImagesKHR" => fp!(vkGetSwapchainImagesKHR),
-        b"vkAcquireNextImageKHR" => fp!(vkAcquireNextImageKHR),
-        b"vkQueuePresentKHR" => fp!(vkQueuePresentKHR),
-        b"vkGetDeviceGroupPresentCapabilitiesKHR" => fp!(vkGetDeviceGroupPresentCapabilitiesKHR),
-        b"vkGetDeviceGroupSurfacePresentModesKHR" => fp!(vkGetDeviceGroupSurfacePresentModesKHR),
-        b"vkGetPhysicalDevicePresentRectanglesKHR" => fp!(vkGetPhysicalDevicePresentRectanglesKHR),
-        b"vkAcquireNextImage2KHR" => fp!(vkAcquireNextImage2KHR),
-        b"vkCreateDevice" => fp!(vkCreateDevice),
-        b"vkDestroyDevice" => fp!(vkDestroyDevice),
-        b"vkGetDeviceQueue" => fp!(vkGetDeviceQueue),
-        b"vkGetDeviceQueue2" => fp!(vkGetDeviceQueue2),
-        b"vkDeviceWaitIdle" => fp!(vkDeviceWaitIdle),
-        b"vkCreateBuffer" => fp!(vkCreateBuffer),
-        b"vkDestroyBuffer" => fp!(vkDestroyBuffer),
-        b"vkCreateBufferView" => fp!(vkCreateBufferView),
-        b"vkDestroyBufferView" => fp!(vkDestroyBufferView),
-        b"vkGetBufferMemoryRequirements" => fp!(vkGetBufferMemoryRequirements),
-        b"vkGetBufferMemoryRequirements2" => fp!(vkGetBufferMemoryRequirements2),
-        b"vkAllocateMemory" => fp!(vkAllocateMemory),
-        b"vkFreeMemory" => fp!(vkFreeMemory),
-        b"vkMapMemory" => fp!(vkMapMemory),
-        b"vkUnmapMemory" => fp!(vkUnmapMemory),
-        b"vkBindBufferMemory" => fp!(vkBindBufferMemory),
-        b"vkBindBufferMemory2" => fp!(vkBindBufferMemory2),
-        b"vkFlushMappedMemoryRanges" => fp!(vkFlushMappedMemoryRanges),
-        b"vkInvalidateMappedMemoryRanges" => fp!(vkInvalidateMappedMemoryRanges),
-        b"vkCreateSampler" => fp!(vkCreateSampler),
-        b"vkDestroySampler" => fp!(vkDestroySampler),
-        b"vkCreateShaderModule" => fp!(vkCreateShaderModule),
-        b"vkDestroyShaderModule" => fp!(vkDestroyShaderModule),
-        b"vkCreateDescriptorSetLayout" => fp!(vkCreateDescriptorSetLayout),
-        b"vkGetDescriptorSetLayoutSupport" => fp!(vkGetDescriptorSetLayoutSupport),
-        b"vkDestroyDescriptorSetLayout" => fp!(vkDestroyDescriptorSetLayout),
-        b"vkCreatePipelineLayout" => fp!(vkCreatePipelineLayout),
-        b"vkDestroyPipelineLayout" => fp!(vkDestroyPipelineLayout),
-        b"vkCreateComputePipelines" => fp!(vkCreateComputePipelines),
-        b"vkCreateGraphicsPipelines" => fp!(vkCreateGraphicsPipelines),
-        b"vkCmdExecuteCommands" => fp!(vkCmdExecuteCommands),
-        b"vkCmdBindVertexBuffers" => fp!(vkCmdBindVertexBuffers),
-        b"vkCmdBindIndexBuffer" => fp!(vkCmdBindIndexBuffer),
-        b"vkCmdDraw" => fp!(vkCmdDraw),
-        b"vkCmdDrawIndexed" => fp!(vkCmdDrawIndexed),
-        b"vkCmdSetViewport" => fp!(vkCmdSetViewport),
-        b"vkCmdSetScissor" => fp!(vkCmdSetScissor),
-        b"vkCmdSetBlendConstants" => fp!(vkCmdSetBlendConstants),
-        b"vkCmdSetStencilReference" => fp!(vkCmdSetStencilReference),
-        b"vkCmdSetLineWidth" => fp!(vkCmdSetLineWidth),
-        b"vkCmdSetDepthBias" => fp!(vkCmdSetDepthBias),
-        b"vkCmdSetDepthBounds" => fp!(vkCmdSetDepthBounds),
-        b"vkCmdSetStencilCompareMask" => fp!(vkCmdSetStencilCompareMask),
-        b"vkCmdSetStencilWriteMask" => fp!(vkCmdSetStencilWriteMask),
-        b"vkCmdPushConstants" => fp!(vkCmdPushConstants),
-        b"vkDestroyPipeline" => fp!(vkDestroyPipeline),
-        b"vkCreateDescriptorPool" => fp!(vkCreateDescriptorPool),
-        b"vkDestroyDescriptorPool" => fp!(vkDestroyDescriptorPool),
-        b"vkResetDescriptorPool" => fp!(vkResetDescriptorPool),
-        b"vkAllocateDescriptorSets" => fp!(vkAllocateDescriptorSets),
-        b"vkFreeDescriptorSets" => fp!(vkFreeDescriptorSets),
-        b"vkUpdateDescriptorSets" => fp!(vkUpdateDescriptorSets),
-        b"vkCreateCommandPool" => fp!(vkCreateCommandPool),
-        b"vkDestroyCommandPool" => fp!(vkDestroyCommandPool),
-        b"vkResetCommandPool" => fp!(vkResetCommandPool),
-        b"vkAllocateCommandBuffers" => fp!(vkAllocateCommandBuffers),
-        b"vkFreeCommandBuffers" => fp!(vkFreeCommandBuffers),
-        b"vkBeginCommandBuffer" => fp!(vkBeginCommandBuffer),
-        b"vkEndCommandBuffer" => fp!(vkEndCommandBuffer),
-        b"vkResetCommandBuffer" => fp!(vkResetCommandBuffer),
-        b"vkCmdBindPipeline" => fp!(vkCmdBindPipeline),
-        b"vkCmdBindDescriptorSets" => fp!(vkCmdBindDescriptorSets),
-        b"vkCmdPushDescriptorSetKHR" => fp!(vkCmdPushDescriptorSetKHR),
-        b"vkCmdDispatch" => fp!(vkCmdDispatch),
-        b"vkCmdDispatchBase" => fp!(vkCmdDispatchBase),
-        b"vkCmdDispatchIndirect" => fp!(vkCmdDispatchIndirect),
-        b"vkCmdDrawIndirect" => fp!(vkCmdDrawIndirect),
-        b"vkCmdDrawIndexedIndirect" => fp!(vkCmdDrawIndexedIndirect),
-        b"vkCmdDrawIndirectCount" => fp!(vkCmdDrawIndirectCount),
-        b"vkCmdDrawIndexedIndirectCount" => fp!(vkCmdDrawIndexedIndirectCount),
-        b"vkCmdDrawIndexedIndirectCountKHR" => fp!(vkCmdDrawIndexedIndirectCount),
-        b"vkCmdDrawIndirectCountKHR" => fp!(vkCmdDrawIndirectCount),
-        b"vkCmdFillBuffer" => fp!(vkCmdFillBuffer),
-        b"vkCmdCopyBuffer" => fp!(vkCmdCopyBuffer),
-        b"vkCreateImage" => fp!(vkCreateImage),
-        b"vkDestroyImage" => fp!(vkDestroyImage),
-        b"vkGetImageMemoryRequirements" => fp!(vkGetImageMemoryRequirements),
-        b"vkGetImageMemoryRequirements2" => fp!(vkGetImageMemoryRequirements2),
-        b"vkGetImageMemoryRequirements2KHR" => fp!(vkGetImageMemoryRequirements2KHR),
-        b"vkBindImageMemory" => fp!(vkBindImageMemory),
-        b"vkBindImageMemory2" => fp!(vkBindImageMemory2),
-        b"vkGetImageSubresourceLayout" => fp!(vkGetImageSubresourceLayout),
-        b"vkCreateImageView" => fp!(vkCreateImageView),
-        b"vkCreateRenderPass" => fp!(vkCreateRenderPass),
-        b"vkDestroyRenderPass" => fp!(vkDestroyRenderPass),
-        b"vkCreateFramebuffer" => fp!(vkCreateFramebuffer),
-        b"vkDestroyFramebuffer" => fp!(vkDestroyFramebuffer),
-        b"vkCmdBeginRenderPass" => fp!(vkCmdBeginRenderPass),
-        b"vkCmdEndRenderPass" => fp!(vkCmdEndRenderPass),
-        b"vkCmdNextSubpass" => fp!(vkCmdNextSubpass),
-        b"vkDestroyImageView" => fp!(vkDestroyImageView),
-        b"vkCmdCopyBufferToImage" => fp!(vkCmdCopyBufferToImage),
-        b"vkCmdCopyImage" => fp!(vkCmdCopyImage),
-        b"vkCmdCopyImageToBuffer" => fp!(vkCmdCopyImageToBuffer),
-        b"vkCmdClearAttachments" => fp!(vkCmdClearAttachments),
-        b"vkCmdClearColorImage" => fp!(vkCmdClearColorImage),
-        b"vkCmdClearDepthStencilImage" => fp!(vkCmdClearDepthStencilImage),
-        b"vkCmdResolveImage" => fp!(vkCmdResolveImage),
-        b"vkCmdBlitImage" => fp!(vkCmdBlitImage),
-        b"vkCmdUpdateBuffer" => fp!(vkCmdUpdateBuffer),
-        b"vkCmdPipelineBarrier" => fp!(vkCmdPipelineBarrier),
-        b"vkQueueSubmit" => fp!(vkQueueSubmit),
-        b"vkQueueWaitIdle" => fp!(vkQueueWaitIdle),
-        b"vkCreateFence" => fp!(vkCreateFence),
-        b"vkCreateSemaphore" => fp!(vkCreateSemaphore),
-        b"vkDestroySemaphore" => fp!(vkDestroySemaphore),
-        b"vkDestroyFence" => fp!(vkDestroyFence),
-        b"vkResetFences" => fp!(vkResetFences),
-        b"vkWaitForFences" => fp!(vkWaitForFences),
-        b"vkGetFenceStatus" => fp!(vkGetFenceStatus),
-        b"vkCreatePipelineCache" => fp!(vkCreatePipelineCache),
-        b"vkDestroyPipelineCache" => fp!(vkDestroyPipelineCache),
-        b"vkGetPipelineCacheData" => fp!(vkGetPipelineCacheData),
-        b"vkMergePipelineCaches" => fp!(vkMergePipelineCaches),
-        b"vkCreateEvent" => fp!(vkCreateEvent),
-        b"vkDestroyEvent" => fp!(vkDestroyEvent),
-        b"vkGetEventStatus" => fp!(vkGetEventStatus),
-        b"vkSetEvent" => fp!(vkSetEvent),
-        b"vkResetEvent" => fp!(vkResetEvent),
-        b"vkCmdSetEvent" => fp!(vkCmdSetEvent),
-        b"vkCmdResetEvent" => fp!(vkCmdResetEvent),
-        b"vkCmdWaitEvents" => fp!(vkCmdWaitEvents),
-        b"vkCreateQueryPool" => fp!(vkCreateQueryPool),
-        b"vkDestroyQueryPool" => fp!(vkDestroyQueryPool),
-        b"vkGetQueryPoolResults" => fp!(vkGetQueryPoolResults),
-        b"vkResetQueryPool" => fp!(vkResetQueryPool),
-        b"vkResetQueryPoolEXT" => fp!(vkResetQueryPool),
-        b"vkCmdResetQueryPool" => fp!(vkCmdResetQueryPool),
-        b"vkCmdBeginQuery" => fp!(vkCmdBeginQuery),
-        b"vkCmdEndQuery" => fp!(vkCmdEndQuery),
-        b"vkCmdWriteTimestamp" => fp!(vkCmdWriteTimestamp),
-        b"vkCmdCopyQueryPoolResults" => fp!(vkCmdCopyQueryPoolResults),
-        b"vkCreateDescriptorUpdateTemplate" => fp!(vkCreateDescriptorUpdateTemplate),
-        b"vkDestroyDescriptorUpdateTemplate" => fp!(vkDestroyDescriptorUpdateTemplate),
-        b"vkUpdateDescriptorSetWithTemplate" => fp!(vkUpdateDescriptorSetWithTemplate),
-        b"vkCmdPushDescriptorSetWithTemplateKHR" => fp!(vkCmdPushDescriptorSetWithTemplateKHR),
+        b"vkCreateWaylandSurfaceKHR" => fp!(vkCreateWaylandSurfaceKHR(_, _, _, _)),
+        b"vkDestroySurfaceKHR" => fp!(vkDestroySurfaceKHR(_, _, _)),
+        b"vkCreateSwapchainKHR" => fp!(vkCreateSwapchainKHR(_, _, _, _)),
+        b"vkDestroySwapchainKHR" => fp!(vkDestroySwapchainKHR(_, _, _)),
+        b"vkGetSwapchainImagesKHR" => fp!(vkGetSwapchainImagesKHR(_, _, _, _)),
+        b"vkAcquireNextImageKHR" => fp!(vkAcquireNextImageKHR(_, _, _, _, _, _)),
+        b"vkQueuePresentKHR" => fp!(vkQueuePresentKHR(_, _)),
+        b"vkGetDeviceGroupPresentCapabilitiesKHR" => fp!(vkGetDeviceGroupPresentCapabilitiesKHR(_, _)),
+        b"vkGetDeviceGroupSurfacePresentModesKHR" => fp!(vkGetDeviceGroupSurfacePresentModesKHR(_, _, _)),
+        b"vkGetPhysicalDevicePresentRectanglesKHR" => fp!(vkGetPhysicalDevicePresentRectanglesKHR(_, _, _, _)),
+        b"vkAcquireNextImage2KHR" => fp!(vkAcquireNextImage2KHR(_, _, _)),
+        b"vkCreateDevice" => fp!(vkCreateDevice(_, _, _, _)),
+        b"vkDestroyDevice" => fp!(vkDestroyDevice(_, _)),
+        b"vkGetDeviceQueue" => fp!(vkGetDeviceQueue(_, _, _, _)),
+        b"vkGetDeviceQueue2" => fp!(vkGetDeviceQueue2(_, _, _)),
+        b"vkDeviceWaitIdle" => fp!(vkDeviceWaitIdle(_)),
+        b"vkCreateBuffer" => fp!(vkCreateBuffer(_, _, _, _)),
+        b"vkDestroyBuffer" => fp!(vkDestroyBuffer(_, _, _)),
+        b"vkCreateBufferView" => fp!(vkCreateBufferView(_, _, _, _)),
+        b"vkDestroyBufferView" => fp!(vkDestroyBufferView(_, _, _)),
+        b"vkGetBufferMemoryRequirements" => fp!(vkGetBufferMemoryRequirements(_, _, _)),
+        b"vkGetBufferMemoryRequirements2" => fp!(vkGetBufferMemoryRequirements2(_, _, _)),
+        b"vkAllocateMemory" => fp!(vkAllocateMemory(_, _, _, _)),
+        b"vkFreeMemory" => fp!(vkFreeMemory(_, _, _)),
+        b"vkMapMemory" => fp!(vkMapMemory(_, _, _, _, _, _)),
+        b"vkUnmapMemory" => fp!(vkUnmapMemory(_, _)),
+        b"vkBindBufferMemory" => fp!(vkBindBufferMemory(_, _, _, _)),
+        b"vkBindBufferMemory2" => fp!(vkBindBufferMemory2(_, _, _)),
+        b"vkFlushMappedMemoryRanges" => fp!(vkFlushMappedMemoryRanges(_, _, _)),
+        b"vkInvalidateMappedMemoryRanges" => fp!(vkInvalidateMappedMemoryRanges(_, _, _)),
+        b"vkCreateSampler" => fp!(vkCreateSampler(_, _, _, _)),
+        b"vkDestroySampler" => fp!(vkDestroySampler(_, _, _)),
+        b"vkCreateShaderModule" => fp!(vkCreateShaderModule(_, _, _, _)),
+        b"vkDestroyShaderModule" => fp!(vkDestroyShaderModule(_, _, _)),
+        b"vkCreateDescriptorSetLayout" => fp!(vkCreateDescriptorSetLayout(_, _, _, _)),
+        b"vkGetDescriptorSetLayoutSupport" => fp!(vkGetDescriptorSetLayoutSupport(_, _, _)),
+        b"vkDestroyDescriptorSetLayout" => fp!(vkDestroyDescriptorSetLayout(_, _, _)),
+        b"vkCreatePipelineLayout" => fp!(vkCreatePipelineLayout(_, _, _, _)),
+        b"vkDestroyPipelineLayout" => fp!(vkDestroyPipelineLayout(_, _, _)),
+        b"vkCreateComputePipelines" => fp!(vkCreateComputePipelines(_, _, _, _, _, _)),
+        b"vkCreateGraphicsPipelines" => fp!(vkCreateGraphicsPipelines(_, _, _, _, _, _)),
+        b"vkCmdExecuteCommands" => fp!(vkCmdExecuteCommands(_, _, _)),
+        b"vkCmdBindVertexBuffers" => fp!(vkCmdBindVertexBuffers(_, _, _, _, _)),
+        b"vkCmdBindIndexBuffer" => fp!(vkCmdBindIndexBuffer(_, _, _, _)),
+        b"vkCmdDraw" => fp!(vkCmdDraw(_, _, _, _, _)),
+        b"vkCmdDrawIndexed" => fp!(vkCmdDrawIndexed(_, _, _, _, _, _)),
+        b"vkCmdSetViewport" => fp!(vkCmdSetViewport(_, _, _, _)),
+        b"vkCmdSetScissor" => fp!(vkCmdSetScissor(_, _, _, _)),
+        b"vkCmdSetBlendConstants" => fp!(vkCmdSetBlendConstants(_, _)),
+        b"vkCmdSetStencilReference" => fp!(vkCmdSetStencilReference(_, _, _)),
+        b"vkCmdSetLineWidth" => fp!(vkCmdSetLineWidth(_, _)),
+        b"vkCmdSetDepthBias" => fp!(vkCmdSetDepthBias(_, _, _, _)),
+        b"vkCmdSetDepthBounds" => fp!(vkCmdSetDepthBounds(_, _, _)),
+        b"vkCmdSetStencilCompareMask" => fp!(vkCmdSetStencilCompareMask(_, _, _)),
+        b"vkCmdSetStencilWriteMask" => fp!(vkCmdSetStencilWriteMask(_, _, _)),
+        b"vkCmdPushConstants" => fp!(vkCmdPushConstants(_, _, _, _, _, _)),
+        b"vkDestroyPipeline" => fp!(vkDestroyPipeline(_, _, _)),
+        b"vkCreateDescriptorPool" => fp!(vkCreateDescriptorPool(_, _, _, _)),
+        b"vkDestroyDescriptorPool" => fp!(vkDestroyDescriptorPool(_, _, _)),
+        b"vkResetDescriptorPool" => fp!(vkResetDescriptorPool(_, _, _)),
+        b"vkAllocateDescriptorSets" => fp!(vkAllocateDescriptorSets(_, _, _)),
+        b"vkFreeDescriptorSets" => fp!(vkFreeDescriptorSets(_, _, _, _)),
+        b"vkUpdateDescriptorSets" => fp!(vkUpdateDescriptorSets(_, _, _, _, _)),
+        b"vkCreateCommandPool" => fp!(vkCreateCommandPool(_, _, _, _)),
+        b"vkDestroyCommandPool" => fp!(vkDestroyCommandPool(_, _, _)),
+        b"vkResetCommandPool" => fp!(vkResetCommandPool(_, _, _)),
+        b"vkAllocateCommandBuffers" => fp!(vkAllocateCommandBuffers(_, _, _)),
+        b"vkFreeCommandBuffers" => fp!(vkFreeCommandBuffers(_, _, _, _)),
+        b"vkBeginCommandBuffer" => fp!(vkBeginCommandBuffer(_, _)),
+        b"vkEndCommandBuffer" => fp!(vkEndCommandBuffer(_)),
+        b"vkResetCommandBuffer" => fp!(vkResetCommandBuffer(_, _)),
+        b"vkCmdBindPipeline" => fp!(vkCmdBindPipeline(_, _, _)),
+        b"vkCmdBindDescriptorSets" => fp!(vkCmdBindDescriptorSets(_, _, _, _, _, _, _, _)),
+        b"vkCmdPushDescriptorSetKHR" => fp!(vkCmdPushDescriptorSetKHR(_, _, _, _, _, _)),
+        b"vkCmdDispatch" => fp!(vkCmdDispatch(_, _, _, _)),
+        b"vkCmdDispatchBase" => fp!(vkCmdDispatchBase(_, _, _, _, _, _, _)),
+        b"vkCmdDispatchIndirect" => fp!(vkCmdDispatchIndirect(_, _, _)),
+        b"vkCmdDrawIndirect" => fp!(vkCmdDrawIndirect(_, _, _, _, _)),
+        b"vkCmdDrawIndexedIndirect" => fp!(vkCmdDrawIndexedIndirect(_, _, _, _, _)),
+        b"vkCmdDrawIndirectCount" => fp!(vkCmdDrawIndirectCount(_, _, _, _, _, _, _)),
+        b"vkCmdDrawIndexedIndirectCount" => fp!(vkCmdDrawIndexedIndirectCount(_, _, _, _, _, _, _)),
+        b"vkCmdDrawIndexedIndirectCountKHR" => fp!(vkCmdDrawIndexedIndirectCount(_, _, _, _, _, _, _)),
+        b"vkCmdDrawIndirectCountKHR" => fp!(vkCmdDrawIndirectCount(_, _, _, _, _, _, _)),
+        b"vkCmdFillBuffer" => fp!(vkCmdFillBuffer(_, _, _, _, _)),
+        b"vkCmdCopyBuffer" => fp!(vkCmdCopyBuffer(_, _, _, _, _)),
+        b"vkCreateImage" => fp!(vkCreateImage(_, _, _, _)),
+        b"vkDestroyImage" => fp!(vkDestroyImage(_, _, _)),
+        b"vkGetImageMemoryRequirements" => fp!(vkGetImageMemoryRequirements(_, _, _)),
+        b"vkGetImageMemoryRequirements2" => fp!(vkGetImageMemoryRequirements2(_, _, _)),
+        b"vkGetImageMemoryRequirements2KHR" => fp!(vkGetImageMemoryRequirements2KHR(_, _, _)),
+        b"vkBindImageMemory" => fp!(vkBindImageMemory(_, _, _, _)),
+        b"vkBindImageMemory2" => fp!(vkBindImageMemory2(_, _, _)),
+        b"vkGetImageSubresourceLayout" => fp!(vkGetImageSubresourceLayout(_, _, _, _)),
+        b"vkCreateImageView" => fp!(vkCreateImageView(_, _, _, _)),
+        b"vkCreateRenderPass" => fp!(vkCreateRenderPass(_, _, _, _)),
+        b"vkDestroyRenderPass" => fp!(vkDestroyRenderPass(_, _, _)),
+        b"vkCreateFramebuffer" => fp!(vkCreateFramebuffer(_, _, _, _)),
+        b"vkDestroyFramebuffer" => fp!(vkDestroyFramebuffer(_, _, _)),
+        b"vkCmdBeginRenderPass" => fp!(vkCmdBeginRenderPass(_, _, _)),
+        b"vkCmdEndRenderPass" => fp!(vkCmdEndRenderPass(_)),
+        b"vkCmdNextSubpass" => fp!(vkCmdNextSubpass(_, _)),
+        b"vkDestroyImageView" => fp!(vkDestroyImageView(_, _, _)),
+        b"vkCmdCopyBufferToImage" => fp!(vkCmdCopyBufferToImage(_, _, _, _, _, _)),
+        b"vkCmdCopyImage" => fp!(vkCmdCopyImage(_, _, _, _, _, _, _)),
+        b"vkCmdCopyImageToBuffer" => fp!(vkCmdCopyImageToBuffer(_, _, _, _, _, _)),
+        b"vkCmdClearAttachments" => fp!(vkCmdClearAttachments(_, _, _, _, _)),
+        b"vkCmdClearColorImage" => fp!(vkCmdClearColorImage(_, _, _, _, _, _)),
+        b"vkCmdClearDepthStencilImage" => fp!(vkCmdClearDepthStencilImage(_, _, _, _, _, _)),
+        b"vkCmdResolveImage" => fp!(vkCmdResolveImage(_, _, _, _, _, _, _)),
+        b"vkCmdBlitImage" => fp!(vkCmdBlitImage(_, _, _, _, _, _, _, _)),
+        b"vkCmdUpdateBuffer" => fp!(vkCmdUpdateBuffer(_, _, _, _, _)),
+        b"vkCmdPipelineBarrier" => fp!(vkCmdPipelineBarrier(_, _, _, _, _, _, _, _, _, _)),
+        b"vkQueueSubmit" => fp!(vkQueueSubmit(_, _, _, _)),
+        b"vkQueueWaitIdle" => fp!(vkQueueWaitIdle(_)),
+        b"vkCreateFence" => fp!(vkCreateFence(_, _, _, _)),
+        b"vkCreateSemaphore" => fp!(vkCreateSemaphore(_, _, _, _)),
+        b"vkDestroySemaphore" => fp!(vkDestroySemaphore(_, _, _)),
+        b"vkDestroyFence" => fp!(vkDestroyFence(_, _, _)),
+        b"vkResetFences" => fp!(vkResetFences(_, _, _)),
+        b"vkWaitForFences" => fp!(vkWaitForFences(_, _, _, _, _)),
+        b"vkGetFenceStatus" => fp!(vkGetFenceStatus(_, _)),
+        b"vkCreatePipelineCache" => fp!(vkCreatePipelineCache(_, _, _, _)),
+        b"vkDestroyPipelineCache" => fp!(vkDestroyPipelineCache(_, _, _)),
+        b"vkGetPipelineCacheData" => fp!(vkGetPipelineCacheData(_, _, _, _)),
+        b"vkMergePipelineCaches" => fp!(vkMergePipelineCaches(_, _, _, _)),
+        b"vkCreateEvent" => fp!(vkCreateEvent(_, _, _, _)),
+        b"vkDestroyEvent" => fp!(vkDestroyEvent(_, _, _)),
+        b"vkGetEventStatus" => fp!(vkGetEventStatus(_, _)),
+        b"vkSetEvent" => fp!(vkSetEvent(_, _)),
+        b"vkResetEvent" => fp!(vkResetEvent(_, _)),
+        b"vkCmdSetEvent" => fp!(vkCmdSetEvent(_, _, _)),
+        b"vkCmdResetEvent" => fp!(vkCmdResetEvent(_, _, _)),
+        b"vkCmdWaitEvents" => fp!(vkCmdWaitEvents(_, _, _, _, _, _, _, _, _, _, _)),
+        b"vkCreateQueryPool" => fp!(vkCreateQueryPool(_, _, _, _)),
+        b"vkDestroyQueryPool" => fp!(vkDestroyQueryPool(_, _, _)),
+        b"vkGetQueryPoolResults" => fp!(vkGetQueryPoolResults(_, _, _, _, _, _, _, _)),
+        b"vkResetQueryPool" => fp!(vkResetQueryPool(_, _, _, _)),
+        b"vkResetQueryPoolEXT" => fp!(vkResetQueryPool(_, _, _, _)),
+        b"vkCmdResetQueryPool" => fp!(vkCmdResetQueryPool(_, _, _, _)),
+        b"vkCmdBeginQuery" => fp!(vkCmdBeginQuery(_, _, _, _)),
+        b"vkCmdEndQuery" => fp!(vkCmdEndQuery(_, _, _)),
+        b"vkCmdWriteTimestamp" => fp!(vkCmdWriteTimestamp(_, _, _, _)),
+        b"vkCmdCopyQueryPoolResults" => fp!(vkCmdCopyQueryPoolResults(_, _, _, _, _, _, _, _)),
+        b"vkCreateDescriptorUpdateTemplate" => fp!(vkCreateDescriptorUpdateTemplate(_, _, _, _)),
+        b"vkDestroyDescriptorUpdateTemplate" => fp!(vkDestroyDescriptorUpdateTemplate(_, _, _)),
+        b"vkUpdateDescriptorSetWithTemplate" => fp!(vkUpdateDescriptorSetWithTemplate(_, _, _, _)),
+        b"vkCmdPushDescriptorSetWithTemplateKHR" => fp!(vkCmdPushDescriptorSetWithTemplateKHR(_, _, _, _, _)),
         bytes => crate::core_queries::lookup_proc(name).or_else(|| {
             let (_, target) = ALIASES.iter().find(|(alias, _)| alias.as_bytes() == bytes)?;
             lookup_proc(&CString::new(*target).ok()?)
@@ -13885,15 +13978,24 @@ unsafe fn lookup_proc(name: &CStr) -> vk::PFN_vkVoidFunction {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "system" fn vkGetInstanceProcAddr(
+unsafe extern "system-unwind" fn instance_proc_addr(
     _instance: vk::Instance,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
     if p_name.is_null() {
         return None;
     }
-    lookup_proc(CStr::from_ptr(p_name))
+    lookup_proc(CStr::from_ptr(p_name)).map(Guarded::pointer)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn vkGetInstanceProcAddr(
+    _instance: vk::Instance,
+    p_name: *const c_char,
+) -> vk::PFN_vkVoidFunction {
+    boundary("vkGetInstanceProcAddr", false, _instance, || unsafe {
+        instance_proc_addr(_instance, p_name)
+    })
 }
 
 #[no_mangle]
@@ -13901,7 +14003,9 @@ pub unsafe extern "system" fn vk_icdGetInstanceProcAddr(
     _instance: vk::Instance,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
-    vkGetInstanceProcAddr(vk::Instance::null(), p_name)
+    boundary("vk_icdGetInstanceProcAddr", false, _instance, || unsafe {
+        vkGetInstanceProcAddr(vk::Instance::null(), p_name)
+    })
 }
 
 #[no_mangle]
@@ -13909,11 +14013,12 @@ pub unsafe extern "system" fn vk_icdGetPhysicalDeviceProcAddr(
     instance: vk::Instance,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
-    vkGetInstanceProcAddr(instance, p_name)
+    boundary("vk_icdGetPhysicalDeviceProcAddr", false, instance, || unsafe {
+        vkGetInstanceProcAddr(instance, p_name)
+    })
 }
 
-#[no_mangle]
-pub unsafe extern "system" fn vkGetDeviceProcAddr(
+unsafe extern "system-unwind" fn device_proc_addr(
     device: vk::Device,
     p_name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
@@ -13928,9 +14033,59 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
     if device_from_handle(device).is_some_and(|device| !command_enabled(name, &device.extensions)) {
         return None;
     }
-    lookup_proc(name)
+    lookup_proc(name).map(Guarded::pointer)
 }
 
+#[no_mangle]
+pub unsafe extern "system" fn vkGetDeviceProcAddr(
+    device: vk::Device,
+    p_name: *const c_char,
+) -> vk::PFN_vkVoidFunction {
+    boundary("vkGetDeviceProcAddr", false, device, || unsafe { device_proc_addr(device, p_name) })
+}
+
+
+/// A device without a GPU, to inject panics into the real commands.
+#[cfg(any(test, feature = "panic-injection"))]
+pub mod testing {
+    use super::*;
+
+    /// Destroy it with `vkDestroyDevice`, like any device.
+    pub fn device_without_gpu() -> vk::Device {
+        let msm = MsmDevice::without_gpu();
+        let allocator = IovaAllocator::new(msm.info().va_start, msm.info().va_size).unwrap();
+        let state = new_device_state(
+            msm,
+            Arc::new(Mutex::new(allocator)),
+            Arc::new(SyncState::default()),
+            QueueExecutor::default(),
+            None,
+            None,
+            false,
+        );
+        new_device(state, Vec::new())
+    }
+
+    /// Panic once, when this thread next runs the command `name`.
+    pub fn panic_in(name: &'static str) {
+        crate::boundary::inject::arm(name);
+    }
+
+    /// Panic once, when this thread next takes a device lock.
+    pub fn panic_with_the_lock_held() {
+        crate::boundary::inject::arm(crate::boundary::inject::LOCK_HELD);
+    }
+
+    /// Make a job of the queue thread panic with the device lock held.
+    pub fn panic_on_queue_thread(device: vk::Device) {
+        let device = device_from_handle(device).unwrap();
+        enqueue_device_work(device, "injected", |state, _| {
+            let _state = state.lock_state();
+            panic!("injected panic on the queue thread");
+        })
+        .unwrap();
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -15050,7 +15205,7 @@ mod tests {
     #[test]
     fn device_commands_need_their_extension() {
         for name in [c"vkGetPhysicalDeviceFeatures2KHR", c"vkDestroySurfaceKHR", c"vkCreateDevice", c"vkEnumerateInstanceVersion"] {
-            assert!(unsafe { lookup_proc(name) }.is_some());
+            assert!(lookup_proc(name).is_some());
             assert!(unsafe { vkGetDeviceProcAddr(vk::Device::null(), name.as_ptr()) }.is_none());
         }
         for name in [c"vkGetDeviceQueue", c"vkQueuePresentKHR", c"vkGetDeviceProcAddr", c"vkDestroyDevice"] {
@@ -15174,8 +15329,8 @@ mod tests {
             assert_eq!(found.extension_name_as_c_str().unwrap().to_str(), Ok(wanted.name));
             assert_eq!(found.spec_version, wanted.spec_version);
         }
-        assert!(unsafe { lookup_proc(c"vkResetQueryPool") }.is_some());
-        assert!(unsafe { lookup_proc(c"vkResetQueryPoolEXT") }.is_some());
+        assert!(lookup_proc(c"vkResetQueryPool").is_some());
+        assert!(lookup_proc(c"vkResetQueryPoolEXT").is_some());
 
         let mut caps = vk::SurfaceCapabilitiesKHR::default();
         let result = unsafe {
@@ -16104,5 +16259,216 @@ mod tests {
             attachment_subresource(&plain_3d, 0x2000_0000, Some(&vol_view)),
             Err(vk::Result::ERROR_FEATURE_NOT_PRESENT)
         );
+    }
+}
+
+#[cfg(test)]
+mod panic_tests {
+    use super::testing::*;
+    use super::*;
+    use crate::boundary::inject;
+
+    fn create_buffer(device: vk::Device) -> Result<vk::Buffer, vk::Result> {
+        let info = vk::BufferCreateInfo::default().size(64);
+        let mut buffer = vk::Buffer::null();
+        let create = proc::<vk::PFN_vkCreateBuffer>(c"vkCreateBuffer");
+        unsafe { create(device, &info, ptr::null(), &mut buffer) }.result().map(|()| buffer)
+    }
+
+    fn proc<F: Copy>(name: &CStr) -> F {
+        let function = unsafe { vk_icdGetInstanceProcAddr(vk::Instance::null(), name.as_ptr()) }.unwrap();
+        assert_eq!(std::mem::size_of::<F>(), std::mem::size_of_val(&function));
+        unsafe { std::mem::transmute_copy(&function) }
+    }
+
+    fn destroy_buffer(device: vk::Device, buffer: vk::Buffer) {
+        unsafe { proc::<vk::PFN_vkDestroyBuffer>(c"vkDestroyBuffer")(device, buffer, ptr::null()) }
+    }
+
+    fn destroy_device(device: vk::Device) {
+        unsafe { proc::<vk::PFN_vkDestroyDevice>(c"vkDestroyDevice")(device, ptr::null()) }
+    }
+
+    fn wait_idle(device: vk::Device) -> vk::Result {
+        unsafe { proc::<vk::PFN_vkDeviceWaitIdle>(c"vkDeviceWaitIdle")(device) }
+    }
+
+    fn create_fence(device: vk::Device) -> vk::Fence {
+        let mut fence = vk::Fence::null();
+        let info = vk::FenceCreateInfo::default();
+        let create = proc::<vk::PFN_vkCreateFence>(c"vkCreateFence");
+        assert_eq!(unsafe { create(device, &info, ptr::null(), &mut fence) }, vk::Result::SUCCESS);
+        fence
+    }
+
+    fn wait_fence(device: vk::Device, fence: vk::Fence) -> vk::Result {
+        let wait = proc::<vk::PFN_vkWaitForFences>(c"vkWaitForFences");
+        unsafe { wait(device, 1, &fence, vk::TRUE, u64::MAX) }
+    }
+
+    #[test]
+    fn panic_with_the_device_lock_held_loses_the_device() {
+        let device = device_without_gpu();
+        let buffer = create_buffer(device).unwrap();
+        inject::arm(inject::LOCK_HELD);
+        // vkCreateBuffer does not permit VK_ERROR_DEVICE_LOST.
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        assert_eq!(wait_idle(device), vk::Result::ERROR_DEVICE_LOST);
+        destroy_buffer(device, buffer);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn panic_while_recording_loses_the_device() {
+        let device = device_without_gpu();
+        let other = device_without_gpu();
+        let pool_info = vk::CommandPoolCreateInfo::default();
+        let mut pool = vk::CommandPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateCommandPool>(c"vkCreateCommandPool");
+        assert_eq!(unsafe { create_pool(device, &pool_info, ptr::null(), &mut pool) }, vk::Result::SUCCESS);
+        let allocate = proc::<vk::PFN_vkAllocateCommandBuffers>(c"vkAllocateCommandBuffers");
+        let info = vk::CommandBufferAllocateInfo::default().command_pool(pool).command_buffer_count(1);
+        let mut command_buffer = vk::CommandBuffer::null();
+        assert_eq!(unsafe { allocate(device, &info, &mut command_buffer) }, vk::Result::SUCCESS);
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        let begin_info = vk::CommandBufferBeginInfo::default();
+        assert_eq!(unsafe { begin(command_buffer, &begin_info) }, vk::Result::SUCCESS);
+
+        inject::arm("vkCmdDraw");
+        unsafe { proc::<vk::PFN_vkCmdDraw>(c"vkCmdDraw")(command_buffer, 3, 1, 0, 0) };
+
+        let end = proc::<vk::PFN_vkEndCommandBuffer>(c"vkEndCommandBuffer");
+        assert_eq!(unsafe { end(command_buffer) }, vk::Result::ERROR_UNKNOWN);
+        let mut queue = vk::Queue::null();
+        unsafe { proc::<vk::PFN_vkGetDeviceQueue>(c"vkGetDeviceQueue")(device, 0, 0, &mut queue) };
+        let submit = proc::<vk::PFN_vkQueueSubmit>(c"vkQueueSubmit");
+        let result = unsafe { submit(queue, 0, ptr::null(), vk::Fence::null()) };
+        assert_eq!(result, vk::Result::ERROR_DEVICE_LOST);
+        // A failed allocation leaves null handles.
+        let mut refused = command_buffer;
+        assert_eq!(unsafe { allocate(device, &info, &mut refused) }, vk::Result::ERROR_UNKNOWN);
+        assert_eq!(refused, vk::CommandBuffer::null());
+        // Another device does not notice.
+        assert_eq!(wait_idle(other), vk::Result::SUCCESS);
+
+        let free = proc::<vk::PFN_vkFreeCommandBuffers>(c"vkFreeCommandBuffers");
+        unsafe { free(device, pool, 1, &command_buffer) };
+        let destroy_pool = proc::<vk::PFN_vkDestroyCommandPool>(c"vkDestroyCommandPool");
+        unsafe { destroy_pool(device, pool, ptr::null()) };
+        destroy_device(device);
+        destroy_device(other);
+        assert_eq!(inject::CAUGHT.get(), 1);
+    }
+
+    #[test]
+    fn a_lost_device_still_frees_descriptor_sets() {
+        let device = device_without_gpu();
+        inject::arm("vkCreateBuffer");
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        let free = proc::<vk::PFN_vkFreeDescriptorSets>(c"vkFreeDescriptorSets");
+        let set = vk::DescriptorSet::null();
+        let result = unsafe { free(device, vk::DescriptorPool::null(), 1, &set) };
+        assert_eq!(result, vk::Result::SUCCESS);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn panic_wakes_a_waiter() {
+        let device = device_without_gpu();
+        let fence = create_fence(device);
+        let waiter = std::thread::spawn(move || wait_fence(device, fence));
+        // The waiter may start later: then it sees the loss at once.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        inject::arm("vkCreateBuffer");
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        assert_eq!(waiter.join().unwrap(), vk::Result::ERROR_DEVICE_LOST);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn panic_on_a_queue_thread_loses_the_device() {
+        let device = device_without_gpu();
+        let fence = create_fence(device);
+        panic_on_queue_thread(device);
+        assert_eq!(wait_fence(device, fence), vk::Result::ERROR_DEVICE_LOST);
+        assert_eq!(wait_idle(device), vk::Result::ERROR_DEVICE_LOST);
+        assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
+        destroy_device(device);
+    }
+
+    #[test]
+    fn panic_in_destroy_device_returns() {
+        let device = device_without_gpu();
+        inject::arm("vkDestroyDevice");
+        destroy_device(device);
+        assert_eq!(inject::CAUGHT.get(), 1);
+    }
+
+    #[test]
+    fn panic_without_a_device_returns_an_error() {
+        let create_info = vk::InstanceCreateInfo::default();
+        let mut instance = vk::Instance::null();
+        let create = proc::<vk::PFN_vkCreateInstance>(c"vkCreateInstance");
+        assert_eq!(unsafe { create(&create_info, ptr::null(), &mut instance) }, vk::Result::SUCCESS);
+        let enumerate = proc::<vk::PFN_vkEnumeratePhysicalDevices>(c"vkEnumeratePhysicalDevices");
+        let mut count = 0;
+        inject::arm("vkEnumeratePhysicalDevices");
+        let result = unsafe { enumerate(instance, &mut count, ptr::null_mut()) };
+        assert_eq!(result, vk::Result::ERROR_UNKNOWN);
+        inject::arm("vkGetInstanceProcAddr");
+        let name = c"vkCreateDevice".as_ptr();
+        assert!(unsafe { vkGetInstanceProcAddr(instance, name) }.is_none());
+        unsafe { proc::<vk::PFN_vkDestroyInstance>(c"vkDestroyInstance")(instance, ptr::null()) };
+    }
+
+    #[test]
+    fn every_listed_command_has_a_boundary() {
+        // `lookup_proc` can only return a `Guarded`, so a command that it
+        // returns has a boundary.
+        let extensions = INSTANCE_EXTENSIONS.iter().chain(DEVICE_EXTENSIONS);
+        let commands = crate::entrypoints::CORE_COMMANDS.iter()
+            .chain(extensions.flat_map(|extension| extension.commands));
+        for name in commands {
+            assert!(lookup_proc(&CString::new(*name).unwrap()).is_some(), "{name}");
+        }
+    }
+
+    /// The code of a source file, without its test modules.
+    fn driver_code(source: &str) -> String {
+        let mut parts = source.split("\n#[cfg(test)]\nmod ");
+        let mut code = parts.next().unwrap().to_owned();
+        for part in parts {
+            // The code after the closing brace of the test module.
+            code += part.split_once("\n}\n").map_or("", |(_, rest)| rest);
+        }
+        code
+    }
+
+    #[test]
+    fn exports_and_c_callbacks_have_a_boundary() {
+        let code = driver_code(include_str!("icd.rs"));
+        let exports: Vec<&str> = code.split("\n#[no_mangle]\n").skip(1).collect();
+        assert_eq!(exports.len(), 5);
+        for export in exports {
+            let body = export.split("\n}\n").next().unwrap();
+            assert!(body.contains("\n    boundary("), "{body}");
+        }
+        // Trivial atomic stores need none; a callback that calls on does.
+        let wayland = include_str!("wayland.rs");
+        let registry = wayland.split("fn registry_global(").nth(1).unwrap();
+        assert!(registry.split("\n}\n").next().unwrap().contains("boundary::callback("));
+    }
+
+    #[test]
+    fn no_lock_or_wait_panics_on_poison() {
+        let sources = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap();
+        for path in sources.map(|entry| entry.unwrap().path()).filter(|path| path.is_file()) {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code: String = driver_code(&text).split_whitespace().collect();
+            for bad in [".lock().unwrap()", ".lock().expect(", ".wait(pending).unwrap()"] {
+                assert!(!code.contains(bad), "{} has {bad}", path.display());
+            }
+        }
     }
 }

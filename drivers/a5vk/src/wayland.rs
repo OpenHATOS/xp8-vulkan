@@ -14,6 +14,8 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 
+use crate::boundary;
+
 use crate::wsi::ShmFormat;
 
 #[repr(C)]
@@ -736,50 +738,52 @@ unsafe extern "C" fn registry_global(
     interface: *const c_char,
     version: u32,
 ) {
-    if data.is_null() || interface.is_null() {
-        return;
-    }
-    let state = &mut *(data as *mut BindState);
-    if state.api.is_null() {
-        return;
-    }
-    let api = &*state.api;
-    let Ok(iface) = CStr::from_ptr(interface).to_str() else {
-        return;
-    };
-    match iface {
-        "wl_compositor" if state.compositor.is_null() => {
-            let bound = version.min(4);
-            state.compositor = api.registry_bind(
-                registry,
-                name,
-                api.wl_compositor_interface,
-                c"wl_compositor",
-                bound,
-            );
+    boundary::callback("wl_registry.global", || unsafe {
+        if data.is_null() || interface.is_null() {
+            return;
         }
-        "wl_shm" if state.shm.is_null() => {
-            let bound = version.min(2);
-            state.shm = api.registry_bind(
-                registry,
-                name,
-                api.wl_shm_interface,
-                c"wl_shm",
-                bound,
-            );
+        let state = &mut *(data as *mut BindState);
+        if state.api.is_null() {
+            return;
         }
-        "zwp_linux_dmabuf_v1" if state.dmabuf.is_null() => {
-            let bound = version.min(3);
-            state.dmabuf = api.registry_bind(
-                registry,
-                name,
-                std::ptr::addr_of!(ZWP_LINUX_DMABUF_V1_INTERFACE),
-                c"zwp_linux_dmabuf_v1",
-                bound,
-            );
+        let api = &*state.api;
+        let Ok(iface) = CStr::from_ptr(interface).to_str() else {
+            return;
+        };
+        match iface {
+            "wl_compositor" if state.compositor.is_null() => {
+                let bound = version.min(4);
+                state.compositor = api.registry_bind(
+                    registry,
+                    name,
+                    api.wl_compositor_interface,
+                    c"wl_compositor",
+                    bound,
+                );
+            }
+            "wl_shm" if state.shm.is_null() => {
+                let bound = version.min(2);
+                state.shm = api.registry_bind(
+                    registry,
+                    name,
+                    api.wl_shm_interface,
+                    c"wl_shm",
+                    bound,
+                );
+            }
+            "zwp_linux_dmabuf_v1" if state.dmabuf.is_null() => {
+                let bound = version.min(3);
+                state.dmabuf = api.registry_bind(
+                    registry,
+                    name,
+                    std::ptr::addr_of!(ZWP_LINUX_DMABUF_V1_INTERFACE),
+                    c"zwp_linux_dmabuf_v1",
+                    bound,
+                );
+            }
+            _ => {}
         }
-        _ => {}
-    }
+    });
 }
 
 unsafe extern "C" fn registry_global_remove(

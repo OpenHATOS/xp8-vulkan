@@ -523,6 +523,18 @@ impl MsmDevice {
     }
 }
 
+#[cfg(any(test, feature = "panic-injection"))]
+impl MsmDevice {
+    /// No kernel device: every ioctl fails.
+    pub(crate) fn without_gpu() -> Arc<Self> {
+        let info = MsmInfo {
+            gpu_id: 0, gmem_size: 0, gmem_base: 0, chip_id: 0, max_freq: 0, priorities: 1,
+            va_start: 0x1000_0000, va_size: 0x1000_0000, has_kernel_va_range: false,
+        };
+        Arc::new(Self { fd: -1, info })
+    }
+}
+
 impl Drop for MsmDevice {
     fn drop(&mut self) {
         unsafe { libc::close(self.fd) };

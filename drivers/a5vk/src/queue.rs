@@ -7,7 +7,8 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::{Arc, Condvar, Mutex};
+use crate::boundary::lock;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 type Work = Box<dyn FnOnce() + Send + 'static>;
@@ -55,7 +56,7 @@ pub(crate) struct QueueExecutor {
 
 impl QueueExecutor {
     pub(crate) fn busy(&self) -> bool {
-        self.shared.pending.lock().unwrap().active()
+        lock(&self.shared.pending).active()
     }
 
     /// Publish work only after the drain thread has been started successfully.
@@ -63,7 +64,7 @@ impl QueueExecutor {
     /// its first job is published. A thread/queue allocation failure consumes
     /// no Vulkan synchronization objects.
     pub(crate) fn enqueue(&self, lane: Lane, work: Work) -> io::Result<()> {
-        let mut pending = self.shared.pending.lock().unwrap();
+        let mut pending = lock(&self.shared.pending);
         let state = &mut pending.lanes[lane as usize];
         state.jobs.try_reserve(1).map_err(io::Error::other)?;
         if state.thread.is_none() {
@@ -82,9 +83,9 @@ impl QueueExecutor {
     }
 
     pub(crate) fn wait_idle(&self) {
-        let mut pending = self.shared.pending.lock().unwrap();
+        let mut pending = lock(&self.shared.pending);
         while pending.active() {
-            pending = self.shared.idle.wait(pending).unwrap();
+            pending = self.shared.idle.wait(pending).unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -93,7 +94,7 @@ impl QueueExecutor {
     pub(crate) fn shutdown(&self) {
         self.wait_idle();
         let threads = {
-            let mut pending = self.shared.pending.lock().unwrap();
+            let mut pending = lock(&self.shared.pending);
             pending.stop = true;
             self.shared.work.iter().for_each(Condvar::notify_all);
             pending.lanes.each_mut().map(|lane| lane.thread.take())
@@ -101,15 +102,15 @@ impl QueueExecutor {
         for thread in threads.into_iter().flatten() {
             let _ = thread.join();
         }
-        self.shared.pending.lock().unwrap().stop = false;
+        lock(&self.shared.pending).stop = false;
     }
 
     pub(crate) fn generation(&self) -> u64 {
-        self.shared.pending.lock().unwrap().generation
+        lock(&self.shared.pending).generation
     }
 
     pub(crate) fn notify_progress(&self) {
-        let mut pending = self.shared.pending.lock().unwrap();
+        let mut pending = lock(&self.shared.pending);
         pending.generation = pending.generation.wrapping_add(1);
         self.shared.idle.notify_all();
     }
@@ -117,16 +118,16 @@ impl QueueExecutor {
     /// Wait for an intermediate result (e.g. an occlusion query) or completion
     /// of the queue. The caller must inspect that result again after waking.
     pub(crate) fn wait_for_progress(&self, observed: u64) -> Option<u64> {
-        let mut pending = self.shared.pending.lock().unwrap();
+        let mut pending = lock(&self.shared.pending);
         while pending.active() && pending.generation == observed {
-            pending = self.shared.idle.wait(pending).unwrap();
+            pending = self.shared.idle.wait(pending).unwrap_or_else(PoisonError::into_inner);
         }
         (pending.generation != observed).then_some(pending.generation)
     }
 
     /// The same, for `timeout` or less.
     pub(crate) fn wait_for_progress_timeout(&self, observed: u64, timeout: Duration) {
-        let pending = self.shared.pending.lock().unwrap();
+        let pending = lock(&self.shared.pending);
         let _ = self.shared.idle.wait_timeout_while(pending, timeout, |pending| {
             pending.active() && pending.generation == observed
         });
@@ -134,13 +135,13 @@ impl QueueExecutor {
 }
 
 fn drain(shared: &Shared, lane: Lane) {
-    let mut pending = shared.pending.lock().unwrap();
+    let mut pending = lock(&shared.pending);
     loop {
         let Some(job) = pending.lanes[lane as usize].jobs.pop_front() else {
             if pending.stop {
                 return;
             }
-            pending = shared.work[lane as usize].wait(pending).unwrap();
+            pending = shared.work[lane as usize].wait(pending).unwrap_or_else(PoisonError::into_inner);
             continue;
         };
         drop(pending);
@@ -148,7 +149,7 @@ fn drain(shared: &Shared, lane: Lane) {
         // lost. Keep the queue's idle condition live even if that callback
         // unexpectedly panics while reporting the error.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-        pending = shared.pending.lock().unwrap();
+        pending = lock(&shared.pending);
         pending.unfinished -= 1;
         pending.generation = pending.generation.wrapping_add(1);
         shared.idle.notify_all();

@@ -108,6 +108,14 @@ def main():
             "pub const ALIASES: &[(&str, &str)] = &["]
     out += [f'    ("{name}", "{alias[name]}"),' for name in sorted(set(used)) if name in alias]
     out.append("];")
+
+    errors = {c.findtext("proto/name"): c.get("errorcodes", "").split(",")
+              for c in registry.iter("command") if c.find("proto") is not None}
+    lost = sorted(name for name in set(core + used)
+                  if "VK_ERROR_DEVICE_LOST" in errors[alias.get(name, name)])
+    out += ["", "/// Commands that may return VK_ERROR_DEVICE_LOST.",
+            "pub const DEVICE_LOST_COMMANDS: &[&str] = &[",
+            *(f'    "{name}",' for name in lost), "];"]
     print("\n".join(out))
 
 
