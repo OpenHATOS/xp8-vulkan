@@ -390,6 +390,7 @@ struct GraphicsPipeline {
     vertex_bindings: Vec<VertexBinding>,
     vertex_attributes: Vec<VertexAttribute>,
     topology: u32,
+    primitive_restart: bool,
     cull_front: bool,
     cull_back: bool,
     front_cw: bool,
@@ -5746,9 +5747,7 @@ unsafe fn create_single_graphics_pipeline(
     let Some(topology) = topology_from_vk(input_assembly.topology) else {
         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
     };
-    if input_assembly.primitive_restart_enable != vk::FALSE {
-        return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
-    }
+    let primitive_restart = input_assembly.primitive_restart_enable != vk::FALSE;
     let (mut cull_front, mut cull_back, mut front_cw) = (false, false, false);
     let mut depth_bias = DepthBias::default();
     if !info.p_rasterization_state.is_null() {
@@ -5941,6 +5940,7 @@ unsafe fn create_single_graphics_pipeline(
             vertex_bindings,
             vertex_attributes,
             topology,
+            primitive_restart,
             cull_front,
             cull_back,
             front_cw,
@@ -9680,6 +9680,7 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
                 index_count,
                 max_indices,
                 base_vertex: *vertex_offset,
+                restart: pipeline.primitive_restart,
             })
         }
     };
@@ -11249,6 +11250,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             vertex_bindings: Vec::new(),
             vertex_attributes: Vec::new(),
             topology,
+            primitive_restart: false,
             cull_front: false,
             cull_back: false,
             front_cw: false,
