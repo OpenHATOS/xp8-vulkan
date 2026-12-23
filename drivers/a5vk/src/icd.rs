@@ -631,13 +631,14 @@ fn op_span_name(op: &CommandOp) -> &'static str {
 }
 
 /// Whether draws that wait in the batch can stay there while `op` runs. A
-/// pending barrier only changes state that the next draw reads on the CPU, and
-/// a copy on the GPU goes into the batch.
-fn stays_in_draw_batch(op: &CommandOp, pending_barriers: bool, gpu_copies: bool) -> bool {
+/// pending barrier only changes state that the next draw reads on the CPU. A
+/// copy on the GPU goes into the batch, and so does a clear, which is a draw.
+fn stays_in_draw_batch(op: &CommandOp, settings: &settings::Settings) -> bool {
     match op {
-        CommandOp::CopyBuffer { regions, .. } => gpu_copies && is_gpu_copy(regions),
+        CommandOp::CopyBuffer { regions, .. } => settings.gpu_buffer_copies && is_gpu_copy(regions),
+        CommandOp::ClearAttachmentRects { .. } => !settings.cpu_clear,
         CommandOp::Draw { .. } | CommandOp::TracePass { .. } => true,
-        CommandOp::Barrier { .. } => pending_barriers,
+        CommandOp::Barrier { .. } => settings.pending_barriers,
         _ => false,
     }
 }
@@ -11757,6 +11758,9 @@ fn try_gpu_clear_attachment_rects(
             if !result? {
                 return Ok(false);
             }
+            if state.draw_yielded {
+                break;
+            }
         }
         return Ok(true);
     }
@@ -11819,6 +11823,9 @@ fn try_gpu_clear_attachment_rects(
         let draw_res = execute_draw(state, &op);
         state.active_occlusion_query = saved_query;
         draw_res?;
+        if state.draw_yielded {
+            break; // The caller repeats the clear.
+        }
     }
     Ok(true)
 }
@@ -11841,6 +11848,7 @@ fn execute_clear_attachment_rects(
     }
     drop(gpu_clear_span);
     let _cpu_clear_span = trace::span("clear:cpu");
+    flush_draw_batch(state)?;
     flush_hazards_for_cpu(state, true).map_err(|e| {
         if settings::get().debug {
             eprintln!("a5vk: clear_attachment_rects flush failed: {}", e.as_raw());
@@ -12287,7 +12295,7 @@ fn execute_submissions(
         for ops in commands {
             state.active_occlusion_query = None;
             for op in ops {
-                if !stays_in_draw_batch(&op, settings::get().pending_barriers, settings::get().gpu_buffer_copies) {
+                if !stays_in_draw_batch(&op, settings::get()) {
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
                     }
@@ -12391,7 +12399,19 @@ fn execute_submissions(
                     }
                     CommandOp::ClearAttachmentRects { view, aspect, value, rects, .. } => {
                         let Some(view) = view else { continue; };
-                        if let Err(result) = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects) {
+                        // A clear has the same result when it runs again, so
+                        // it can stop at any of its draws.
+                        state.draw_can_yield = settings::get().async_submit;
+                        let mut cleared = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects);
+                        state.draw_can_yield = false;
+                        if std::mem::take(&mut state.draw_yielded) {
+                            state = match flush_draw_batch_unlocked(state_lock, state) {
+                                Ok(state) => state,
+                                Err(result) => return result,
+                            };
+                            cleared = execute_clear_attachment_rects(&mut state, view, aspect, value, &rects);
+                        }
+                        if let Err(result) = cleared {
                             if settings::get().debug {
                                 eprintln!("a5vk: execute_clear_attachment_rects failed: {}", result.as_raw());
                             }
@@ -13731,14 +13751,27 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
 
 #[cfg(test)]
 mod tests {
+    /// The default settings with these variables.
+    fn settings_with(variables: &[(&str, &str)]) -> settings::Settings {
+        settings::Settings::read(|name| {
+            variables.iter().find(|(variable, _)| *variable == name).map(|(_, value)| value.into())
+        })
+    }
+
     #[test]
-    fn a_pending_barrier_stays_in_the_draw_batch() {
+    fn some_operations_stay_in_the_draw_batch() {
+        let on = settings_with(&[]);
         let barrier = CommandOp::Barrier { images: Vec::new(), cache: CacheAction::default() };
-        assert!(stays_in_draw_batch(&barrier, true, false));
-        assert!(!stays_in_draw_batch(&barrier, false, true));
+        assert!(stays_in_draw_batch(&barrier, &on));
+        assert!(!stays_in_draw_batch(&barrier, &settings_with(&[("A5VK_PENDING_BARRIERS", "0")])));
+        let clear = CommandOp::ClearAttachmentRects {
+            view: None, attachment: 0, aspect: vk::ImageAspectFlags::COLOR, value: [0; 4], rects: Vec::new(),
+        };
+        assert!(stays_in_draw_batch(&clear, &on));
+        assert!(!stays_in_draw_batch(&clear, &settings_with(&[("A5VK_CPU_CLEAR", "1")])));
         // Work on the CPU always ends the batch.
         let fill = CommandOp::FillBuffer { buffer: 1, offset: 0, size: 4, value: 0 };
-        assert!(!stays_in_draw_batch(&fill, true, true));
+        assert!(!stays_in_draw_batch(&fill, &on));
     }
 
     #[test]
@@ -13747,10 +13780,11 @@ mod tests {
             src: 1, dst: 2,
             regions: sizes.iter().map(|&size| CopyRegion { src_offset: 4, dst_offset: 8, size }).collect(),
         };
-        assert!(stays_in_draw_batch(&copy(&[4, 65536]), false, true));
-        assert!(!stays_in_draw_batch(&copy(&[4, 65536]), true, false));
+        let on = settings_with(&[]);
+        assert!(stays_in_draw_batch(&copy(&[4, 65536]), &on));
+        assert!(!stays_in_draw_batch(&copy(&[4, 65536]), &settings_with(&[("A5VK_GPU_BUFFER_COPIES", "0")])));
         // The CPU copies all regions if one is not in words.
-        assert!(!stays_in_draw_batch(&copy(&[4, 5]), true, true));
+        assert!(!stays_in_draw_batch(&copy(&[4, 5]), &on));
     }
 
     #[test]
