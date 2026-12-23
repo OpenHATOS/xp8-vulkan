@@ -177,7 +177,8 @@ After a GPU hang the kernel stops the work and completes its fence, so the wait
 has no error. The driver therefore reads the kernel's fault count for its queue
 after each wait. A higher count is also a lost device
 (`fence 42 completed after 1 GPU fault(s)`). Faults of other programs are not
-in this count.
+in this count. If the kernel refuses the query, the driver writes one line that
+starts with `a5vk: cannot read the GPU fault count`, and cannot see such a hang.
 
 After a lost device, `vkQueueSubmit`, `vkQueuePresentKHR`, `vkDeviceWaitIdle`,
 `vkQueueWaitIdle`, `vkWaitForFences` and `vkGetFenceStatus` return
