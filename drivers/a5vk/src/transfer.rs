@@ -1340,12 +1340,19 @@ pub fn copy_image(
             region.src_aspect_mask == vk::ImageAspectFlags::COLOR
                 && region.dst_aspect_mask == vk::ImageAspectFlags::COLOR
         };
+        // A copy between a 2D and a 3D image pairs the layers of the one with
+        // the slices of the other. The 3D side has one layer, and its depth
+        // is the number of slices.
+        let depth = region.extent.depth;
+        let src_depth = if region.src_layer_count == 1 { depth } else { 1 };
+        let dst_depth = if region.dst_layer_count == 1 { depth } else { 1 };
+        let slices = u64::from(region.src_layer_count) * u64::from(src_depth);
         if !aspects_valid || region.src_layer_count == 0
-            || region.src_layer_count != region.dst_layer_count
+            || slices != u64::from(region.dst_layer_count) * u64::from(dst_depth)
             || region.extent.width == 0
             || region.extent.height == 0
-            || region.extent.depth == 0
-            || (region.extent.depth > 1 && region.src_layer_count != 1)
+            || depth == 0
+            || (depth > 1 && region.src_layer_count != 1 && region.dst_layer_count != 1)
             || region.src_offset.x < 0
             || region.src_offset.y < 0
             || region.src_offset.z < 0
@@ -1367,17 +1374,16 @@ pub fn copy_image(
         let dst_z = region.dst_offset.z as u32;
         let width = u64::from(region.extent.width);
         let height = u64::from(region.extent.height);
-        let depth = region.extent.depth;
         let src_block = u64::from(format_block_extent(src_geometry.format));
         let dst_block = u64::from(format_block_extent(dst_geometry.format));
         let width_blocks = width.div_ceil(src_block);
         let height_blocks = height.div_ceil(src_block);
         if src_x + width > u64::from(sw)
             || src_y + height > u64::from(sh)
-            || u64::from(src_z) + u64::from(depth) > u64::from(sd)
+            || u64::from(src_z) + u64::from(src_depth) > u64::from(sd)
             || dst_x / dst_block + width_blocks > u64::from(dw).div_ceil(dst_block)
             || dst_y / dst_block + height_blocks > u64::from(dh).div_ceil(dst_block)
-            || u64::from(dst_z) + u64::from(depth) > u64::from(dd)
+            || u64::from(dst_z) + u64::from(dst_depth) > u64::from(dd)
             || region.src_base_array_layer + region.src_layer_count > src_geometry.array_layers
             || region.dst_base_array_layer + region.dst_layer_count > dst_geometry.array_layers
         {
@@ -1397,55 +1403,53 @@ pub fn copy_image(
         let (src_x, src_y, dst_x, dst_y) = (src_x / src_block, src_y / src_block, dst_x / dst_block, dst_y / dst_block);
         let height = height_blocks;
         let width_bytes = width_blocks.checked_mul(bpp).ok_or(TransferError::OutOfBounds)?;
-        for layer in 0..region.src_layer_count {
-            for z in 0..depth {
-                let src_base = src_geometry.subresource_slice_offset(
-                    region.src_mip_level,
-                    region.src_base_array_layer + layer,
-                    src_z + z,
-                )?;
-                let dst_base = dst_geometry.subresource_slice_offset(
-                    region.dst_mip_level,
-                    region.dst_base_array_layer + layer,
-                    dst_z + z,
-                )?;
-                if depth_copy {
-                    for y in 0..height {
-                        for x in 0..width_blocks {
-                            let so = src_base + tiled_depth_offset(src_pitch, bpp as u32,
-                                (src_x + x) as u32, (src_y + y) as u32);
-                            let doff = dst_base + tiled_depth_offset(dst_pitch, bpp as u32,
-                                (dst_x + x) as u32, (dst_y + y) as u32);
-                            let source = src.get(so as usize..(so + bpp) as usize)
-                                .ok_or(TransferError::OutOfBounds)?;
-                            let dest = dst.get_mut(doff as usize..(doff + bpp) as usize)
-                                .ok_or(TransferError::OutOfBounds)?;
-                            copy_depth_aspects(src_geometry.format, region.src_aspect_mask, source, dest);
-                        }
-                    }
-                    continue;
-                }
+        for slice in 0..slices as u32 {
+            let src_base = src_geometry.subresource_slice_offset(
+                region.src_mip_level,
+                region.src_base_array_layer + if src_depth > 1 { 0 } else { slice },
+                src_z + if src_depth > 1 { slice } else { 0 },
+            )?;
+            let dst_base = dst_geometry.subresource_slice_offset(
+                region.dst_mip_level,
+                region.dst_base_array_layer + if dst_depth > 1 { 0 } else { slice },
+                dst_z + if dst_depth > 1 { slice } else { 0 },
+            )?;
+            if depth_copy {
                 for y in 0..height {
-                    let src_off = src_base
-                        .checked_add(src_pitch.checked_mul(src_y + y).ok_or(TransferError::OutOfBounds)?)
-                        .and_then(|v| v.checked_add(src_x.checked_mul(bpp).ok_or(TransferError::OutOfBounds).ok()?))
-                        .ok_or(TransferError::OutOfBounds)?;
-                    let dst_off = dst_base
-                        .checked_add(dst_pitch.checked_mul(dst_y + y).ok_or(TransferError::OutOfBounds)?)
-                        .and_then(|v| v.checked_add(dst_x.checked_mul(bpp).ok_or(TransferError::OutOfBounds).ok()?))
-                        .ok_or(TransferError::OutOfBounds)?;
-                    let src_end = src_off
-                        .checked_add(width_bytes)
-                        .ok_or(TransferError::OutOfBounds)?;
-                    let dst_end = dst_off
-                        .checked_add(width_bytes)
-                        .ok_or(TransferError::OutOfBounds)?;
-                    if src_end > src.len() as u64 || dst_end > dst.len() as u64 {
-                        return Err(TransferError::OutOfBounds);
+                    for x in 0..width_blocks {
+                        let so = src_base + tiled_depth_offset(src_pitch, bpp as u32,
+                            (src_x + x) as u32, (src_y + y) as u32);
+                        let doff = dst_base + tiled_depth_offset(dst_pitch, bpp as u32,
+                            (dst_x + x) as u32, (dst_y + y) as u32);
+                        let source = src.get(so as usize..(so + bpp) as usize)
+                            .ok_or(TransferError::OutOfBounds)?;
+                        let dest = dst.get_mut(doff as usize..(doff + bpp) as usize)
+                            .ok_or(TransferError::OutOfBounds)?;
+                        copy_depth_aspects(src_geometry.format, region.src_aspect_mask, source, dest);
                     }
-                    dst[dst_off as usize..dst_end as usize]
-                        .copy_from_slice(&src[src_off as usize..src_end as usize]);
                 }
+                continue;
+            }
+            for y in 0..height {
+                let src_off = src_base
+                    .checked_add(src_pitch.checked_mul(src_y + y).ok_or(TransferError::OutOfBounds)?)
+                    .and_then(|v| v.checked_add(src_x.checked_mul(bpp).ok_or(TransferError::OutOfBounds).ok()?))
+                    .ok_or(TransferError::OutOfBounds)?;
+                let dst_off = dst_base
+                    .checked_add(dst_pitch.checked_mul(dst_y + y).ok_or(TransferError::OutOfBounds)?)
+                    .and_then(|v| v.checked_add(dst_x.checked_mul(bpp).ok_or(TransferError::OutOfBounds).ok()?))
+                    .ok_or(TransferError::OutOfBounds)?;
+                let src_end = src_off
+                    .checked_add(width_bytes)
+                    .ok_or(TransferError::OutOfBounds)?;
+                let dst_end = dst_off
+                    .checked_add(width_bytes)
+                    .ok_or(TransferError::OutOfBounds)?;
+                if src_end > src.len() as u64 || dst_end > dst.len() as u64 {
+                    return Err(TransferError::OutOfBounds);
+                }
+                dst[dst_off as usize..dst_end as usize]
+                    .copy_from_slice(&src[src_off as usize..src_end as usize]);
             }
         }
     }
@@ -3535,6 +3539,60 @@ mod tests {
             copy_image(&src, &mut dst, &geometry, &geometry, &[bad]),
             Err(TransferError::OutOfBounds)
         );
+    }
+
+    #[test]
+    fn image_copy_pairs_the_layers_of_a_2d_image_with_the_slices_of_a_3d_image() {
+        let layers = ImageGeometry::new(vk::Format::R8G8B8A8_UINT, 4, 4, 1, 5).unwrap();
+        let volume = ImageGeometry::new_3d(vk::Format::R8G8B8A8_UINT, 4, 4, 5, 1, 1, 1).unwrap();
+        // Three layers from layer 2, three slices from slice 1.
+        let to_volume = ImageImageCopy {
+            src_aspect_mask: vk::ImageAspectFlags::COLOR,
+            src_mip_level: 0, src_base_array_layer: 2, src_layer_count: 3,
+            src_offset: vk::Offset3D { x: 1, y: 1, z: 0 },
+            dst_aspect_mask: vk::ImageAspectFlags::COLOR,
+            dst_mip_level: 0, dst_base_array_layer: 0, dst_layer_count: 1,
+            dst_offset: vk::Offset3D { x: 2, y: 0, z: 1 },
+            extent: vk::Extent3D { width: 2, height: 1, depth: 3 },
+        };
+        let to_layers = ImageImageCopy {
+            src_base_array_layer: 0, src_layer_count: 1, src_offset: to_volume.dst_offset,
+            dst_base_array_layer: 2, dst_layer_count: 3, dst_offset: to_volume.src_offset,
+            ..to_volume
+        };
+        let layer_at = |i: u32| layers.subresource_slice_offset(0, 2 + i, 0).unwrap() as usize + layers.row_pitch as usize + 4;
+        let slice_at = |i: u32| volume.subresource_slice_offset(0, 0, 1 + i).unwrap() as usize + 8;
+
+        let mut flat = vec![0u8; layers.size as usize];
+        for i in 0..3 {
+            flat[layer_at(i)..layer_at(i) + 8].fill(10 + i as u8);
+        }
+        let mut solid = vec![0u8; volume.size as usize];
+        copy_image(&flat, &mut solid, &layers, &volume, &[to_volume]).unwrap();
+        for i in 0..3 {
+            assert_eq!(solid[slice_at(i)..slice_at(i) + 8], [10 + i as u8; 8]);
+        }
+        assert_eq!(solid.iter().filter(|&&byte| byte != 0).count(), 24);
+
+        let mut back = vec![0u8; layers.size as usize];
+        copy_image(&solid, &mut back, &volume, &layers, &[to_layers]).unwrap();
+        assert_eq!(back, flat);
+
+        let copy = |region| copy_image(&flat, &mut vec![0u8; volume.size as usize], &layers, &volume, &[region]);
+        // The number of slices must be the number of layers.
+        let mut bad = to_volume;
+        bad.extent.depth = 2;
+        assert_eq!(copy(bad), Err(TransferError::InvalidArgument));
+        bad = to_volume;
+        bad.src_layer_count = 2;
+        assert_eq!(copy(bad), Err(TransferError::InvalidArgument));
+        // Neither the layers nor the slices may go past the end.
+        bad = to_volume;
+        bad.src_base_array_layer = 3;
+        assert_eq!(copy(bad), Err(TransferError::OutOfBounds));
+        bad = to_volume;
+        bad.dst_offset.z = 3;
+        assert_eq!(copy(bad), Err(TransferError::OutOfBounds));
     }
 
     #[test]
