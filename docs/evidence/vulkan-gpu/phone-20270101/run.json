@@ -1,0 +1,99 @@
+{
+  "cts_revision": "bd3cef040530c66b56a7ad0dbb4d853e44588d5b",
+  "deqp_vk_sha256": "8122a4ba93c84da1281a70dc386a94b69ede21cd7f058706059dec9329dc18c6",
+  "deqp_runner_sha256": "4e8a13a4eecadd4c32c0f957e5762a49e26751d95a9173435acb9f1de77482d7",
+  "runtime_sha256": {
+    "libvulkan_a5vk.so": "066505c91351f743c1eac52fb8ff12e683c76bdefeac101beacdb1077f379f0f",
+    "liba5vk_compiler.so": "e87cfa5eb1cb3422f188d4e740fec223e6e11510d97f1b82518442400da68d75",
+    "a5vk-compiler-worker": "ad35caa4da04c8fa48c0ca0704ca25d02edbbe87a8c27a2f817b2f234e298f39"
+  },
+  "expectations_sha256": {
+    "a5vk-fails.txt": "e82dda8ce2e652e59a499fd7079e65b48bdb020fcf0d7559333b8d5664402eae",
+    "a5vk-flakes.txt": "ef804c5fc4c03fcf789cc0a3722ced4ccbea1954d9283c5575f4e8783b2155e8",
+    "a5vk-skips.txt": "07cb489e731b82bcd9e57b52a066fcb6d7f2702e838ea5a956d0f75386fdd01e"
+  },
+  "kernel": "7.2.15-xp8-xp8-ipa2",
+  "runs": {
+    "smoke": {
+      "caselist_cases": 49,
+      "fraction": "1/1",
+      "contiguous": false,
+      "cases_sha256": "4f286d19592f111b0c3d168aa1d277d2de84c461f829fcf6c9fa362cd07cbac4",
+      "guard_status": "completed 0",
+      "counts": {
+        "ExpectedFail": 1,
+        "Pass": 39,
+        "Skip": 9
+      },
+      "result": "match"
+    },
+    "sync-1": {
+      "caselist_cases": 18397,
+      "fraction": "1/1",
+      "contiguous": true,
+      "cases_sha256": "9b63cc972b6618c6f7eb9ce021e93a68a8ee7194cacb35aea68b0f967a0dd689",
+      "guard_status": "completed 0",
+      "counts": {
+        "Pass": 1867,
+        "Skip": 16530
+      },
+      "result": "match"
+    },
+    "rp2-1": {
+      "caselist_cases": 16481,
+      "fraction": "1/2",
+      "contiguous": true,
+      "cases_sha256": "f8b81e88f98ec151d9877ecd157d5699bb317a40d7d4cfff87caa76912077ace",
+      "guard_status": "completed 0",
+      "counts": {
+        "Pass": 2958,
+        "Skip": 13523
+      },
+      "result": "match"
+    },
+    "rp2-2": {
+      "caselist_cases": 16481,
+      "fraction": "2/2",
+      "contiguous": true,
+      "cases_sha256": "e44cf64bab941d9edc7329ca1a88deb5b1556c3c8fd97245b49c4c850d85d032",
+      "guard_status": "completed 1",
+      "counts": {
+        "Fail": 2,
+        "Pass": 3601,
+        "Skip": 12878
+      },
+      "result": "differs"
+    },
+    "rp1-1": {
+      "caselist_cases": 20375,
+      "fraction": "1/1",
+      "contiguous": true,
+      "cases_sha256": "9247ccd558eabfd1d15d3688117e674b1da387a8749e5e843ce824fabe4bdeb5",
+      "guard_status": "completed 0",
+      "counts": {
+        "Pass": 10933,
+        "Skip": 9442
+      },
+      "result": "match"
+    },
+    "draw-1": {
+      "caselist_cases": 12466,
+      "fraction": "1/1",
+      "contiguous": true,
+      "cases_sha256": "e6a5f755f0beba21c9a598aa6e6ed90b5e8227841e19b9c57753a346044f7be3",
+      "guard_status": "completed 0",
+      "counts": {
+        "ExpectedFail": 6,
+        "Pass": 586,
+        "Skip": 11874
+      },
+      "result": "match"
+    }
+  },
+  "totals": {
+    "ExpectedFail": 7,
+    "Pass": 19984,
+    "Skip": 64256,
+    "Fail": 2
+  }
+}
