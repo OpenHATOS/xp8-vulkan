@@ -2558,6 +2558,9 @@ fn free_swapchain_image(state: &mut DeviceState, image_id: u64, memory_id: u64) 
     state.memories.remove(&memory_id);
 }
 
+/// The least number of images in a swapchain. It is also the most.
+const SWAPCHAIN_IMAGES: u32 = 4;
+
 unsafe extern "system-unwind" fn vkCreateSwapchainKHR(
     device: vk::Device,
     p_create_info: *const vk::SwapchainCreateInfoKHR<'_>,
@@ -2605,7 +2608,11 @@ unsafe extern "system-unwind" fn vkCreateSwapchainKHR(
     if info.image_usage.intersects(!supported_usage) {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
-    let image_count = info.min_image_count.max(2) as usize;
+    // One image is on the panel, one waits for the GPU, and the application draws
+    // one. The compositor returns an image only at a refresh, so with three
+    // images the application waits when a frame takes two refreshes. Vulkan
+    // permits more images than the application asks for.
+    let image_count = info.min_image_count.max(SWAPCHAIN_IMAGES) as usize;
     let mut state = device.state.lock_state();
     let Some(target_ref) = surface_target(info.surface.as_raw()) else {
         return vk::Result::ERROR_SURFACE_LOST_KHR;
