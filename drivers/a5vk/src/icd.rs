@@ -112,6 +112,10 @@ struct Device {
     /// destruction of a buffer must not wait for that. The next
     /// `vkCreateBuffer` removes them; a handle has one use, so the delay is safe.
     destroyed_buffers: Mutex<Vec<u64>>,
+    /// Layouts of the allocated descriptor sets with dynamic buffers. To bind a
+    /// set needs only this. An application does it for each draw, and must not
+    /// wait for the submission thread each time. Lock `state` before this.
+    dynamic_sets: Mutex<HashMap<u64, Arc<DescriptorLayout>>>,
 }
 
 /// Refuse all later use of the device, and wake every waiter.
@@ -3775,6 +3779,7 @@ fn new_device(state: DeviceState, extensions: Vec<&'static str>, timeline_semaph
         extensions,
         timeline_semaphores,
         destroyed_buffers: Mutex::new(Vec::new()),
+        dynamic_sets: Mutex::new(HashMap::new()),
     });
     device.queue.device = &mut *device as *mut Device;
     vk::Device::from_raw(handle_from_box(device))
@@ -7531,6 +7536,13 @@ unsafe extern "system-unwind" fn vkCreateDescriptorPool(
     vk::Result::SUCCESS
 }
 
+fn forget_dynamic_sets(device: &Device, sets: &[u64]) {
+    let mut dynamic = boundary::lock(&device.dynamic_sets);
+    for set in sets {
+        dynamic.remove(set);
+    }
+}
+
 unsafe extern "system-unwind" fn vkDestroyDescriptorPool(
     device: vk::Device,
     descriptor_pool: vk::DescriptorPool,
@@ -7539,6 +7551,7 @@ unsafe extern "system-unwind" fn vkDestroyDescriptorPool(
     if let Some(device) = device_from_handle(device) {
         let mut state = device.state.lock_state();
         if let Some(pool) = state.descriptor_pools.remove(&descriptor_pool.as_raw()) {
+            forget_dynamic_sets(device, &pool.sets);
             for set in pool.sets {
                 state.descriptor_sets.remove(&set);
             }
@@ -7559,6 +7572,7 @@ unsafe extern "system-unwind" fn vkResetDescriptorPool(
         return vk::Result::ERROR_UNKNOWN;
     };
     let sets = std::mem::take(&mut pool.sets);
+    forget_dynamic_sets(device, &sets);
     for set in sets {
         state.descriptor_sets.remove(&set);
     }
@@ -7616,6 +7630,9 @@ unsafe extern "system-unwind" fn vkAllocateDescriptorSets(
     let mut ids = Vec::with_capacity(sets.len());
     for set in sets {
         let id = state.next_handle();
+        if set.layout.dynamic_slots().next().is_some() {
+            boundary::lock(&device.dynamic_sets).insert(id, set.layout.clone());
+        }
         state.descriptor_sets.insert(id, set);
         ids.push(id);
     }
@@ -7641,6 +7658,7 @@ unsafe extern "system-unwind" fn vkFreeDescriptorSets(
     for i in 0..descriptor_set_count as usize {
         let raw = (*p_descriptor_sets.add(i)).as_raw();
         state.descriptor_sets.remove(&raw);
+        forget_dynamic_sets(device, &[raw]);
         if let Some(pool) = state.descriptor_pools.get_mut(&descriptor_pool.as_raw()) {
             pool.sets.retain(|&s| s != raw);
         }
@@ -8060,14 +8078,14 @@ unsafe extern "system-unwind" fn vkCmdBindDescriptorSets(
     let Some(device) = cb.device.as_ref() else {
         return;
     };
-    let state = device.state.lock_state();
+    let dynamic_sets = boundary::lock(&device.dynamic_sets);
     let mut dyc_iter = 0usize;
     let mut bound = Vec::with_capacity(descriptor_set_count as usize);
     for i in 0..descriptor_set_count as usize {
         let set_id = (*p_descriptor_sets.add(i)).as_raw();
         let mut dynamic_offsets = Vec::new();
-        if let Some(set) = state.descriptor_sets.get(&set_id) {
-            for slot in set.layout.dynamic_slots() {
+        if let Some(layout) = dynamic_sets.get(&set_id) {
+            for slot in layout.dynamic_slots() {
                 if dyc_iter < dynamic_offset_count as usize && !p_dynamic_offsets.is_null() {
                     dynamic_offsets.push((slot, *p_dynamic_offsets.add(dyc_iter)));
                     dyc_iter += 1;
@@ -8079,7 +8097,7 @@ unsafe extern "system-unwind" fn vkCmdBindDescriptorSets(
             BoundDescriptorSet { set: set_id, dynamic_offsets, inline: None },
         ));
     }
-    drop(state);
+    drop(dynamic_sets);
     if is_graphics {
         for (set, bound_set) in bound {
             cb.bound_graphics_sets.insert(set, bound_set);
@@ -16622,6 +16640,72 @@ mod panic_tests {
         assert_ne!(other, buffer);
         let ids: Vec<u64> = state.lock_state().buffers.keys().copied().collect();
         assert_eq!(ids, [other.as_raw()]);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn bind_descriptor_sets_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let create_layout = proc::<vk::PFN_vkCreateDescriptorSetLayout>(c"vkCreateDescriptorSetLayout");
+        let layouts = [vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, vk::DescriptorType::UNIFORM_BUFFER].map(|ty| {
+            let binding = [vk::DescriptorSetLayoutBinding::default()
+                .descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::VERTEX)];
+            let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&binding);
+            let mut layout = vk::DescriptorSetLayout::null();
+            assert_eq!(unsafe { create_layout(device, &info, ptr::null(), &mut layout) }, vk::Result::SUCCESS);
+            layout
+        });
+        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 3 }];
+        let info = vk::DescriptorPoolCreateInfo::default().max_sets(3).pool_sizes(&sizes)
+            .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET);
+        let mut pool = vk::DescriptorPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateDescriptorPool>(c"vkCreateDescriptorPool");
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut pool) }, vk::Result::SUCCESS);
+        let wanted = [layouts[0], layouts[1], layouts[0]];
+        let info = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&wanted);
+        let mut sets = [vk::DescriptorSet::null(); 3];
+        let allocate = proc::<vk::PFN_vkAllocateDescriptorSets>(c"vkAllocateDescriptorSets");
+        assert_eq!(unsafe { allocate(device, &info, sets.as_mut_ptr()) }, vk::Result::SUCCESS);
+
+        let mut commands = vk::CommandPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateCommandPool>(c"vkCreateCommandPool");
+        let info = vk::CommandPoolCreateInfo::default();
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut commands) }, vk::Result::SUCCESS);
+        let info = vk::CommandBufferAllocateInfo::default().command_pool(commands).command_buffer_count(1);
+        let mut cb = vk::CommandBuffer::null();
+        let allocate = proc::<vk::PFN_vkAllocateCommandBuffers>(c"vkAllocateCommandBuffers");
+        assert_eq!(unsafe { allocate(device, &info, &mut cb) }, vk::Result::SUCCESS);
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        assert_eq!(unsafe { begin(cb, &vk::CommandBufferBeginInfo::default()) }, vk::Result::SUCCESS);
+
+        let owner = device_from_handle(device).unwrap();
+        let state = Arc::clone(&owner.state);
+        let held = state.lock_state();
+        let (done, bound) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let bind = proc::<vk::PFN_vkCmdBindDescriptorSets>(c"vkCmdBindDescriptorSets");
+            let offsets = [256, 512];
+            unsafe {
+                bind(cb, vk::PipelineBindPoint::GRAPHICS, vk::PipelineLayout::null(), 0,
+                    3, sets.as_ptr(), 2, offsets.as_ptr());
+            }
+            let _ = done.send(());
+        });
+        let result = bound.recv_timeout(Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkCmdBindDescriptorSets waited for the device lock");
+        // A set without a dynamic buffer takes no offset.
+        let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+        let offsets = [0, 1, 2].map(|set| recorded.bound_graphics_sets[&set].dynamic_offsets.clone());
+        assert_eq!(offsets, [vec![(0, 256)], vec![], vec![(0, 512)]]);
+
+        let free = proc::<vk::PFN_vkFreeDescriptorSets>(c"vkFreeDescriptorSets");
+        assert_eq!(unsafe { free(device, pool, 1, sets.as_ptr()) }, vk::Result::SUCCESS);
+        assert_eq!(boundary::lock(&owner.dynamic_sets).len(), 1);
+        let reset = proc::<vk::PFN_vkResetDescriptorPool>(c"vkResetDescriptorPool");
+        assert_eq!(unsafe { reset(device, pool, vk::DescriptorPoolResetFlags::empty()) }, vk::Result::SUCCESS);
+        assert!(boundary::lock(&owner.dynamic_sets).is_empty());
         destroy_device(device);
     }
 
