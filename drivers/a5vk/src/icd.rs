@@ -11,8 +11,9 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::time::{Duration, Instant};
 
 use ash::vk;
 use ash::vk::Handle as _;
@@ -155,7 +156,19 @@ trait StateLock {
 
 impl StateLock for Mutex<DeviceState> {
     fn lock_state(&self) -> MutexGuard<'_, DeviceState> {
-        let guard = self.lock().unwrap_or_else(|poison| {
+        let locked = match self.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(poison)) => Err(poison),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let _span = trace::span("vk:lock_wait");
+                LOCK_WAITERS.fetch_add(1, Ordering::SeqCst);
+                let locked = self.lock();
+                LOCK_WAITERS.fetch_sub(1, Ordering::SeqCst);
+                LOCK_HANDOVERS.fetch_add(1, Ordering::SeqCst);
+                locked
+            }
+        };
+        let guard = locked.unwrap_or_else(|poison| {
             // A panic left the state half done. The device is lost, and only
             // teardown may use the state from now on.
             self.clear_poison();
@@ -168,6 +181,38 @@ impl StateLock for Mutex<DeviceState> {
         crate::boundary::inject::hit(crate::boundary::inject::LOCK_HELD);
         guard
     }
+}
+
+/// Threads that wait for a device lock, and the waits that have ended. They
+/// count for all devices: more than one is rare, and costs only a short pause.
+static LOCK_WAITERS: AtomicUsize = AtomicUsize::new(0);
+static LOCK_HANDOVERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The longest time that `yield_to_waiters` gives a waiter to take the lock.
+const HANDOVER_LIMIT: Duration = Duration::from_micros(200);
+
+/// Let a thread that waits for the device lock have it now. The execution of a
+/// command buffer takes many milliseconds, and the application needs the lock
+/// to record the next one. The mutex is not fair: without the pause, this
+/// thread would take the lock again before the waiter wakes.
+///
+/// Call it only between two commands. The application cannot change what a
+/// pending command buffer uses, and only the queue thread uses the draw batch
+/// and the hazard state.
+fn yield_to_waiters<'a>(
+    lock: &'a Mutex<DeviceState>,
+    state: MutexGuard<'a, DeviceState>,
+) -> MutexGuard<'a, DeviceState> {
+    if LOCK_WAITERS.load(Ordering::SeqCst) == 0 {
+        return state;
+    }
+    let handovers = LOCK_HANDOVERS.load(Ordering::SeqCst);
+    drop(state);
+    let start = Instant::now();
+    while LOCK_HANDOVERS.load(Ordering::SeqCst) == handovers && start.elapsed() < HANDOVER_LIMIT {
+        std::thread::yield_now();
+    }
+    lock.lock_state()
 }
 
 struct DeviceState {
@@ -12626,6 +12671,10 @@ fn execute_submissions(
         for ops in commands {
             state.active_occlusion_query = None;
             for op in ops {
+                if settings::get().async_submit {
+                    state = yield_to_waiters(state_lock, state);
+                    if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
+                }
                 if !stays_in_draw_batch(&op, settings::get()) {
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
@@ -16470,10 +16519,32 @@ mod panic_tests {
     }
 
     #[test]
+    fn a_waiter_gets_the_lock_between_two_commands() {
+        let device = device_without_gpu();
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
+        let mut held = state.lock_state();
+        let (done, created) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _ = done.send(create_buffer(device).is_ok());
+        });
+        // As the queue thread does: never give the lock up for another reason.
+        let start = Instant::now();
+        let mut result = None;
+        while result.is_none() && start.elapsed() < Duration::from_secs(5) {
+            held = yield_to_waiters(&state, held);
+            result = created.try_recv().ok();
+        }
+        drop(held);
+        thread.join().unwrap();
+        assert_eq!(result, Some(true), "the waiter did not get the lock");
+        destroy_device(device);
+    }
+
+    #[test]
     fn destroy_buffer_does_not_wait_for_the_device_lock() {
         let device = device_without_gpu();
         let buffer = create_buffer(device).unwrap();
-        let state = Arc::clone(&unsafe { device_from_handle(device) }.unwrap().state);
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
         let held = state.lock_state();
         let (done, destroyed) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
