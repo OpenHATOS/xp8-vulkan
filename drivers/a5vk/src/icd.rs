@@ -3819,6 +3819,7 @@ unsafe extern "system-unwind" fn vkDestroyBuffer(
     buffer: vk::Buffer,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:DestroyBuffer");
     if let Some(device) = device_from_handle(device) {
         device.state.lock_state().buffers.remove(&buffer.as_raw());
     }
@@ -3964,11 +3965,15 @@ unsafe extern "system-unwind" fn vkFreeMemory(
     memory: vk::DeviceMemory,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:FreeMemory");
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock_state();
-    state.memories.remove(&memory.as_raw());
+    // The kernel can take many milliseconds to unmap and close a large GEM. Do
+    // that after the release of the device lock, which all other threads need.
+    let memory = device.state.lock_state().memories.remove(&memory.as_raw());
+    let _free_span = trace::span("free:gem");
+    drop(memory);
 }
 
 unsafe extern "system-unwind" fn vkMapMemory(
@@ -4043,6 +4048,7 @@ unsafe extern "system-unwind" fn vkBindBufferMemory(
     memory: vk::DeviceMemory,
     memory_offset: vk::DeviceSize,
 ) -> vk::Result {
+    let _entry_span = trace::span("vk:BindBufferMemory");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -4131,6 +4137,7 @@ unsafe extern "system-unwind" fn vkCreateImage(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_image: *mut vk::Image,
 ) -> vk::Result {
+    let _entry_span = trace::span("vk:CreateImage");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
@@ -4289,6 +4296,7 @@ unsafe extern "system-unwind" fn vkDestroyImage(
     image: vk::Image,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:DestroyImage");
     if let Some(device) = device_from_handle(device) {
         let mut state = device.state.lock_state();
         state.images.remove(&image.as_raw());
