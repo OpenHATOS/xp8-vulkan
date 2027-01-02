@@ -6,9 +6,9 @@
 
 Experimental. The driver runs an Iced shell and wgpu test programs on the phone. It does not pass the Vulkan conformance suite, and it is not yet fast enough for 3D games. See [`docs/a5vk-cts-findings.md`](docs/a5vk-cts-findings.md) and the [30 fps design](docs/superpowers/specs/2026-12-21-a5vk-openbuild-30fps-design.md).
 
-Conformance: all blocks of the must-pass list (3,214,543 cases) had a result on 2026-12-23, over several driver builds. Some cases fail or are skipped, and a second run with one build was not complete on that day; see [#9](https://github.com/OpenHATOS/xp8-vulkan/issues/9).
+Conformance: the full must-pass list (3,214,543 cases) ran once, over several driver builds. All 147,794 cases that were not skipped then ran on one build on 2026-12-23: 147,577 pass, 143 skip, 50 give a warning, and 24 are known failures ([record](docs/evidence/vulkan-gpu/phone-20261223/README.md)). The window-system cases ([#21](https://github.com/OpenHATOS/xp8-vulkan/issues/21)) and the separate compiler worker ([#23](https://github.com/OpenHATOS/xp8-vulkan/issues/23)) are not covered. The groups for later changes ran on 2027-01-01 ([record](docs/evidence/vulkan-gpu/phone-20270101/README.md)).
 
-Current work: make a 3D game playable at 30 fps. The last measurement of the game is old: a median frame of about 273 ms (3.6 fps) at native resolution in a quiet window with no mesh work, on release 0.1.0 on 2026-12-22 ([#24](https://github.com/OpenHATOS/xp8-vulkan/issues/24)). Much driver work came after it; [#123](https://github.com/OpenHATOS/xp8-vulkan/issues/123) tracks a new measurement.
+Current work: make a 3D game playable at 30 fps. On 2027-01-01 the median frame of the game in a standing scene at 1080×1920 was 284 ms and 286 ms with release 0.1.0, and 157 ms to 158 ms with a build of `main` ([record](docs/evidence/vulkan-gpu/phone-20270101/README.md)). The [1.0 plan](docs/superpowers/plans/2027-01-01-a5vk-1.0-openbuild-30fps.md) has the order of work.
 
 - [Design](docs/superpowers/specs/2026-12-21-a5vk-openbuild-30fps-design.md): goals, measurements and the ordered list of work. [#24](https://github.com/OpenHATOS/xp8-vulkan/issues/24) has the current order.
 - [Survey of comparable drivers](docs/a5vk-comparable-drivers.md): what Mesa's Freedreno, Turnip, v3dv and PanVK do, and what a5vk adopts.
