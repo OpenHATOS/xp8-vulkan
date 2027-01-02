@@ -737,17 +737,11 @@ fn emit_const_user(
     }
     let dwords = values.len() as u32;
     let units = dwords.div_ceil(4);
-    let mut payload = Vec::with_capacity(3 + dwords as usize);
-    payload.push(
-        (base_vec4 & 0x3fff)
-            | ((SS4_DIRECT & 0x3) << 16)
-            | ((block & 0xf) << 18)
-            | ((units & 0x3ff) << 22),
-    );
-    payload.push(ST4_CONSTANTS);
-    payload.push(0);
-    payload.extend_from_slice(values);
-    b.emit_pkt7(CP_LOAD_STATE4, &payload)
+    let header = (base_vec4 & 0x3fff)
+        | ((SS4_DIRECT & 0x3) << 16)
+        | ((block & 0xf) << 18)
+        | ((units & 0x3ff) << 22);
+    b.emit_pkt7_parts(CP_LOAD_STATE4, &[&[header, ST4_CONSTANTS, 0], values])
 }
 
 fn emit_stage_consts(
@@ -849,32 +843,16 @@ fn emit_stage_textures(
     samplers: &[[u32; 4]],
 ) -> Result<(), Pm4Error> {
     if !samplers.is_empty() {
-        let mut payload = Vec::with_capacity(3 + samplers.len() * 4);
-        payload.push(
-            ((SS4_DIRECT & 0x3) << 16)
-                | ((block & 0xf) << 18)
-                | ((samplers.len() as u32 & 0x3ff) << 22),
-        );
-        payload.push(ST4_SHADER);
-        payload.push(0);
-        for words in samplers {
-            payload.extend_from_slice(words);
-        }
-        b.emit_pkt7(CP_LOAD_STATE4, &payload)?;
+        let header = ((SS4_DIRECT & 0x3) << 16)
+            | ((block & 0xf) << 18)
+            | ((samplers.len() as u32 & 0x3ff) << 22);
+        b.emit_pkt7_parts(CP_LOAD_STATE4, &[&[header, ST4_SHADER, 0], samplers.as_flattened()])?;
     }
     if !textures.is_empty() {
-        let mut payload = Vec::with_capacity(3 + textures.len() * 12);
-        payload.push(
-            ((SS4_DIRECT & 0x3) << 16)
-                | ((block & 0xf) << 18)
-                | ((textures.len() as u32 & 0x3ff) << 22),
-        );
-        payload.push(ST4_CONSTANTS);
-        payload.push(0);
-        for words in textures {
-            payload.extend_from_slice(words);
-        }
-        b.emit_pkt7(CP_LOAD_STATE4, &payload)?;
+        let header = ((SS4_DIRECT & 0x3) << 16)
+            | ((block & 0xf) << 18)
+            | ((textures.len() as u32 & 0x3ff) << 22);
+        b.emit_pkt7_parts(CP_LOAD_STATE4, &[&[header, ST4_CONSTANTS, 0], textures.as_flattened()])?;
     }
     let count = textures.len().max(samplers.len()) as u32;
     emit_reg(b, count_reg, count)

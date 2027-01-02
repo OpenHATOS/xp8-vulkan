@@ -245,7 +245,7 @@ struct DeviceState {
     descriptor_pools: HashMap<u64, DescriptorPool>,
     descriptor_sets: HashMap<u64, DescriptorSet>,
     pipelines: HashMap<u64, ComputePipeline>,
-    graphics_pipelines: HashMap<u64, GraphicsPipeline>,
+    graphics_pipelines: HashMap<u64, Arc<GraphicsPipeline>>,
     /// Internal full-target pipelines (one per clear colour) that clear 8-bit
     /// colour attachments on the GPU, and the shared vertex shader.
     clear_pipelines: HashMap<(ClearPipelineKey, u32), u64>,
@@ -509,7 +509,6 @@ fn stencil_face_from_vk(face: vk::StencilOpState) -> StencilFaceState {
     }
 }
 
-#[derive(Clone)]
 struct GraphicsPipeline {
     vs: Arc<PipelineShader>,
     fs: Arc<PipelineShader>,
@@ -803,6 +802,8 @@ struct CommandBuffer {
     recording_error: Option<vk::Result>,
     bound_pipeline: Option<u64>,
     bound_graphics_pipeline: Option<u64>,
+    /// What the last draw looked up in the device state.
+    draw_lookup: DrawLookup,
     bound_vertex_buffers: HashMap<u32, (u64, u64)>,
     bound_index_buffer: Option<BoundIndexBuffer>,
     render_image: Option<u64>,
@@ -828,6 +829,40 @@ struct CommandBuffer {
     /// From `vkCmdSetDepthBias`. The pipeline has the `enabled` state.
     depth_bias: DepthBias,
     ops: Vec<CommandOp>,
+}
+
+/// The pipeline and the size of the target of the last recorded draw. Most
+/// draws use the same as the one before, and must not wait for the submission
+/// thread to look them up again. A handle has one use, and neither object
+/// changes, so an entry stays correct while its handle matches.
+#[derive(Default)]
+struct DrawLookup {
+    pipeline: Option<(u64, Arc<GraphicsPipeline>)>,
+    extent: Option<(u64, (u32, u32))>,
+}
+
+impl DrawLookup {
+    /// `None` if the pipeline does not exist.
+    fn get(
+        &mut self,
+        device: &Device,
+        pipeline: u64,
+        target: Option<u64>,
+    ) -> Option<(Arc<GraphicsPipeline>, Option<(u32, u32)>)> {
+        let known = self.pipeline.as_ref().is_some_and(|(id, _)| *id == pipeline)
+            && target.is_none_or(|target| self.extent.is_some_and(|(id, _)| id == target));
+        if !known {
+            let state = device.state.lock_state();
+            self.pipeline = state.graphics_pipelines.get(&pipeline).map(|found| (pipeline, found.clone()));
+            self.extent = target.and_then(|id| {
+                let extent = state.images.get(&id)?.extent;
+                Some((id, (extent.width, extent.height)))
+            });
+        }
+        let (_, found) = self.pipeline.as_ref()?;
+        let extent = target.and(self.extent).map(|(_, extent)| extent);
+        Some((found.clone(), extent))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -885,6 +920,7 @@ impl CommandBuffer {
         self.recording_error = None;
         self.bound_pipeline = None;
         self.bound_graphics_pipeline = None;
+        self.draw_lookup = DrawLookup::default();
         self.bound_vertex_buffers.clear();
         self.bound_index_buffer = None;
         self.render_image = None;
@@ -3534,6 +3570,31 @@ fn write_gem_mapped(gem: &Gem, words: &[u32], mapping: Option<&MappedGem>) -> st
     }
     drop(temporary);
     let _ = gem.device().gem_cpu_fini(gem.handle());
+    Ok(())
+}
+
+/// Write to a buffer that stays mapped. `first` is the first write since the GPU
+/// used the buffer: the kernel then reports an error if it still does. The
+/// memory is write combined, so the kernel has no cache to clean, and the two
+/// calls for each of the other writes would do nothing.
+fn write_batch_gem(
+    gem: &Gem,
+    words: &[u32],
+    offset: u64,
+    mapping: Option<&MappedGem>,
+    first: bool,
+) -> std::io::Result<()> {
+    let bytes_len = std::mem::size_of_val(words);
+    let inside = offset.checked_add(bytes_len as u64).is_some_and(|end| end <= gem.size());
+    let Some(mapping) = mapping.filter(|_| !first && inside) else {
+        return write_gem_mapped_at(gem, words, offset, mapping);
+    };
+    // SAFETY: the mapping covers the whole buffer, and the range is inside it.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            words.as_ptr().cast::<u8>(), mapping.as_ptr().add(offset as usize), bytes_len,
+        );
+    }
     Ok(())
 }
 
@@ -6338,7 +6399,7 @@ unsafe fn create_single_graphics_pipeline(
     let id = state.next_handle();
     state.graphics_pipelines.insert(
         id,
-        GraphicsPipeline {
+        Arc::new(GraphicsPipeline {
             vs: PipelineShader::new(vs),
             fs: PipelineShader::new(fs),
             vs_bindings,
@@ -6365,7 +6426,7 @@ unsafe fn create_single_graphics_pipeline(
             dynamic_scissor,
             dynamic_blend_constants,
             discard: discard || !writes_position,
-        },
+        }),
     );
     Ok(vk::Pipeline::from_raw(id))
 }
@@ -6412,8 +6473,8 @@ fn push_graphics_draw(
     let Some(device) = (unsafe { cb.device.as_ref() }) else {
         return;
     };
-    let state = device.state.lock_state();
-    let Some(gp) = state.graphics_pipelines.get(&pipeline) else {
+    let extent_id = if image != 0 { Some(image) } else { cb.render_depth };
+    let Some((gp, image_extent)) = cb.draw_lookup.get(device, pipeline, extent_id) else {
         return;
     };
     let default_vp = gp.default_viewport;
@@ -6423,12 +6484,7 @@ fn push_graphics_draw(
     let default_blend_constants = gp.blend_constants;
     let stencil_state = cb.stencil_values.apply(gp.stencil_state, gp.stencil_dynamic);
     let depth_bias = cb.depth_bias.for_pipeline(gp.depth_bias, gp.dynamic_depth_bias);
-    let extent_id = if image != 0 { Some(image) } else { cb.render_depth };
-    let image_extent = extent_id
-        .and_then(|id| state.images.get(&id))
-        .map(|img| (img.extent.width, img.extent.height))
-        .or(cb.render_extent);
-    drop(state);
+    let image_extent = image_extent.or(cb.render_extent);
     // Pipeline-baked state always wins over whatever the command buffer last
     // set; the command buffer value only applies to dynamic state (or when the
     // pipeline has neither a static value nor declares it dynamic).
@@ -7858,6 +7914,7 @@ unsafe extern "system-unwind" fn vkAllocateCommandBuffers(
             state: CommandBufferState::Initial,
             bound_pipeline: None,
             bound_graphics_pipeline: None,
+            draw_lookup: DrawLookup::default(),
             bound_vertex_buffers: HashMap::new(),
             bound_index_buffer: None,
             render_image: None,
@@ -8611,7 +8668,7 @@ fn append_draw_to_batch(
         return append_draw_to_batch(state, msm, stream, reuse_draw_bos);
     }
     let offset = state.draw_batch.offset;
-    write_gem_mapped_at(&commands.gem, stream, offset, commands.mapping.as_ref())
+    write_batch_gem(&commands.gem, stream, offset, commands.mapping.as_ref(), offset == 0)
         .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     state.draw_batch.offset += stream_bytes;
     let idx = submit_bo_map(
@@ -10617,7 +10674,8 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     } else {
         1
     };
-    write_gem_mapped(flush_gem, &[0u32; 12][..init_words], completion.mapping.as_ref())
+    let first = state.draw_batch.cmds.is_empty();
+    write_batch_gem(flush_gem, &[0u32; 12][..init_words], 0, completion.mapping.as_ref(), first)
         .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     let prelude = transfer::emit_cache_barrier(hazards.action, flush_iova, 1)
         .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
@@ -12064,7 +12122,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
     let id = state.next_handle();
     state.graphics_pipelines.insert(
         id,
-        GraphicsPipeline {
+        Arc::new(GraphicsPipeline {
             vs,
             fs: PipelineShader::new(fs),
             vs_bindings: Vec::new(),
@@ -12091,7 +12149,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             dynamic_blend_constants: false,
             dynamic_depth_bias: false,
             discard: false,
-        },
+        }),
     );
     state.clear_pipelines.insert((key, samples), id);
     Ok(id)
@@ -14703,6 +14761,7 @@ mod tests {
             state: CommandBufferState::Recording,
             bound_pipeline: None,
             bound_graphics_pipeline: None,
+            draw_lookup: DrawLookup::default(),
             bound_compute_sets: HashMap::new(),
             push_constants: None,
             bound_graphics_sets: HashMap::new(),
@@ -16652,6 +16711,128 @@ mod panic_tests {
         assert_eq!(unsafe { reset(device, pool, vk::DescriptorPoolResetFlags::empty()) }, vk::Result::SUCCESS);
         assert!(boundary::lock(&owner.dynamic_sets).is_empty());
         destroy_device(device);
+    }
+
+    fn add_graphics_pipeline(state: &mut DeviceState, blend: f32) -> u64 {
+        let shader = || PipelineShader::new(crate::compute::tests::shader());
+        let id = state.next_handle();
+        state.graphics_pipelines.insert(id, Arc::new(GraphicsPipeline {
+            vs: shader(),
+            fs: shader(),
+            vs_bindings: Vec::new(),
+            fs_bindings: Vec::new(),
+            vertex_bindings: Vec::new(),
+            vertex_attributes: Vec::new(),
+            topology: 0,
+            primitive_restart: false,
+            cull_front: false,
+            cull_back: false,
+            front_cw: false,
+            color_outputs: Vec::new(),
+            coverage: Coverage::default(),
+            blend_constants: [blend; 4],
+            depth_state: DepthState::default(),
+            stencil_state: StencilState::default(),
+            stencil_dynamic: StencilDynamicFlags::default(),
+            depth_bias: DepthBias::default(),
+            dynamic_depth_bias: false,
+            samples: 1,
+            default_viewport: None,
+            default_scissor: None,
+            dynamic_viewport: false,
+            dynamic_scissor: false,
+            dynamic_blend_constants: false,
+            discard: false,
+        }));
+        id
+    }
+
+    fn add_color_image(state: &mut DeviceState, width: u32) -> u64 {
+        let id = state.next_handle();
+        state.images.insert(id, Image {
+            image_type: vk::ImageType::TYPE_2D,
+            flags: vk::ImageCreateFlags::empty(),
+            format: vk::Format::R8G8B8A8_UNORM,
+            extent: vk::Extent3D { width, height: 8, depth: 1 },
+            mip_levels: 1,
+            array_layers: 1,
+            samples: 1,
+            _tiling: vk::ImageTiling::LINEAR,
+            _usage: vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            _bytes_per_pixel: 4,
+            row_pitch: u64::from(width) * 4,
+            size: u64::from(width) * 32,
+            layouts: LayoutTracker::new(),
+            memory: None,
+        });
+        id
+    }
+
+    /// The pipeline, scissor width and blend constant of the recorded draws.
+    fn recorded_draws(cb: &CommandBuffer) -> Vec<(u64, u32, f32)> {
+        cb.ops.iter().map(|op| match op {
+            CommandOp::Draw { pipeline, scissor, blend_constants, .. } =>
+                (*pipeline, scissor.width, blend_constants[0]),
+            _ => panic!("not a draw"),
+        }).collect()
+    }
+
+    #[test]
+    fn a_repeated_draw_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
+        let (first, second, small, large) = {
+            let mut state = state.lock_state();
+            (add_graphics_pipeline(&mut state, 0.25), add_graphics_pipeline(&mut state, 0.5),
+                add_color_image(&mut state, 16), add_color_image(&mut state, 32))
+        };
+        let cb = allocate_command_buffer(device);
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        assert_eq!(unsafe { begin(cb, &vk::CommandBufferBeginInfo::default()) }, vk::Result::SUCCESS);
+        let draw = move |pipeline: u64, image: u64| {
+            let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+            recorded.bound_graphics_pipeline = Some(pipeline);
+            recorded.render_image = Some(image);
+            let draw = proc::<vk::PFN_vkCmdDraw>(c"vkCmdDraw");
+            unsafe { draw(cb, 3, 1, 0, 0) };
+        };
+        draw(first, small);
+
+        let held = state.lock_state();
+        let (done, drawn) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            draw(first, small);
+            let _ = done.send(());
+        });
+        let result = drawn.recv_timeout(Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkCmdDraw waited for the device lock");
+
+        // A different pipeline or target is looked up again.
+        draw(second, small);
+        draw(second, large);
+        draw(first, small);
+        let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+        assert_eq!(recorded_draws(recorded), [
+            (first, 16, 0.25), (first, 16, 0.25), (second, 16, 0.5), (second, 32, 0.5), (first, 16, 0.25),
+        ]);
+        // A reset releases the pipeline.
+        recorded.reset();
+        assert!(recorded.draw_lookup.pipeline.is_none());
+        destroy_device(device);
+    }
+
+    fn allocate_command_buffer(device: vk::Device) -> vk::CommandBuffer {
+        let mut pool = vk::CommandPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateCommandPool>(c"vkCreateCommandPool");
+        let info = vk::CommandPoolCreateInfo::default();
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut pool) }, vk::Result::SUCCESS);
+        let info = vk::CommandBufferAllocateInfo::default().command_pool(pool).command_buffer_count(1);
+        let mut cb = vk::CommandBuffer::null();
+        let allocate = proc::<vk::PFN_vkAllocateCommandBuffers>(c"vkAllocateCommandBuffers");
+        assert_eq!(unsafe { allocate(device, &info, &mut cb) }, vk::Result::SUCCESS);
+        cb
     }
 
     #[test]
