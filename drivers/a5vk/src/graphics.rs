@@ -654,7 +654,8 @@ pub fn writes_position(vs: &CompiledShader) -> bool {
 }
 
 fn build_linkage(vs: &CompiledShader, fs: &CompiledShader) -> Result<Linkage, Pm4Error> {
-    let mut vars = Vec::new();
+    // Position and point size too.
+    let mut vars = Vec::with_capacity(fs.inputs.len() + 2);
     let mut varmask = [0u32; 4];
     let mut max_loc = 0u32;
 
