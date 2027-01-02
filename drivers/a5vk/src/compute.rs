@@ -662,10 +662,10 @@ pub fn emit_compute_with_descriptors_and_border(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn shader() -> CompiledShader {
+    pub(crate) fn shader() -> CompiledShader {
         CompiledShader {
             code: vec![0; 32],
             workgroup_size: [1, 1, 1],
