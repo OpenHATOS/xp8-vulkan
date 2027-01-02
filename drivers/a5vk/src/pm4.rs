@@ -149,6 +149,15 @@ impl Pm4Builder {
         Ok(())
     }
 
+    /// One packet with its data in parts that follow each other.
+    pub fn emit_pkt7_parts(&mut self, opcode: u8, parts: &[&[u32]]) -> Result<(), Pm4Error> {
+        self.dwords.push(pkt7_hdr(opcode, parts.iter().map(|part| part.len()).sum())?);
+        for part in parts {
+            self.dwords.extend_from_slice(part);
+        }
+        Ok(())
+    }
+
     pub fn emit_nop(&mut self, payload: &[u32]) -> Result<(), Pm4Error> {
         self.emit_pkt7(CP_NOP, payload)
     }
@@ -223,6 +232,14 @@ mod tests {
         assert_eq!(private_memory_bytes(512).unwrap(), 512 * 1024);
         assert!(private_memory_bytes(513).is_err());
         assert!(private_memory_bytes(512 * 256).is_err());
+    }
+
+    #[test]
+    fn a_packet_in_parts_is_the_same_as_in_one() {
+        let (mut whole, mut parts) = (Pm4Builder::new(), Pm4Builder::new());
+        whole.emit_pkt7(CP_NOP, &[1, 2, 3, 4, 5]).unwrap();
+        parts.emit_pkt7_parts(CP_NOP, &[&[1, 2, 3], &[], &[4, 5]]).unwrap();
+        assert_eq!(parts.dwords(), whole.dwords());
     }
 
     #[test]
