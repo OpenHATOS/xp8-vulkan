@@ -4535,7 +4535,7 @@ unsafe extern "system-unwind" fn vkCreateImageView(
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     }
     // Report this here. At the submission it would be a lost device.
-    if image._usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT) {
+    if only_read_as_texture(view_usage(info).unwrap_or(image._usage)) {
         match view_layers_are_encodable(image, info.view_type, base_mip, layer_count) {
             Ok(true) => {}
             Ok(false) => return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
@@ -5553,6 +5553,30 @@ fn layer_pitch_is_encodable(bytes: u64) -> bool {
     bytes & 4095 == 0 && bytes >> 12 <= 0x3fff
 }
 
+/// The usage that `VkImageViewUsageCreateInfo` selects for a view.
+///
+/// # Safety
+/// The `pNext` chain of `info` must be valid.
+unsafe fn view_usage(info: &vk::ImageViewCreateInfo<'_>) -> Option<vk::ImageUsageFlags> {
+    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    while let Some(base) = next.as_ref() {
+        if base.s_type == vk::StructureType::IMAGE_VIEW_USAGE_CREATE_INFO {
+            return Some((*next.cast::<vk::ImageViewUsageCreateInfo<'_>>()).usage);
+        }
+        next = base.p_next;
+    }
+    None
+}
+
+/// If a view has no use but to be read through a texture descriptor. A view
+/// that can also be a render target or a storage image must stay possible:
+/// these do not need the distance between the layers in a descriptor.
+fn only_read_as_texture(usage: vk::ImageUsageFlags) -> bool {
+    usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT)
+        && !usage.intersects(vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::COLOR_ATTACHMENT
+            | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
+}
+
 /// If a shader can read all layers of a view. The layers of the largest images
 /// are too far apart for the hardware. One layer is always correct.
 fn view_layers_are_encodable(
@@ -5561,6 +5585,10 @@ fn view_layers_are_encodable(
     base_mip: u32,
     layer_count: u32,
 ) -> Result<bool, vk::Result> {
+    if image.image_type == vk::ImageType::TYPE_3D && view_type != vk::ImageViewType::TYPE_3D {
+        // Only a render target. It never gets a texture descriptor.
+        return Ok(true);
+    }
     let geometry = image_geometry_of(image)?;
     let (layers, pitch) = if view_type == vk::ImageViewType::TYPE_3D {
         (geometry.mip_depth(base_mip).map_err(|_| vk::Result::ERROR_UNKNOWN)?,
@@ -16063,6 +16091,18 @@ mod tests {
         assert!(!encodable(&image, 2));
         assert!(encodable(&image, 1));
         assert!(encodable(&make_img(vk::ImageType::TYPE_2D, 2048, 2048, 1, 2), 2));
+        // Two slices of a volume of 64 MiB, as a render target.
+        assert!(encodable(&make_img(vk::ImageType::TYPE_3D, 256, 256, 256, 1), 2));
+
+        let (sampled, color) = (vk::ImageUsageFlags::SAMPLED, vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        assert!(only_read_as_texture(sampled | vk::ImageUsageFlags::TRANSFER_DST));
+        assert!(!only_read_as_texture(sampled | color));
+        assert!(!only_read_as_texture(sampled | vk::ImageUsageFlags::STORAGE));
+        assert!(!only_read_as_texture(color));
+        let mut narrowed = vk::ImageViewUsageCreateInfo::default().usage(sampled);
+        let info = vk::ImageViewCreateInfo::default();
+        assert_eq!(unsafe { view_usage(&info) }, None);
+        assert_eq!(unsafe { view_usage(&info.push_next(&mut narrowed)) }, Some(sampled));
 
         // Bevy's tonemapping LUT is a 48³ RGB9E5 sampled volume.
         let format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
