@@ -98,14 +98,19 @@ pub fn pkt7_hdr(opcode: u8, count: usize) -> Result<u32, Pm4Error> {
         | (odd_parity_bit(opcode as u32) << 23))
 }
 
+/// 4 KiB.
+const START_DWORDS: usize = 1024;
+
 #[derive(Default, Debug, Clone)]
 pub struct Pm4Builder {
     dwords: Vec<u32>,
 }
 
 impl Pm4Builder {
+    /// Most streams are the state of one draw. Start with room for it: growth
+    /// from empty took a quarter of the submission thread's time in OpenBuild.
     pub fn new() -> Self {
-        Self::default()
+        Self { dwords: Vec::with_capacity(START_DWORDS) }
     }
 
     pub fn dwords(&self) -> &[u32] {
