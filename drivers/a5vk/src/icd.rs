@@ -4606,6 +4606,14 @@ unsafe extern "system-unwind" fn vkCreateImageView(
     {
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     }
+    // Report this here. At the submission it would be a lost device.
+    if image._usage.intersects(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::INPUT_ATTACHMENT) {
+        match view_layers_are_encodable(image, info.view_type, base_mip, layer_count) {
+            Ok(true) => {}
+            Ok(false) => return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            Err(error) => return error,
+        }
+    }
     let id = state.next_handle();
     state.image_views.insert(
         id,
@@ -5611,6 +5619,30 @@ fn texture_format_info(format: vk::Format) -> Option<TextureFormatInfo> {
         .or_else(|| texel_buffer_format(format).map(|(info, _)| info))
 }
 
+/// If the distance between two layers of a texture fits in `A5XX_TEX_CONST_3`:
+/// 14 bits, in units of 4 KiB.
+fn layer_pitch_is_encodable(bytes: u64) -> bool {
+    bytes & 4095 == 0 && bytes >> 12 <= 0x3fff
+}
+
+/// If a shader can read all layers of a view. The layers of the largest images
+/// are too far apart for the hardware. One layer is always correct.
+fn view_layers_are_encodable(
+    image: &Image,
+    view_type: vk::ImageViewType,
+    base_mip: u32,
+    layer_count: u32,
+) -> Result<bool, vk::Result> {
+    let geometry = image_geometry_of(image)?;
+    let (layers, pitch) = if view_type == vk::ImageViewType::TYPE_3D {
+        (geometry.mip_depth(base_mip).map_err(|_| vk::Result::ERROR_UNKNOWN)?,
+         geometry.mip_slice_pitch(base_mip).map_err(|_| vk::Result::ERROR_UNKNOWN)?)
+    } else {
+        (layer_count, geometry.layer_stride())
+    };
+    Ok(layers == 1 || layer_pitch_is_encodable(pitch))
+}
+
 fn pack_texture_descriptor(
     image: &Image,
     view: &ImageView,
@@ -5660,8 +5692,8 @@ fn pack_texture_descriptor(
         .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
     let addr = base_addr.checked_add(offset).ok_or(vk::Result::ERROR_UNKNOWN)?;
     if addr & 0x1f != 0 || width > 0x7fff || height > 0x3fff || depth > 0x1fff
-        || row_pitch > 0x3f_ffff || layer_size >> 12 > 0x3fff
-        || ((view.layer_count > 1 || depth > 1) && layer_size & 4095 != 0)
+        || row_pitch > 0x3f_ffff
+        || ((view.layer_count > 1 || depth > 1) && !layer_pitch_is_encodable(layer_size))
     {
         return Err(vk::Result::ERROR_FEATURE_NOT_PRESENT);
     }
@@ -5696,7 +5728,11 @@ fn pack_texture_descriptor(
     if view.level_count > 1 {
         words[2] |= (transfer::image_pitch_alignment(image.format) / 64).trailing_zeros();
     }
-    words[3] = ((layer_size >> 12) as u32) & 0x3fff;
+    // The hardware does not use the pitch for one layer, so it can be too large
+    // for the field. It is then zero.
+    if layer_pitch_is_encodable(layer_size) {
+        words[3] = (layer_size >> 12) as u32;
+    }
     if transfer::is_depth_format(image.format) {
         // Keep TILE5_3 active even on small mips (width < 16), matching depth
         // attachment rendering and GPU depth uploads.
@@ -16084,6 +16120,25 @@ mod tests {
         assert_eq!(descriptor[2] >> 29, 3);
         assert_eq!(descriptor[3] & 0x3fff, 1);
         assert_eq!(descriptor[5] >> 17, 4);
+
+        // One layer of 64 MiB or more does not fit in the array pitch field. A
+        // view of one layer does not use the field.
+        for side in [4096, 8192] {
+            let image = make_img(vk::ImageType::TYPE_2D, side, side, 1, 1);
+            let view = make_view(vk::ImageViewType::TYPE_2D, 0, 1);
+            let descriptor = pack_texture_descriptor(&image, &view, 0x1000).unwrap();
+            assert_eq!(descriptor[1], side | (side << 15));
+            assert_eq!((descriptor[2] >> 7) & 0x3f_ffff, side * 4);
+            assert_eq!(descriptor[3] & 0x3fff, 0);
+            assert_eq!(descriptor[5] >> 17, 1);
+        }
+        let image = make_img(vk::ImageType::TYPE_2D, 4096, 4096, 1, 2);
+        let view = make_view(vk::ImageViewType::TYPE_2D_ARRAY, 0, 2);
+        assert!(pack_texture_descriptor(&image, &view, 0x1000).is_err());
+        let encodable = |image: &Image, layers| view_layers_are_encodable(image, view.view_type, 0, layers).unwrap();
+        assert!(!encodable(&image, 2));
+        assert!(encodable(&image, 1));
+        assert!(encodable(&make_img(vk::ImageType::TYPE_2D, 2048, 2048, 1, 2), 2));
 
         // Bevy's tonemapping LUT is a 48³ RGB9E5 sampled volume.
         let format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
