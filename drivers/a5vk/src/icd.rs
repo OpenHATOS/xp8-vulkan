@@ -10006,7 +10006,7 @@ fn resolve_stage_ubos(
         shader.ubo_ranges.iter().any(|r| r.block == slot)
             || (shader.num_ubos > 0 && slot < shader.num_ubos)
     };
-    let mut resolved = Vec::new();
+    let mut resolved = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let map = &binding.map;
         if is_push_binding(map) || map.kind != BindingKind::Ubo as u32 || !needed(map.flat_slot) {
@@ -10022,7 +10022,7 @@ fn resolve_stage_ubos(
         }
     }
     let short_copies = copy_short_ubos(state, shader, &mut resolved)?;
-    let mut uploads = Vec::new();
+    let mut uploads = Vec::with_capacity(shader.ubo_ranges.len());
     for range in &shader.ubo_ranges {
         if range.size_bytes == 0 {
             continue;
@@ -10136,7 +10136,7 @@ fn resolve_stage_textures(
     let mut result = StageTextureState {
         textures: vec![[0u32; 12]; shader.num_textures as usize],
         samplers: vec![[0u32; 4]; shader.num_samplers as usize],
-        memory_ids: Vec::new(),
+        memory_ids: Vec::with_capacity(shader.num_textures as usize),
     };
     if result.textures.is_empty() && result.samplers.is_empty() {
         return Ok(result);
@@ -10368,6 +10368,11 @@ fn execute_draw(state: &mut DeviceState, op: &CommandOp) -> Result<(), vk::Resul
     views_of(*view_mask).try_for_each(|view| execute_draw_view(state, op, view))
 }
 
+/// Room for the memory that most draws read: vertices, indices, uniforms, textures.
+const READ_BUFFERS: usize = 32;
+/// Room for the other buffers of a draw: shaders, targets and scratch memory.
+const OTHER_BUFFERS: usize = 16;
+
 fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -> Result<(), vk::Result> {
     if settings::get().debug {
         eprintln!("a5vk: execute_draw");
@@ -10420,7 +10425,9 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     }
     let mut color_targets = [None; MAX_COLOR_TARGETS];
     // Address and memory of each used target.
-    let mut color_writes = Vec::new();
+    // These lists have room from the start. To grow them for each draw took a
+    // fifth of the submission thread's time in OpenBuild.
+    let mut color_writes = Vec::with_capacity(MAX_COLOR_TARGETS);
     let (image_width, image_height, image_samples) = if *image != 0 {
         let first = [None];
         // Without views, the target is the first subresource of the image.
@@ -10505,8 +10512,8 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     };
     let msm = state.msm.clone();
 
-    let mut bound_vertex_buffers = Vec::new();
-    let mut read_mem_ids = Vec::new();
+    let mut bound_vertex_buffers = Vec::with_capacity(vertex_buffers.len());
+    let mut read_mem_ids = Vec::with_capacity(READ_BUFFERS);
     for &(binding, buffer_id, offset) in vertex_buffers {
         let Some(def) = pipeline.vertex_bindings.iter().find(|b| b.binding == binding) else {
             continue;
@@ -10732,7 +10739,7 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     drop(append_span);
     // Collect the remaining BO handles under an immutable borrow, then merge
     // them into the batch's deduplicated BO list.
-    let mut extra_bos: Vec<(u32, u32)> = Vec::new();
+    let mut extra_bos: Vec<(u32, u32)> = Vec::with_capacity(read_mem_ids.len() + OTHER_BUFFERS);
     if !job.vs_samplers.is_empty() || !job.fs_samplers.is_empty() || zero_attributes.is_some() {
         if let Some((gem, _)) = &state.border_color {
             extra_bos.push((gem.handle(), MSM_SUBMIT_BO_READ));
