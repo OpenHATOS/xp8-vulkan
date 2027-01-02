@@ -828,6 +828,8 @@ struct CommandBuffer {
     stencil_values: DynamicStencilValues,
     /// From `vkCmdSetDepthBias`. The pipeline has the `enabled` state.
     depth_bias: DepthBias,
+    /// `VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT`.
+    one_time: bool,
     ops: Vec<CommandOp>,
 }
 
@@ -884,6 +886,19 @@ impl CommandBuffer {
         }
         self.state = CommandBufferState::Executable;
         vk::Result::SUCCESS
+    }
+
+    /// The commands for a submission. The application cannot submit a one-time
+    /// buffer again, so its commands move. A copy of them, and the release of
+    /// the original, took a third of the submit in OpenBuild.
+    fn commands_to_submit(&mut self) -> Vec<CommandOp> {
+        if !self.one_time {
+            return self.ops.clone();
+        }
+        self.state = CommandBufferState::Initial;
+        // The next recording is often as long as this one.
+        let next = Vec::with_capacity(self.ops.len());
+        std::mem::replace(&mut self.ops, next)
     }
 
     /// Select the attachments of the next subpass.
@@ -7980,6 +7995,7 @@ unsafe extern "system-unwind" fn vkAllocateCommandBuffers(
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             depth_bias: DepthBias::default(),
+            one_time: false,
             ops: Vec::new(),
             recording_error: None,
         });
@@ -8037,6 +8053,7 @@ unsafe extern "system-unwind" fn vkBeginCommandBuffer(
     }
     let begin = &*p_begin_info;
     cb.reset();
+    cb.one_time = begin.flags.contains(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
     if cb.level == vk::CommandBufferLevel::SECONDARY && !begin.p_inheritance_info.is_null() {
         let inheritance = &*begin.p_inheritance_info;
         if begin.flags.contains(vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE) {
@@ -12691,6 +12708,7 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
     if submissions.try_reserve_exact(submit_count as usize).is_err() {
         return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
     }
+    let mut command_buffers = Vec::new();
     let mut defer = settings::get().async_submit || device.executor.busy();
     if let Err(error) = device.sync.validate_fence(fence.as_raw()) { return error; }
     for i in 0..submit_count as usize {
@@ -12713,7 +12731,8 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
             return vk::Result::ERROR_UNKNOWN;
         }
         let mut commands = Vec::new();
-        if commands.try_reserve_exact(submit.command_buffer_count as usize).is_err() {
+        let count = submit.command_buffer_count as usize;
+        if commands.try_reserve_exact(count).is_err() || command_buffers.try_reserve(count).is_err() {
             return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
         }
         for j in 0..submit.command_buffer_count as usize {
@@ -12725,9 +12744,16 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
                 return vk::Result::ERROR_UNKNOWN;
             }
             defer |= cb.ops.iter().any(|op| matches!(op, CommandOp::WaitEvents(_)));
-            commands.push(cb.ops.clone());
+            command_buffers.push((i, handle));
         }
         submissions.push(QueuedSubmission { semaphores, commands });
+    }
+    // Only now: an error above must leave every command buffer as it was.
+    for (submission, handle) in command_buffers {
+        let Some(cb) = command_buffer_from_handle(handle) else {
+            return vk::Result::ERROR_UNKNOWN;
+        };
+        submissions[submission].commands.push(cb.commands_to_submit());
     }
     let fence_id = fence.as_raw();
     if defer {
@@ -14820,6 +14846,7 @@ mod tests {
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             depth_bias: DepthBias::default(),
+            one_time: false,
             ops: Vec::new(),
             recording_error: None,
         })
@@ -16875,6 +16902,39 @@ mod panic_tests {
         // A reset releases the pipeline.
         recorded.reset();
         assert!(recorded.draw_lookup.pipeline.is_none());
+        destroy_device(device);
+    }
+
+    #[test]
+    fn a_one_time_command_buffer_moves_its_commands() {
+        let device = device_without_gpu();
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        let end = proc::<vk::PFN_vkEndCommandBuffer>(c"vkEndCommandBuffer");
+        let set_event = proc::<vk::PFN_vkCmdSetEvent>(c"vkCmdSetEvent");
+        for (flags, moves) in [
+            (vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT, true),
+            (vk::CommandBufferUsageFlags::empty(), false),
+        ] {
+            let cb = allocate_command_buffer(device);
+            let info = vk::CommandBufferBeginInfo::default().flags(flags);
+            unsafe {
+                assert_eq!(begin(cb, &info), vk::Result::SUCCESS);
+                set_event(cb, vk::Event::from_raw(7), vk::PipelineStageFlags::ALL_COMMANDS);
+                assert_eq!(end(cb), vk::Result::SUCCESS);
+            }
+            let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+            let start = recorded.ops.as_ptr();
+            let submitted = recorded.commands_to_submit();
+            assert!(matches!(submitted[..], [CommandOp::SetEvent(7)]));
+            assert_eq!(submitted.as_ptr() == start, moves);
+            assert_eq!(recorded.ops.is_empty(), moves);
+            assert_eq!(recorded.state == CommandBufferState::Executable, !moves);
+            // It can record again.
+            unsafe {
+                assert_eq!(begin(cb, &info), vk::Result::SUCCESS);
+                assert_eq!(end(cb), vk::Result::SUCCESS);
+            }
+        }
         destroy_device(device);
     }
 
