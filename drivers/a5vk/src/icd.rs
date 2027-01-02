@@ -11,8 +11,9 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, CStr, CString};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, TryLockError};
+use std::time::{Duration, Instant};
 
 use ash::vk;
 use ash::vk::Handle as _;
@@ -106,6 +107,15 @@ struct Device {
     extensions: Vec<&'static str>,
     /// The application enabled the `timelineSemaphore` feature.
     timeline_semaphores: bool,
+    /// Destroyed buffers that are still in `DeviceState::buffers`. The submission
+    /// thread holds the device lock while it executes a command buffer, and the
+    /// destruction of a buffer must not wait for that. The next
+    /// `vkCreateBuffer` removes them; a handle has one use, so the delay is safe.
+    destroyed_buffers: Mutex<Vec<u64>>,
+    /// Layouts of the allocated descriptor sets with dynamic buffers. To bind a
+    /// set needs only this. An application does it for each draw, and must not
+    /// wait for the submission thread each time. Lock `state` before this.
+    dynamic_sets: Mutex<HashMap<u64, Arc<DescriptorLayout>>>,
 }
 
 /// Refuse all later use of the device, and wake every waiter.
@@ -150,7 +160,19 @@ trait StateLock {
 
 impl StateLock for Mutex<DeviceState> {
     fn lock_state(&self) -> MutexGuard<'_, DeviceState> {
-        let guard = self.lock().unwrap_or_else(|poison| {
+        let locked = match self.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(std::sync::TryLockError::Poisoned(poison)) => Err(poison),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                let _span = trace::span("vk:lock_wait");
+                LOCK_WAITERS.fetch_add(1, Ordering::SeqCst);
+                let locked = self.lock();
+                LOCK_WAITERS.fetch_sub(1, Ordering::SeqCst);
+                LOCK_HANDOVERS.fetch_add(1, Ordering::SeqCst);
+                locked
+            }
+        };
+        let guard = locked.unwrap_or_else(|poison| {
             // A panic left the state half done. The device is lost, and only
             // teardown may use the state from now on.
             self.clear_poison();
@@ -163,6 +185,38 @@ impl StateLock for Mutex<DeviceState> {
         crate::boundary::inject::hit(crate::boundary::inject::LOCK_HELD);
         guard
     }
+}
+
+/// Threads that wait for a device lock, and the waits that have ended. They
+/// count for all devices: more than one is rare, and costs only a short pause.
+static LOCK_WAITERS: AtomicUsize = AtomicUsize::new(0);
+static LOCK_HANDOVERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The longest time that `yield_to_waiters` gives a waiter to take the lock.
+const HANDOVER_LIMIT: Duration = Duration::from_micros(200);
+
+/// Let a thread that waits for the device lock have it now. The execution of a
+/// command buffer takes many milliseconds, and the application needs the lock
+/// to record the next one. The mutex is not fair: without the pause, this
+/// thread would take the lock again before the waiter wakes.
+///
+/// Call it only between two commands. The application cannot change what a
+/// pending command buffer uses, and only the queue thread uses the draw batch
+/// and the hazard state.
+fn yield_to_waiters<'a>(
+    lock: &'a Mutex<DeviceState>,
+    state: MutexGuard<'a, DeviceState>,
+) -> MutexGuard<'a, DeviceState> {
+    if LOCK_WAITERS.load(Ordering::SeqCst) == 0 {
+        return state;
+    }
+    let handovers = LOCK_HANDOVERS.load(Ordering::SeqCst);
+    drop(state);
+    let start = Instant::now();
+    while LOCK_HANDOVERS.load(Ordering::SeqCst) == handovers && start.elapsed() < HANDOVER_LIMIT {
+        std::thread::yield_now();
+    }
+    lock.lock_state()
 }
 
 struct DeviceState {
@@ -191,7 +245,7 @@ struct DeviceState {
     descriptor_pools: HashMap<u64, DescriptorPool>,
     descriptor_sets: HashMap<u64, DescriptorSet>,
     pipelines: HashMap<u64, ComputePipeline>,
-    graphics_pipelines: HashMap<u64, GraphicsPipeline>,
+    graphics_pipelines: HashMap<u64, Arc<GraphicsPipeline>>,
     /// Internal full-target pipelines (one per clear colour) that clear 8-bit
     /// colour attachments on the GPU, and the shared vertex shader.
     clear_pipelines: HashMap<(ClearPipelineKey, u32), u64>,
@@ -455,7 +509,6 @@ fn stencil_face_from_vk(face: vk::StencilOpState) -> StencilFaceState {
     }
 }
 
-#[derive(Clone)]
 struct GraphicsPipeline {
     vs: Arc<PipelineShader>,
     fs: Arc<PipelineShader>,
@@ -749,6 +802,8 @@ struct CommandBuffer {
     recording_error: Option<vk::Result>,
     bound_pipeline: Option<u64>,
     bound_graphics_pipeline: Option<u64>,
+    /// What the last draw looked up in the device state.
+    draw_lookup: DrawLookup,
     bound_vertex_buffers: HashMap<u32, (u64, u64)>,
     bound_index_buffer: Option<BoundIndexBuffer>,
     render_image: Option<u64>,
@@ -773,7 +828,43 @@ struct CommandBuffer {
     stencil_values: DynamicStencilValues,
     /// From `vkCmdSetDepthBias`. The pipeline has the `enabled` state.
     depth_bias: DepthBias,
+    /// `VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT`.
+    one_time: bool,
     ops: Vec<CommandOp>,
+}
+
+/// The pipeline and the size of the target of the last recorded draw. Most
+/// draws use the same as the one before, and must not wait for the submission
+/// thread to look them up again. A handle has one use, and neither object
+/// changes, so an entry stays correct while its handle matches.
+#[derive(Default)]
+struct DrawLookup {
+    pipeline: Option<(u64, Arc<GraphicsPipeline>)>,
+    extent: Option<(u64, (u32, u32))>,
+}
+
+impl DrawLookup {
+    /// `None` if the pipeline does not exist.
+    fn get(
+        &mut self,
+        device: &Device,
+        pipeline: u64,
+        target: Option<u64>,
+    ) -> Option<(Arc<GraphicsPipeline>, Option<(u32, u32)>)> {
+        let known = self.pipeline.as_ref().is_some_and(|(id, _)| *id == pipeline)
+            && target.is_none_or(|target| self.extent.is_some_and(|(id, _)| id == target));
+        if !known {
+            let state = device.state.lock_state();
+            self.pipeline = state.graphics_pipelines.get(&pipeline).map(|found| (pipeline, found.clone()));
+            self.extent = target.and_then(|id| {
+                let extent = state.images.get(&id)?.extent;
+                Some((id, (extent.width, extent.height)))
+            });
+        }
+        let (_, found) = self.pipeline.as_ref()?;
+        let extent = target.and(self.extent).map(|(_, extent)| extent);
+        Some((found.clone(), extent))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -795,6 +886,19 @@ impl CommandBuffer {
         }
         self.state = CommandBufferState::Executable;
         vk::Result::SUCCESS
+    }
+
+    /// The commands for a submission. The application cannot submit a one-time
+    /// buffer again, so its commands move. A copy of them, and the release of
+    /// the original, took a third of the submit in OpenBuild.
+    fn commands_to_submit(&mut self) -> Vec<CommandOp> {
+        if !self.one_time {
+            return self.ops.clone();
+        }
+        self.state = CommandBufferState::Initial;
+        // The next recording is often as long as this one.
+        let next = Vec::with_capacity(self.ops.len());
+        std::mem::replace(&mut self.ops, next)
     }
 
     /// Select the attachments of the next subpass.
@@ -831,6 +935,7 @@ impl CommandBuffer {
         self.recording_error = None;
         self.bound_pipeline = None;
         self.bound_graphics_pipeline = None;
+        self.draw_lookup = DrawLookup::default();
         self.bound_vertex_buffers.clear();
         self.bound_index_buffer = None;
         self.render_image = None;
@@ -2553,6 +2658,9 @@ fn free_swapchain_image(state: &mut DeviceState, image_id: u64, memory_id: u64) 
     state.memories.remove(&memory_id);
 }
 
+/// The least number of images in a swapchain. It is also the most.
+const SWAPCHAIN_IMAGES: u32 = 4;
+
 unsafe extern "system-unwind" fn vkCreateSwapchainKHR(
     device: vk::Device,
     p_create_info: *const vk::SwapchainCreateInfoKHR<'_>,
@@ -2600,7 +2708,11 @@ unsafe extern "system-unwind" fn vkCreateSwapchainKHR(
     if info.image_usage.intersects(!supported_usage) {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     }
-    let image_count = info.min_image_count.max(2) as usize;
+    // One image is on the panel, one waits for the GPU, and the application draws
+    // one. The compositor returns an image only at a refresh, so with three
+    // images the application waits when a frame takes two refreshes. Vulkan
+    // permits more images than the application asks for.
+    let image_count = info.min_image_count.max(SWAPCHAIN_IMAGES) as usize;
     let mut state = device.state.lock_state();
     let Some(target_ref) = surface_target(info.surface.as_raw()) else {
         return vk::Result::ERROR_SURFACE_LOST_KHR;
@@ -3476,6 +3588,31 @@ fn write_gem_mapped(gem: &Gem, words: &[u32], mapping: Option<&MappedGem>) -> st
     Ok(())
 }
 
+/// Write to a buffer that stays mapped. `first` is the first write since the GPU
+/// used the buffer: the kernel then reports an error if it still does. The
+/// memory is write combined, so the kernel has no cache to clean, and the two
+/// calls for each of the other writes would do nothing.
+fn write_batch_gem(
+    gem: &Gem,
+    words: &[u32],
+    offset: u64,
+    mapping: Option<&MappedGem>,
+    first: bool,
+) -> std::io::Result<()> {
+    let bytes_len = std::mem::size_of_val(words);
+    let inside = offset.checked_add(bytes_len as u64).is_some_and(|end| end <= gem.size());
+    let Some(mapping) = mapping.filter(|_| !first && inside) else {
+        return write_gem_mapped_at(gem, words, offset, mapping);
+    };
+    // SAFETY: the mapping covers the whole buffer, and the range is inside it.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            words.as_ptr().cast::<u8>(), mapping.as_ptr().add(offset as usize), bytes_len,
+        );
+    }
+    Ok(())
+}
+
 /// Like [`write_gem_mapped`] but writes at a byte offset into the GEM, so a
 /// single reused command BO can hold several batched draw streams.
 fn write_gem_mapped_at(
@@ -3717,6 +3854,8 @@ fn new_device(state: DeviceState, extensions: Vec<&'static str>, timeline_semaph
         queue,
         extensions,
         timeline_semaphores,
+        destroyed_buffers: Mutex::new(Vec::new()),
+        dynamic_sets: Mutex::new(HashMap::new()),
     });
     device.queue.device = &mut *device as *mut Device;
     vk::Device::from_raw(handle_from_box(device))
@@ -3803,6 +3942,9 @@ unsafe extern "system-unwind" fn vkCreateBuffer(
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
     let mut state = device.state.lock_state();
+    for id in boundary::lock(&device.destroyed_buffers).drain(..) {
+        state.buffers.remove(&id);
+    }
     let buffer = Buffer {
         size: info.size,
         _usage: info.usage,
@@ -3819,8 +3961,12 @@ unsafe extern "system-unwind" fn vkDestroyBuffer(
     buffer: vk::Buffer,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:DestroyBuffer");
+    if buffer == vk::Buffer::null() {
+        return;
+    }
     if let Some(device) = device_from_handle(device) {
-        device.state.lock_state().buffers.remove(&buffer.as_raw());
+        boundary::lock(&device.destroyed_buffers).push(buffer.as_raw());
     }
 }
 
@@ -3964,11 +4110,15 @@ unsafe extern "system-unwind" fn vkFreeMemory(
     memory: vk::DeviceMemory,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:FreeMemory");
     let Some(device) = device_from_handle(device) else {
         return;
     };
-    let mut state = device.state.lock_state();
-    state.memories.remove(&memory.as_raw());
+    // The kernel can take many milliseconds to unmap and close a large GEM. Do
+    // that after the release of the device lock, which all other threads need.
+    let memory = device.state.lock_state().memories.remove(&memory.as_raw());
+    let _free_span = trace::span("vk:FreeMemory_close");
+    drop(memory);
 }
 
 unsafe extern "system-unwind" fn vkMapMemory(
@@ -4043,6 +4193,7 @@ unsafe extern "system-unwind" fn vkBindBufferMemory(
     memory: vk::DeviceMemory,
     memory_offset: vk::DeviceSize,
 ) -> vk::Result {
+    let _entry_span = trace::span("vk:BindBufferMemory");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
@@ -4131,6 +4282,7 @@ unsafe extern "system-unwind" fn vkCreateImage(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
     p_image: *mut vk::Image,
 ) -> vk::Result {
+    let _entry_span = trace::span("vk:CreateImage");
     let Some(device) = device_from_handle(device) else {
         return vk::Result::ERROR_DEVICE_LOST;
     };
@@ -4289,6 +4441,7 @@ unsafe extern "system-unwind" fn vkDestroyImage(
     image: vk::Image,
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
+    let _entry_span = trace::span("vk:DestroyImage");
     if let Some(device) = device_from_handle(device) {
         let mut state = device.state.lock_state();
         state.images.remove(&image.as_raw());
@@ -6325,7 +6478,7 @@ unsafe fn create_single_graphics_pipeline(
     let id = state.next_handle();
     state.graphics_pipelines.insert(
         id,
-        GraphicsPipeline {
+        Arc::new(GraphicsPipeline {
             vs: PipelineShader::new(vs),
             fs: PipelineShader::new(fs),
             vs_bindings,
@@ -6352,7 +6505,7 @@ unsafe fn create_single_graphics_pipeline(
             dynamic_scissor,
             dynamic_blend_constants,
             discard: discard || !writes_position,
-        },
+        }),
     );
     Ok(vk::Pipeline::from_raw(id))
 }
@@ -6399,8 +6552,8 @@ fn push_graphics_draw(
     let Some(device) = (unsafe { cb.device.as_ref() }) else {
         return;
     };
-    let state = device.state.lock_state();
-    let Some(gp) = state.graphics_pipelines.get(&pipeline) else {
+    let extent_id = if image != 0 { Some(image) } else { cb.render_depth };
+    let Some((gp, image_extent)) = cb.draw_lookup.get(device, pipeline, extent_id) else {
         return;
     };
     let default_vp = gp.default_viewport;
@@ -6410,12 +6563,7 @@ fn push_graphics_draw(
     let default_blend_constants = gp.blend_constants;
     let stencil_state = cb.stencil_values.apply(gp.stencil_state, gp.stencil_dynamic);
     let depth_bias = cb.depth_bias.for_pipeline(gp.depth_bias, gp.dynamic_depth_bias);
-    let extent_id = if image != 0 { Some(image) } else { cb.render_depth };
-    let image_extent = extent_id
-        .and_then(|id| state.images.get(&id))
-        .map(|img| (img.extent.width, img.extent.height))
-        .or(cb.render_extent);
-    drop(state);
+    let image_extent = image_extent.or(cb.render_extent);
     // Pipeline-baked state always wins over whatever the command buffer last
     // set; the command buffer value only applies to dynamic state (or when the
     // pipeline has neither a static value nor declares it dynamic).
@@ -7487,6 +7635,13 @@ unsafe extern "system-unwind" fn vkCreateDescriptorPool(
     vk::Result::SUCCESS
 }
 
+fn forget_dynamic_sets(device: &Device, sets: &[u64]) {
+    let mut dynamic = boundary::lock(&device.dynamic_sets);
+    for set in sets {
+        dynamic.remove(set);
+    }
+}
+
 unsafe extern "system-unwind" fn vkDestroyDescriptorPool(
     device: vk::Device,
     descriptor_pool: vk::DescriptorPool,
@@ -7495,6 +7650,7 @@ unsafe extern "system-unwind" fn vkDestroyDescriptorPool(
     if let Some(device) = device_from_handle(device) {
         let mut state = device.state.lock_state();
         if let Some(pool) = state.descriptor_pools.remove(&descriptor_pool.as_raw()) {
+            forget_dynamic_sets(device, &pool.sets);
             for set in pool.sets {
                 state.descriptor_sets.remove(&set);
             }
@@ -7515,6 +7671,7 @@ unsafe extern "system-unwind" fn vkResetDescriptorPool(
         return vk::Result::ERROR_UNKNOWN;
     };
     let sets = std::mem::take(&mut pool.sets);
+    forget_dynamic_sets(device, &sets);
     for set in sets {
         state.descriptor_sets.remove(&set);
     }
@@ -7572,6 +7729,9 @@ unsafe extern "system-unwind" fn vkAllocateDescriptorSets(
     let mut ids = Vec::with_capacity(sets.len());
     for set in sets {
         let id = state.next_handle();
+        if set.layout.dynamic_slots().next().is_some() {
+            boundary::lock(&device.dynamic_sets).insert(id, set.layout.clone());
+        }
         state.descriptor_sets.insert(id, set);
         ids.push(id);
     }
@@ -7597,6 +7757,7 @@ unsafe extern "system-unwind" fn vkFreeDescriptorSets(
     for i in 0..descriptor_set_count as usize {
         let raw = (*p_descriptor_sets.add(i)).as_raw();
         state.descriptor_sets.remove(&raw);
+        forget_dynamic_sets(device, &[raw]);
         if let Some(pool) = state.descriptor_pools.get_mut(&descriptor_pool.as_raw()) {
             pool.sets.retain(|&s| s != raw);
         }
@@ -7832,6 +7993,7 @@ unsafe extern "system-unwind" fn vkAllocateCommandBuffers(
             state: CommandBufferState::Initial,
             bound_pipeline: None,
             bound_graphics_pipeline: None,
+            draw_lookup: DrawLookup::default(),
             bound_vertex_buffers: HashMap::new(),
             bound_index_buffer: None,
             render_image: None,
@@ -7861,6 +8023,7 @@ unsafe extern "system-unwind" fn vkAllocateCommandBuffers(
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             depth_bias: DepthBias::default(),
+            one_time: false,
             ops: Vec::new(),
             recording_error: None,
         });
@@ -7918,6 +8081,7 @@ unsafe extern "system-unwind" fn vkBeginCommandBuffer(
     }
     let begin = &*p_begin_info;
     cb.reset();
+    cb.one_time = begin.flags.contains(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
     if cb.level == vk::CommandBufferLevel::SECONDARY && !begin.p_inheritance_info.is_null() {
         let inheritance = &*begin.p_inheritance_info;
         if begin.flags.contains(vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE) {
@@ -8016,14 +8180,14 @@ unsafe extern "system-unwind" fn vkCmdBindDescriptorSets(
     let Some(device) = cb.device.as_ref() else {
         return;
     };
-    let state = device.state.lock_state();
+    let dynamic_sets = boundary::lock(&device.dynamic_sets);
     let mut dyc_iter = 0usize;
     let mut bound = Vec::with_capacity(descriptor_set_count as usize);
     for i in 0..descriptor_set_count as usize {
         let set_id = (*p_descriptor_sets.add(i)).as_raw();
         let mut dynamic_offsets = Vec::new();
-        if let Some(set) = state.descriptor_sets.get(&set_id) {
-            for slot in set.layout.dynamic_slots() {
+        if let Some(layout) = dynamic_sets.get(&set_id) {
+            for slot in layout.dynamic_slots() {
                 if dyc_iter < dynamic_offset_count as usize && !p_dynamic_offsets.is_null() {
                     dynamic_offsets.push((slot, *p_dynamic_offsets.add(dyc_iter)));
                     dyc_iter += 1;
@@ -8035,7 +8199,7 @@ unsafe extern "system-unwind" fn vkCmdBindDescriptorSets(
             BoundDescriptorSet { set: set_id, dynamic_offsets, inline: None },
         ));
     }
-    drop(state);
+    drop(dynamic_sets);
     if is_graphics {
         for (set, bound_set) in bound {
             cb.bound_graphics_sets.insert(set, bound_set);
@@ -8585,7 +8749,7 @@ fn append_draw_to_batch(
         return append_draw_to_batch(state, msm, stream, reuse_draw_bos);
     }
     let offset = state.draw_batch.offset;
-    write_gem_mapped_at(&commands.gem, stream, offset, commands.mapping.as_ref())
+    write_batch_gem(&commands.gem, stream, offset, commands.mapping.as_ref(), offset == 0)
         .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     state.draw_batch.offset += stream_bytes;
     let idx = submit_bo_map(
@@ -10591,7 +10755,8 @@ fn execute_draw_view(state: &mut DeviceState, op: &CommandOp, view_index: u32) -
     } else {
         1
     };
-    write_gem_mapped(flush_gem, &[0u32; 12][..init_words], completion.mapping.as_ref())
+    let first = state.draw_batch.cmds.is_empty();
+    write_batch_gem(flush_gem, &[0u32; 12][..init_words], 0, completion.mapping.as_ref(), first)
         .map_err(|_| vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     let prelude = transfer::emit_cache_barrier(hazards.action, flush_iova, 1)
         .map_err(|_| vk::Result::ERROR_UNKNOWN)?;
@@ -12038,7 +12203,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
     let id = state.next_handle();
     state.graphics_pipelines.insert(
         id,
-        GraphicsPipeline {
+        Arc::new(GraphicsPipeline {
             vs,
             fs: PipelineShader::new(fs),
             vs_bindings: Vec::new(),
@@ -12065,7 +12230,7 @@ fn ensure_clear_pipeline(state: &mut DeviceState, key: ClearPipelineKey, samples
             dynamic_blend_constants: false,
             dynamic_depth_bias: false,
             discard: false,
-        },
+        }),
     );
     state.clear_pipelines.insert((key, samples), id);
     Ok(id)
@@ -12571,6 +12736,7 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
     if submissions.try_reserve_exact(submit_count as usize).is_err() {
         return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
     }
+    let mut command_buffers = Vec::new();
     let mut defer = settings::get().async_submit || device.executor.busy();
     if let Err(error) = device.sync.validate_fence(fence.as_raw()) { return error; }
     for i in 0..submit_count as usize {
@@ -12593,7 +12759,8 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
             return vk::Result::ERROR_UNKNOWN;
         }
         let mut commands = Vec::new();
-        if commands.try_reserve_exact(submit.command_buffer_count as usize).is_err() {
+        let count = submit.command_buffer_count as usize;
+        if commands.try_reserve_exact(count).is_err() || command_buffers.try_reserve(count).is_err() {
             return vk::Result::ERROR_OUT_OF_HOST_MEMORY;
         }
         for j in 0..submit.command_buffer_count as usize {
@@ -12605,9 +12772,16 @@ unsafe extern "system-unwind" fn vkQueueSubmit(
                 return vk::Result::ERROR_UNKNOWN;
             }
             defer |= cb.ops.iter().any(|op| matches!(op, CommandOp::WaitEvents(_)));
-            commands.push(cb.ops.clone());
+            command_buffers.push((i, handle));
         }
         submissions.push(QueuedSubmission { semaphores, commands });
+    }
+    // Only now: an error above must leave every command buffer as it was.
+    for (submission, handle) in command_buffers {
+        let Some(cb) = command_buffer_from_handle(handle) else {
+            return vk::Result::ERROR_UNKNOWN;
+        };
+        submissions[submission].commands.push(cb.commands_to_submit());
     }
     let fence_id = fence.as_raw();
     if defer {
@@ -12670,6 +12844,10 @@ fn execute_submissions(
         for ops in commands {
             state.active_occlusion_query = None;
             for op in ops {
+                if settings::get().async_submit {
+                    state = yield_to_waiters(state_lock, state);
+                    if state.is_device_lost() { return vk::Result::ERROR_DEVICE_LOST; }
+                }
                 if !stays_in_draw_batch(&op, settings::get()) {
                     if settings::get().batch_stats {
                         eprintln!("a5vk: flush-before {}", op_name(&op));
@@ -14673,6 +14851,7 @@ mod tests {
             state: CommandBufferState::Recording,
             bound_pipeline: None,
             bound_graphics_pipeline: None,
+            draw_lookup: DrawLookup::default(),
             bound_compute_sets: HashMap::new(),
             push_constants: None,
             bound_graphics_sets: HashMap::new(),
@@ -14695,6 +14874,7 @@ mod tests {
             blend_constants_set: false,
             stencil_values: DynamicStencilValues::default(),
             depth_bias: DepthBias::default(),
+            one_time: false,
             ops: Vec::new(),
             recording_error: None,
         })
@@ -16542,6 +16722,272 @@ mod panic_tests {
         assert_eq!(wait_idle(device), vk::Result::ERROR_DEVICE_LOST);
         destroy_buffer(device, buffer);
         destroy_device(device);
+    }
+
+    #[test]
+    fn a_waiter_gets_the_lock_between_two_commands() {
+        let device = device_without_gpu();
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
+        let mut held = state.lock_state();
+        let (done, created) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _ = done.send(create_buffer(device).is_ok());
+        });
+        // As the queue thread does: never give the lock up for another reason.
+        let start = Instant::now();
+        let mut result = None;
+        while result.is_none() && start.elapsed() < Duration::from_secs(5) {
+            held = yield_to_waiters(&state, held);
+            result = created.try_recv().ok();
+        }
+        drop(held);
+        thread.join().unwrap();
+        assert_eq!(result, Some(true), "the waiter did not get the lock");
+        destroy_device(device);
+    }
+
+    #[test]
+    fn destroy_buffer_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let buffer = create_buffer(device).unwrap();
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
+        let held = state.lock_state();
+        let (done, destroyed) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            destroy_buffer(device, buffer);
+            let _ = done.send(());
+        });
+        let result = destroyed.recv_timeout(std::time::Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkDestroyBuffer waited for the device lock");
+        // The next creation removes the entry.
+        let other = create_buffer(device).unwrap();
+        assert_ne!(other, buffer);
+        let ids: Vec<u64> = state.lock_state().buffers.keys().copied().collect();
+        assert_eq!(ids, [other.as_raw()]);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn bind_descriptor_sets_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let create_layout = proc::<vk::PFN_vkCreateDescriptorSetLayout>(c"vkCreateDescriptorSetLayout");
+        let layouts = [vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, vk::DescriptorType::UNIFORM_BUFFER].map(|ty| {
+            let binding = [vk::DescriptorSetLayoutBinding::default()
+                .descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::VERTEX)];
+            let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&binding);
+            let mut layout = vk::DescriptorSetLayout::null();
+            assert_eq!(unsafe { create_layout(device, &info, ptr::null(), &mut layout) }, vk::Result::SUCCESS);
+            layout
+        });
+        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 3 }];
+        let info = vk::DescriptorPoolCreateInfo::default().max_sets(3).pool_sizes(&sizes)
+            .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET);
+        let mut pool = vk::DescriptorPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateDescriptorPool>(c"vkCreateDescriptorPool");
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut pool) }, vk::Result::SUCCESS);
+        let wanted = [layouts[0], layouts[1], layouts[0]];
+        let info = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&wanted);
+        let mut sets = [vk::DescriptorSet::null(); 3];
+        let allocate = proc::<vk::PFN_vkAllocateDescriptorSets>(c"vkAllocateDescriptorSets");
+        assert_eq!(unsafe { allocate(device, &info, sets.as_mut_ptr()) }, vk::Result::SUCCESS);
+
+        let mut commands = vk::CommandPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateCommandPool>(c"vkCreateCommandPool");
+        let info = vk::CommandPoolCreateInfo::default();
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut commands) }, vk::Result::SUCCESS);
+        let info = vk::CommandBufferAllocateInfo::default().command_pool(commands).command_buffer_count(1);
+        let mut cb = vk::CommandBuffer::null();
+        let allocate = proc::<vk::PFN_vkAllocateCommandBuffers>(c"vkAllocateCommandBuffers");
+        assert_eq!(unsafe { allocate(device, &info, &mut cb) }, vk::Result::SUCCESS);
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        assert_eq!(unsafe { begin(cb, &vk::CommandBufferBeginInfo::default()) }, vk::Result::SUCCESS);
+
+        let owner = device_from_handle(device).unwrap();
+        let state = Arc::clone(&owner.state);
+        let held = state.lock_state();
+        let (done, bound) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let bind = proc::<vk::PFN_vkCmdBindDescriptorSets>(c"vkCmdBindDescriptorSets");
+            let offsets = [256, 512];
+            unsafe {
+                bind(cb, vk::PipelineBindPoint::GRAPHICS, vk::PipelineLayout::null(), 0,
+                    3, sets.as_ptr(), 2, offsets.as_ptr());
+            }
+            let _ = done.send(());
+        });
+        let result = bound.recv_timeout(Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkCmdBindDescriptorSets waited for the device lock");
+        // A set without a dynamic buffer takes no offset.
+        let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+        let offsets = [0, 1, 2].map(|set| recorded.bound_graphics_sets[&set].dynamic_offsets.clone());
+        assert_eq!(offsets, [vec![(0, 256)], vec![], vec![(0, 512)]]);
+
+        let free = proc::<vk::PFN_vkFreeDescriptorSets>(c"vkFreeDescriptorSets");
+        assert_eq!(unsafe { free(device, pool, 1, sets.as_ptr()) }, vk::Result::SUCCESS);
+        assert_eq!(boundary::lock(&owner.dynamic_sets).len(), 1);
+        let reset = proc::<vk::PFN_vkResetDescriptorPool>(c"vkResetDescriptorPool");
+        assert_eq!(unsafe { reset(device, pool, vk::DescriptorPoolResetFlags::empty()) }, vk::Result::SUCCESS);
+        assert!(boundary::lock(&owner.dynamic_sets).is_empty());
+        destroy_device(device);
+    }
+
+    fn add_graphics_pipeline(state: &mut DeviceState, blend: f32) -> u64 {
+        let shader = || PipelineShader::new(crate::compute::tests::shader());
+        let id = state.next_handle();
+        state.graphics_pipelines.insert(id, Arc::new(GraphicsPipeline {
+            vs: shader(),
+            fs: shader(),
+            vs_bindings: Vec::new(),
+            fs_bindings: Vec::new(),
+            vertex_bindings: Vec::new(),
+            vertex_attributes: Vec::new(),
+            topology: 0,
+            primitive_restart: false,
+            cull_front: false,
+            cull_back: false,
+            front_cw: false,
+            color_outputs: Vec::new(),
+            coverage: Coverage::default(),
+            blend_constants: [blend; 4],
+            depth_state: DepthState::default(),
+            stencil_state: StencilState::default(),
+            stencil_dynamic: StencilDynamicFlags::default(),
+            depth_bias: DepthBias::default(),
+            dynamic_depth_bias: false,
+            samples: 1,
+            default_viewport: None,
+            default_scissor: None,
+            dynamic_viewport: false,
+            dynamic_scissor: false,
+            dynamic_blend_constants: false,
+            discard: false,
+        }));
+        id
+    }
+
+    fn add_color_image(state: &mut DeviceState, width: u32) -> u64 {
+        let id = state.next_handle();
+        state.images.insert(id, Image {
+            image_type: vk::ImageType::TYPE_2D,
+            flags: vk::ImageCreateFlags::empty(),
+            format: vk::Format::R8G8B8A8_UNORM,
+            extent: vk::Extent3D { width, height: 8, depth: 1 },
+            mip_levels: 1,
+            array_layers: 1,
+            samples: 1,
+            _tiling: vk::ImageTiling::LINEAR,
+            _usage: vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            _bytes_per_pixel: 4,
+            row_pitch: u64::from(width) * 4,
+            size: u64::from(width) * 32,
+            layouts: LayoutTracker::new(),
+            memory: None,
+        });
+        id
+    }
+
+    /// The pipeline, scissor width and blend constant of the recorded draws.
+    fn recorded_draws(cb: &CommandBuffer) -> Vec<(u64, u32, f32)> {
+        cb.ops.iter().map(|op| match op {
+            CommandOp::Draw { pipeline, scissor, blend_constants, .. } =>
+                (*pipeline, scissor.width, blend_constants[0]),
+            _ => panic!("not a draw"),
+        }).collect()
+    }
+
+    #[test]
+    fn a_repeated_draw_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let state = Arc::clone(&device_from_handle(device).unwrap().state);
+        let (first, second, small, large) = {
+            let mut state = state.lock_state();
+            (add_graphics_pipeline(&mut state, 0.25), add_graphics_pipeline(&mut state, 0.5),
+                add_color_image(&mut state, 16), add_color_image(&mut state, 32))
+        };
+        let cb = allocate_command_buffer(device);
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        assert_eq!(unsafe { begin(cb, &vk::CommandBufferBeginInfo::default()) }, vk::Result::SUCCESS);
+        let draw = move |pipeline: u64, image: u64| {
+            let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+            recorded.bound_graphics_pipeline = Some(pipeline);
+            recorded.render_image = Some(image);
+            let draw = proc::<vk::PFN_vkCmdDraw>(c"vkCmdDraw");
+            unsafe { draw(cb, 3, 1, 0, 0) };
+        };
+        draw(first, small);
+
+        let held = state.lock_state();
+        let (done, drawn) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            draw(first, small);
+            let _ = done.send(());
+        });
+        let result = drawn.recv_timeout(Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkCmdDraw waited for the device lock");
+
+        // A different pipeline or target is looked up again.
+        draw(second, small);
+        draw(second, large);
+        draw(first, small);
+        let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+        assert_eq!(recorded_draws(recorded), [
+            (first, 16, 0.25), (first, 16, 0.25), (second, 16, 0.5), (second, 32, 0.5), (first, 16, 0.25),
+        ]);
+        // A reset releases the pipeline.
+        recorded.reset();
+        assert!(recorded.draw_lookup.pipeline.is_none());
+        destroy_device(device);
+    }
+
+    #[test]
+    fn a_one_time_command_buffer_moves_its_commands() {
+        let device = device_without_gpu();
+        let begin = proc::<vk::PFN_vkBeginCommandBuffer>(c"vkBeginCommandBuffer");
+        let end = proc::<vk::PFN_vkEndCommandBuffer>(c"vkEndCommandBuffer");
+        let set_event = proc::<vk::PFN_vkCmdSetEvent>(c"vkCmdSetEvent");
+        for (flags, moves) in [
+            (vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT, true),
+            (vk::CommandBufferUsageFlags::empty(), false),
+        ] {
+            let cb = allocate_command_buffer(device);
+            let info = vk::CommandBufferBeginInfo::default().flags(flags);
+            unsafe {
+                assert_eq!(begin(cb, &info), vk::Result::SUCCESS);
+                set_event(cb, vk::Event::from_raw(7), vk::PipelineStageFlags::ALL_COMMANDS);
+                assert_eq!(end(cb), vk::Result::SUCCESS);
+            }
+            let recorded = unsafe { command_buffer_from_handle(cb) }.unwrap();
+            let start = recorded.ops.as_ptr();
+            let submitted = recorded.commands_to_submit();
+            assert!(matches!(submitted[..], [CommandOp::SetEvent(7)]));
+            assert_eq!(submitted.as_ptr() == start, moves);
+            assert_eq!(recorded.ops.is_empty(), moves);
+            assert_eq!(recorded.state == CommandBufferState::Executable, !moves);
+            // It can record again.
+            unsafe {
+                assert_eq!(begin(cb, &info), vk::Result::SUCCESS);
+                assert_eq!(end(cb), vk::Result::SUCCESS);
+            }
+        }
+        destroy_device(device);
+    }
+
+    fn allocate_command_buffer(device: vk::Device) -> vk::CommandBuffer {
+        let mut pool = vk::CommandPool::null();
+        let create_pool = proc::<vk::PFN_vkCreateCommandPool>(c"vkCreateCommandPool");
+        let info = vk::CommandPoolCreateInfo::default();
+        assert_eq!(unsafe { create_pool(device, &info, ptr::null(), &mut pool) }, vk::Result::SUCCESS);
+        let info = vk::CommandBufferAllocateInfo::default().command_pool(pool).command_buffer_count(1);
+        let mut cb = vk::CommandBuffer::null();
+        let allocate = proc::<vk::PFN_vkAllocateCommandBuffers>(c"vkAllocateCommandBuffers");
+        assert_eq!(unsafe { allocate(device, &info, &mut cb) }, vk::Result::SUCCESS);
+        cb
     }
 
     #[test]

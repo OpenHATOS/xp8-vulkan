@@ -25,7 +25,8 @@ libc = "0.2.191"
 ash = { version = "0.38.0", default-features = false, features = ["debug"] }
 
 [profile.release]
-opt-level = "s"
+# The submission thread prepares every draw, and its time limits the frame rate.
+opt-level = 3
 debug = "line-tables-only"
 strip = "none"
 panic = "unwind"
