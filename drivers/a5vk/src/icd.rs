@@ -3972,7 +3972,7 @@ unsafe extern "system-unwind" fn vkFreeMemory(
     // The kernel can take many milliseconds to unmap and close a large GEM. Do
     // that after the release of the device lock, which all other threads need.
     let memory = device.state.lock_state().memories.remove(&memory.as_raw());
-    let _free_span = trace::span("free:gem");
+    let _free_span = trace::span("vk:FreeMemory_close");
     drop(memory);
 }
 
