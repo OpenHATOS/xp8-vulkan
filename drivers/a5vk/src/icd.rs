@@ -106,6 +106,11 @@ struct Device {
     extensions: Vec<&'static str>,
     /// The application enabled the `timelineSemaphore` feature.
     timeline_semaphores: bool,
+    /// Destroyed buffers that are still in `DeviceState::buffers`. The submission
+    /// thread holds the device lock while it executes a command buffer, and the
+    /// destruction of a buffer must not wait for that. The next
+    /// `vkCreateBuffer` removes them; a handle has one use, so the delay is safe.
+    destroyed_buffers: Mutex<Vec<u64>>,
 }
 
 /// Refuse all later use of the device, and wake every waiter.
@@ -3717,6 +3722,7 @@ fn new_device(state: DeviceState, extensions: Vec<&'static str>, timeline_semaph
         queue,
         extensions,
         timeline_semaphores,
+        destroyed_buffers: Mutex::new(Vec::new()),
     });
     device.queue.device = &mut *device as *mut Device;
     vk::Device::from_raw(handle_from_box(device))
@@ -3803,6 +3809,9 @@ unsafe extern "system-unwind" fn vkCreateBuffer(
         return vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
     }
     let mut state = device.state.lock_state();
+    for id in boundary::lock(&device.destroyed_buffers).drain(..) {
+        state.buffers.remove(&id);
+    }
     let buffer = Buffer {
         size: info.size,
         _usage: info.usage,
@@ -3820,8 +3829,11 @@ unsafe extern "system-unwind" fn vkDestroyBuffer(
     _p_allocator: *const vk::AllocationCallbacks<'_>,
 ) {
     let _entry_span = trace::span("vk:DestroyBuffer");
+    if buffer == vk::Buffer::null() {
+        return;
+    }
     if let Some(device) = device_from_handle(device) {
-        device.state.lock_state().buffers.remove(&buffer.as_raw());
+        boundary::lock(&device.destroyed_buffers).push(buffer.as_raw());
     }
 }
 
@@ -16454,6 +16466,29 @@ mod panic_tests {
         assert_eq!(create_buffer(device), Err(vk::Result::ERROR_UNKNOWN));
         assert_eq!(wait_idle(device), vk::Result::ERROR_DEVICE_LOST);
         destroy_buffer(device, buffer);
+        destroy_device(device);
+    }
+
+    #[test]
+    fn destroy_buffer_does_not_wait_for_the_device_lock() {
+        let device = device_without_gpu();
+        let buffer = create_buffer(device).unwrap();
+        let state = Arc::clone(&unsafe { device_from_handle(device) }.unwrap().state);
+        let held = state.lock_state();
+        let (done, destroyed) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            destroy_buffer(device, buffer);
+            let _ = done.send(());
+        });
+        let result = destroyed.recv_timeout(std::time::Duration::from_secs(5));
+        drop(held);
+        thread.join().unwrap();
+        assert!(result.is_ok(), "vkDestroyBuffer waited for the device lock");
+        // The next creation removes the entry.
+        let other = create_buffer(device).unwrap();
+        assert_ne!(other, buffer);
+        let ids: Vec<u64> = state.lock_state().buffers.keys().copied().collect();
+        assert_eq!(ids, [other.as_raw()]);
         destroy_device(device);
     }
 
